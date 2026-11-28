@@ -1,0 +1,905 @@
+{
+  "$comment": [
+    "Dữ liệu minh hoạ cho máy phát triển — chỉ seed khi SEED_DEMO=true (prisma/seed.ts → seedCatalog).",
+    "Số hiệu chứng nhận DEMO-* và document_url example.com là giả lập, không phải chứng nhận thật.",
+    "favoriteCount của sản phẩm = favoriteCountBase (lượt thích giả lập) + số bản ghi product_favorite thật.",
+    "Seed idempotent: shop/certification/product theo id cố định, category theo slug, ảnh theo (product_id, sort_order),",
+    "chứng nhận theo (product_id, certification_id, version_no), yêu thích theo (user_id, product_id)."
+  ],
+  "categories": [
+    {
+      "slug": "do-gia-dung",
+      "name": "Đồ gia dụng"
+    },
+    {
+      "slug": "cham-soc-ca-nhan",
+      "name": "Chăm sóc cá nhân"
+    },
+    {
+      "slug": "thoi-trang-ben-vung",
+      "name": "Thời trang bền vững"
+    },
+    {
+      "slug": "nha-bep-xanh",
+      "name": "Nhà bếp xanh"
+    },
+    {
+      "slug": "van-phong-pham-tai-che",
+      "name": "Văn phòng phẩm tái chế"
+    }
+  ],
+  "shops": [
+    {
+      "id": "528688d8-031b-4a21-8158-0e18a4746bc9",
+      "slug": "moc-living",
+      "name": "Mộc Living",
+      "description": "Đồ dùng gia đình từ gỗ, tre và inox, thiết kế để dùng lâu năm.",
+      "logoUrl": "https://placehold.co/160x160/2e7d32/ffffff.png?text=ML&font=noto-sans",
+      "brandColor": "#2E7D32",
+      "rating": 4.8,
+      "shippingFee": 30000
+    },
+    {
+      "id": "5c25d5f2-d5dc-4f51-bd8c-391954fea1a5",
+      "slug": "tre-viet",
+      "name": "Tre Việt",
+      "description": "Sản phẩm thủ công từ tre, nứa và sợi tự nhiên của các làng nghề Việt Nam.",
+      "logoUrl": "https://placehold.co/160x160/558b2f/ffffff.png?text=TV&font=noto-sans",
+      "brandColor": "#558B2F",
+      "rating": 4.7,
+      "shippingFee": 25000
+    },
+    {
+      "id": "af3857f1-9f45-4900-99db-d1c179f81e29",
+      "slug": "ecolife",
+      "name": "EcoLife",
+      "description": "Chăm sóc cá nhân và phụ kiện hằng ngày theo hướng không rác thải nhựa.",
+      "logoUrl": "https://placehold.co/160x160/00897b/ffffff.png?text=EL&font=noto-sans",
+      "brandColor": "#00897B",
+      "rating": 4.6,
+      "shippingFee": 28000
+    },
+    {
+      "id": "bb56eb1a-278c-405c-b135-fdb95d2ef191",
+      "slug": "greenhome",
+      "name": "GreenHome",
+      "description": "Giải pháp nhà bếp, văn phòng phẩm tái chế cho gia đình sống xanh.",
+      "logoUrl": "https://placehold.co/160x160/43a047/ffffff.png?text=GH&font=noto-sans",
+      "brandColor": "#43A047",
+      "rating": 4.5,
+      "shippingFee": 32000
+    }
+  ],
+  "certifications": [
+    {
+      "id": "81b6a73c-5d87-483d-bdd5-fcff334385c3",
+      "code": "FSC",
+      "name": "FSC – Hội đồng Quản lý Rừng",
+      "issuer": "Forest Stewardship Council (FSC)",
+      "description": "Gỗ, tre, giấy có nguồn gốc từ rừng được quản lý có trách nhiệm."
+    },
+    {
+      "id": "216ecacf-6c76-4be1-84da-9347666d0691",
+      "code": "GRS",
+      "name": "GRS – Tiêu chuẩn Tái chế Toàn cầu",
+      "issuer": "Textile Exchange",
+      "description": "Xác nhận hàm lượng vật liệu tái chế và chuỗi hành trình sản phẩm."
+    },
+    {
+      "id": "8996f566-5d91-498d-9e5b-50c982b6101b",
+      "code": "ORGANIC",
+      "name": "Organic – Chứng nhận hữu cơ quốc tế",
+      "issuer": "Tổ chức chứng nhận hữu cơ được công nhận (dữ liệu minh hoạ)",
+      "description": "Nguyên liệu canh tác hữu cơ, không dùng phân bón và thuốc bảo vệ thực vật tổng hợp."
+    },
+    {
+      "id": "a26248e9-ef37-41bc-b5e9-ffc75daf6892",
+      "code": "ISO14001",
+      "name": "ISO 14001 – Hệ thống quản lý môi trường",
+      "issuer": "Tổ chức chứng nhận theo ISO/IEC 17021 (dữ liệu minh hoạ)",
+      "description": "Nhà sản xuất vận hành hệ thống quản lý môi trường theo tiêu chuẩn ISO 14001."
+    }
+  ],
+  "products": [
+    {
+      "id": "1f6cf027-8a54-498a-89e9-f0fdc6e4b236",
+      "shop": "moc-living",
+      "category": "do-gia-dung",
+      "name": "Bình giữ nhiệt inox 500ml",
+      "price": 289000,
+      "stock": 50,
+      "status": "ACTIVE",
+      "createdAt": "2026-10-16T02:00:00.000Z",
+      "greenScore": 86,
+      "greenEvaluationStatus": "PUBLISHED",
+      "favoriteCountBase": 240,
+      "description": "Bình inox 304 dung tích 500ml, màu xanh sage, giữ nhiệt 12 giờ. Thay thế chai nhựa dùng một lần khi đi làm, đi học hoặc đi chơi.",
+      "images": [
+        "/shopping/bottle.png",
+        "/shopping/bottle-detail.png",
+        "/shopping/bottle-side.png",
+        "/shopping/bottle-cap.png"
+      ],
+      "certifications": [
+        {
+          "code": "ISO14001",
+          "status": "APPROVED",
+          "certificateNumber": "DEMO-ISO14001-0001",
+          "issuedAt": "2025-03-01",
+          "expiresAt": "2028-02-29",
+          "documentUrl": "https://example.com/demo/chung-nhan/DEMO-ISO14001-0001.pdf",
+          "reviewNote": null
+        }
+      ]
+    },
+    {
+      "id": "cd815e77-14ec-4f1c-a932-ff5b993d57cd",
+      "shop": "tre-viet",
+      "category": "do-gia-dung",
+      "name": "Giỏ đựng đồ đan lục bình",
+      "price": 219000,
+      "stock": 0,
+      "status": "ACTIVE",
+      "createdAt": "2026-10-28T02:00:00.000Z",
+      "greenScore": null,
+      "greenEvaluationStatus": null,
+      "favoriteCountBase": 37,
+      "description": "Giỏ đan thủ công từ thân cây lục bình phơi khô, đường kính 30 cm, dùng đựng quần áo, đồ chơi hoặc chăn mền.",
+      "certifications": [],
+      "images": [
+        "https://placehold.co/600x600/e8f5e9/1b5e20.png?text=Gi%E1%BB%8F+l%E1%BB%A5c+b%C3%ACnh%5Cn%C4%91an+tay&font=noto-sans",
+        "https://placehold.co/600x600/f1f8e9/33691e.png?text=Gi%E1%BB%8F+l%E1%BB%A5c+b%C3%ACnh%5Cn%C4%91an+tay%5Cn%C2%B7+chi+ti%E1%BA%BFt+%C2%B7&font=noto-sans"
+      ]
+    },
+    {
+      "id": "284953da-aec6-4ec0-b1a7-50483836930a",
+      "shop": "moc-living",
+      "category": "do-gia-dung",
+      "name": "Móc treo quần áo gỗ (bộ 10)",
+      "price": 149000,
+      "stock": 80,
+      "status": "ACTIVE",
+      "createdAt": "2026-11-05T02:00:00.000Z",
+      "greenScore": 82,
+      "greenEvaluationStatus": "PUBLISHED",
+      "favoriteCountBase": 64,
+      "description": "Bộ 10 móc treo gỗ keo nguồn gốc rừng trồng, phủ dầu tự nhiên, không sơn PU, chịu tải tới 5 kg.",
+      "certifications": [
+        {
+          "code": "FSC",
+          "status": "APPROVED",
+          "certificateNumber": "DEMO-FSC-0002",
+          "issuedAt": "2025-03-01",
+          "expiresAt": "2028-02-29",
+          "documentUrl": "https://example.com/demo/chung-nhan/DEMO-FSC-0002.pdf",
+          "reviewNote": null
+        }
+      ],
+      "images": [
+        "https://placehold.co/600x600/e8f5e9/1b5e20.png?text=M%C3%B3c+treo+g%E1%BB%97%5Cnb%E1%BB%99+10&font=noto-sans",
+        "https://placehold.co/600x600/f1f8e9/33691e.png?text=M%C3%B3c+treo+g%E1%BB%97%5Cnb%E1%BB%99+10%5Cn%C2%B7+chi+ti%E1%BA%BFt+%C2%B7&font=noto-sans"
+      ]
+    },
+    {
+      "id": "18ade4fe-8a3c-4858-a05c-e537131bbaa4",
+      "shop": "ecolife",
+      "category": "do-gia-dung",
+      "name": "Khăn lau đa năng sợi tre (bộ 3)",
+      "price": 79000,
+      "stock": 120,
+      "status": "ACTIVE",
+      "createdAt": "2026-11-22T02:00:00.000Z",
+      "greenScore": 72,
+      "greenEvaluationStatus": "INCOMPLETE",
+      "favoriteCountBase": 18,
+      "description": "Ba khăn lau dệt từ sợi tre, thấm hút nhanh, giặt máy được, thay cho khăn giấy dùng một lần.",
+      "certifications": [
+        {
+          "code": "ORGANIC",
+          "status": "PENDING",
+          "certificateNumber": "DEMO-ORGANIC-0003",
+          "issuedAt": "2026-08-15",
+          "expiresAt": "2029-08-14",
+          "documentUrl": "https://example.com/demo/chung-nhan/DEMO-ORGANIC-0003.pdf",
+          "reviewNote": null
+        }
+      ],
+      "images": [
+        "https://placehold.co/600x600/e8f5e9/1b5e20.png?text=Kh%C4%83n+lau%5Cns%E1%BB%A3i+tre&font=noto-sans",
+        "https://placehold.co/600x600/f1f8e9/33691e.png?text=Kh%C4%83n+lau%5Cns%E1%BB%A3i+tre%5Cn%C2%B7+chi+ti%E1%BA%BFt+%C2%B7&font=noto-sans"
+      ]
+    },
+    {
+      "id": "a88c9a96-46b6-4651-a119-274cf47e6ef2",
+      "shop": "greenhome",
+      "category": "do-gia-dung",
+      "name": "Túi rác sinh học phân hủy (3 cuộn)",
+      "price": 65000,
+      "stock": 95,
+      "status": "ACTIVE",
+      "createdAt": "2026-11-15T02:00:00.000Z",
+      "greenScore": 79,
+      "greenEvaluationStatus": "PUBLISHED",
+      "favoriteCountBase": 121,
+      "description": "Ba cuộn túi rác 45 × 55 cm làm từ tinh bột bắp, phân hủy sinh học trong điều kiện ủ công nghiệp.",
+      "certifications": [
+        {
+          "code": "ISO14001",
+          "status": "APPROVED",
+          "certificateNumber": "DEMO-ISO14001-0004",
+          "issuedAt": "2025-06-10",
+          "expiresAt": "2028-06-09",
+          "documentUrl": "https://example.com/demo/chung-nhan/DEMO-ISO14001-0004.pdf",
+          "reviewNote": null
+        }
+      ],
+      "images": [
+        "https://placehold.co/600x600/e8f5e9/1b5e20.png?text=T%C3%BAi+r%C3%A1c%5Cnsinh+h%E1%BB%8Dc&font=noto-sans",
+        "https://placehold.co/600x600/f1f8e9/33691e.png?text=T%C3%BAi+r%C3%A1c%5Cnsinh+h%E1%BB%8Dc%5Cn%C2%B7+chi+ti%E1%BA%BFt+%C2%B7&font=noto-sans"
+      ]
+    },
+    {
+      "id": "352999b4-8889-473f-8f91-763509100c60",
+      "shop": "tre-viet",
+      "category": "do-gia-dung",
+      "name": "Bàn chải cọ chai xơ dừa",
+      "price": 39000,
+      "stock": 60,
+      "status": "HIDDEN",
+      "createdAt": "2026-11-20T02:00:00.000Z",
+      "greenScore": 90,
+      "greenEvaluationStatus": "PUBLISHED",
+      "favoriteCountBase": 210,
+      "description": "Cọ rửa chai lọ cán tre, lông xơ dừa. Đang được người bán tạm ẩn để cập nhật hình ảnh.",
+      "certifications": [
+        {
+          "code": "FSC",
+          "status": "APPROVED",
+          "certificateNumber": "DEMO-FSC-0005",
+          "issuedAt": "2025-03-01",
+          "expiresAt": "2028-02-29",
+          "documentUrl": "https://example.com/demo/chung-nhan/DEMO-FSC-0005.pdf",
+          "reviewNote": null
+        }
+      ],
+      "images": [
+        "https://placehold.co/600x600/e8f5e9/1b5e20.png?text=C%E1%BB%8D+chai%5Cnx%C6%A1+d%E1%BB%ABa&font=noto-sans",
+        "https://placehold.co/600x600/f1f8e9/33691e.png?text=C%E1%BB%8D+chai%5Cnx%C6%A1+d%E1%BB%ABa%5Cn%C2%B7+chi+ti%E1%BA%BFt+%C2%B7&font=noto-sans"
+      ]
+    },
+    {
+      "id": "72d87153-4370-442a-a2d1-7adcabeb1de0",
+      "shop": "tre-viet",
+      "category": "cham-soc-ca-nhan",
+      "name": "Bộ 4 bàn chải tre",
+      "price": 89000,
+      "stock": 50,
+      "status": "ACTIVE",
+      "createdAt": "2026-10-17T02:00:00.000Z",
+      "greenScore": 88,
+      "greenEvaluationStatus": "PUBLISHED",
+      "favoriteCountBase": 156,
+      "description": "Bộ bốn bàn chải cán tre Mạnh Tông, lông mềm, cán phân hủy sinh học sau khi thay lông.",
+      "images": [
+        "/shopping/toothbrush.png"
+      ],
+      "certifications": [
+        {
+          "code": "FSC",
+          "status": "APPROVED",
+          "certificateNumber": "DEMO-FSC-0006",
+          "issuedAt": "2025-03-01",
+          "expiresAt": "2028-02-29",
+          "documentUrl": "https://example.com/demo/chung-nhan/DEMO-FSC-0006.pdf",
+          "reviewNote": null
+        }
+      ]
+    },
+    {
+      "id": "d630a25a-8296-44c9-8f33-b37dd425dfae",
+      "shop": "ecolife",
+      "category": "cham-soc-ca-nhan",
+      "name": "Xà phòng thiên nhiên dầu dừa 100g",
+      "price": 59000,
+      "stock": 70,
+      "status": "ACTIVE",
+      "createdAt": "2026-11-09T02:00:00.000Z",
+      "greenScore": 90,
+      "greenEvaluationStatus": "PUBLISHED",
+      "favoriteCountBase": 98,
+      "description": "Xà phòng nấu lạnh từ dầu dừa và tinh dầu sả chanh, gói giấy kraft, không bao bì nhựa.",
+      "certifications": [
+        {
+          "code": "ORGANIC",
+          "status": "APPROVED",
+          "certificateNumber": "DEMO-ORGANIC-0007",
+          "issuedAt": "2025-03-01",
+          "expiresAt": "2028-02-29",
+          "documentUrl": "https://example.com/demo/chung-nhan/DEMO-ORGANIC-0007.pdf",
+          "reviewNote": null
+        }
+      ],
+      "images": [
+        "https://placehold.co/600x600/e8f5e9/1b5e20.png?text=X%C3%A0+ph%C3%B2ng%5Cnd%E1%BA%A7u+d%E1%BB%ABa&font=noto-sans",
+        "https://placehold.co/600x600/f1f8e9/33691e.png?text=X%C3%A0+ph%C3%B2ng%5Cnd%E1%BA%A7u+d%E1%BB%ABa%5Cn%C2%B7+chi+ti%E1%BA%BFt+%C2%B7&font=noto-sans"
+      ]
+    },
+    {
+      "id": "3e1d0ea0-c51c-4c8c-93e0-02822cb5f9e6",
+      "shop": "ecolife",
+      "category": "cham-soc-ca-nhan",
+      "name": "Dầu gội thảo mộc dạng bánh 80g",
+      "price": 129000,
+      "stock": 45,
+      "status": "ACTIVE",
+      "createdAt": "2026-11-24T02:00:00.000Z",
+      "greenScore": 93,
+      "greenEvaluationStatus": "PUBLISHED",
+      "favoriteCountBase": 175,
+      "description": "Bánh dầu gội bồ kết, hương nhu và vỏ bưởi, tương đương ba chai dầu gội 250ml, không chai nhựa.",
+      "certifications": [
+        {
+          "code": "ORGANIC",
+          "status": "APPROVED",
+          "certificateNumber": "DEMO-ORGANIC-0008",
+          "issuedAt": "2025-09-01",
+          "expiresAt": "2027-08-31",
+          "documentUrl": "https://example.com/demo/chung-nhan/DEMO-ORGANIC-0008.pdf",
+          "reviewNote": null
+        }
+      ],
+      "images": [
+        "https://placehold.co/600x600/e8f5e9/1b5e20.png?text=D%E1%BA%A7u+g%E1%BB%99i%5Cnd%E1%BA%A1ng+b%C3%A1nh&font=noto-sans",
+        "https://placehold.co/600x600/f1f8e9/33691e.png?text=D%E1%BA%A7u+g%E1%BB%99i%5Cnd%E1%BA%A1ng+b%C3%A1nh%5Cn%C2%B7+chi+ti%E1%BA%BFt+%C2%B7&font=noto-sans"
+      ]
+    },
+    {
+      "id": "bce86247-4c6e-4709-85fd-e4a4c65ff318",
+      "shop": "tre-viet",
+      "category": "cham-soc-ca-nhan",
+      "name": "Bông tắm xơ mướp tự nhiên",
+      "price": 35000,
+      "stock": 150,
+      "status": "ACTIVE",
+      "createdAt": "2026-10-25T02:00:00.000Z",
+      "greenScore": null,
+      "greenEvaluationStatus": null,
+      "favoriteCountBase": 12,
+      "description": "Bông tắm cắt từ quả mướp già phơi khô, tẩy da chết nhẹ, có thể ủ phân sau khi dùng.",
+      "certifications": [],
+      "images": [
+        "https://placehold.co/600x600/e8f5e9/1b5e20.png?text=B%C3%B4ng+t%E1%BA%AFm%5Cnx%C6%A1+m%C6%B0%E1%BB%9Bp&font=noto-sans",
+        "https://placehold.co/600x600/f1f8e9/33691e.png?text=B%C3%B4ng+t%E1%BA%AFm%5Cnx%C6%A1+m%C6%B0%E1%BB%9Bp%5Cn%C2%B7+chi+ti%E1%BA%BFt+%C2%B7&font=noto-sans"
+      ]
+    },
+    {
+      "id": "8ab31847-9700-45af-889f-88906d67f504",
+      "shop": "moc-living",
+      "category": "cham-soc-ca-nhan",
+      "name": "Lược gỗ đàn hương",
+      "price": 99000,
+      "stock": 40,
+      "status": "ACTIVE",
+      "createdAt": "2026-11-12T02:00:00.000Z",
+      "greenScore": 70,
+      "greenEvaluationStatus": "INCOMPLETE",
+      "favoriteCountBase": 26,
+      "description": "Lược gỗ đàn hương răng thưa, chống tĩnh điện, đánh bóng thủ công bằng sáp ong.",
+      "certifications": [
+        {
+          "code": "FSC",
+          "status": "PENDING",
+          "certificateNumber": "DEMO-FSC-0009",
+          "issuedAt": "2026-09-20",
+          "expiresAt": "2029-09-19",
+          "documentUrl": "https://example.com/demo/chung-nhan/DEMO-FSC-0009.pdf",
+          "reviewNote": null
+        }
+      ],
+      "images": [
+        "https://placehold.co/600x600/e8f5e9/1b5e20.png?text=L%C6%B0%E1%BB%A3c+g%E1%BB%97%5Cn%C4%91%C3%A0n+h%C6%B0%C6%A1ng&font=noto-sans",
+        "https://placehold.co/600x600/f1f8e9/33691e.png?text=L%C6%B0%E1%BB%A3c+g%E1%BB%97%5Cn%C4%91%C3%A0n+h%C6%B0%C6%A1ng%5Cn%C2%B7+chi+ti%E1%BA%BFt+%C2%B7&font=noto-sans"
+      ]
+    },
+    {
+      "id": "5cb7ed04-74fd-48e5-80c0-f3f2f01f5dd8",
+      "shop": "ecolife",
+      "category": "cham-soc-ca-nhan",
+      "name": "Kem đánh răng dạng viên (lọ 60 viên)",
+      "price": 149000,
+      "stock": 30,
+      "status": "PENDING_REVIEW",
+      "createdAt": "2026-11-16T02:00:00.000Z",
+      "greenScore": null,
+      "greenEvaluationStatus": null,
+      "favoriteCountBase": 5,
+      "description": "Viên nhai đánh răng đựng trong lọ thủy tinh có thể nạp lại. Sản phẩm đang chờ Staff kiểm duyệt.",
+      "certifications": [],
+      "images": [
+        "https://placehold.co/600x600/e8f5e9/1b5e20.png?text=Kem+%C4%91%C3%A1nh+r%C4%83ng%5Cnd%E1%BA%A1ng+vi%C3%AAn&font=noto-sans",
+        "https://placehold.co/600x600/f1f8e9/33691e.png?text=Kem+%C4%91%C3%A1nh+r%C4%83ng%5Cnd%E1%BA%A1ng+vi%C3%AAn%5Cn%C2%B7+chi+ti%E1%BA%BFt+%C2%B7&font=noto-sans"
+      ]
+    },
+    {
+      "id": "e7c62b9d-21db-4d9c-a473-5a44aeb51ff5",
+      "shop": "moc-living",
+      "category": "thoi-trang-ben-vung",
+      "name": "Túi tote cotton hữu cơ",
+      "price": 129000,
+      "stock": 50,
+      "status": "ACTIVE",
+      "createdAt": "2026-10-18T02:00:00.000Z",
+      "greenScore": 91,
+      "greenEvaluationStatus": "PUBLISHED",
+      "favoriteCountBase": 132,
+      "description": "Túi vải cotton hữu cơ màu tự nhiên, kích thước 38 × 42 cm, quai dài, dùng nhiều lần thay túi nilon.",
+      "images": [
+        "/shopping/tote.png"
+      ],
+      "certifications": [
+        {
+          "code": "ORGANIC",
+          "status": "APPROVED",
+          "certificateNumber": "DEMO-ORGANIC-0010",
+          "issuedAt": "2025-03-01",
+          "expiresAt": "2028-02-29",
+          "documentUrl": "https://example.com/demo/chung-nhan/DEMO-ORGANIC-0010.pdf",
+          "reviewNote": null
+        }
+      ]
+    },
+    {
+      "id": "ce532cd7-d862-471f-a1d5-e9420a42ae2b",
+      "shop": "greenhome",
+      "category": "thoi-trang-ben-vung",
+      "name": "Áo thun cotton hữu cơ unisex",
+      "price": 259000,
+      "stock": 64,
+      "status": "ACTIVE",
+      "createdAt": "2026-11-19T02:00:00.000Z",
+      "greenScore": 89,
+      "greenEvaluationStatus": "PUBLISHED",
+      "favoriteCountBase": 87,
+      "description": "Áo thun form rộng 100% cotton hữu cơ, nhuộm màu từ thực vật, có các size S đến XL.",
+      "certifications": [
+        {
+          "code": "ORGANIC",
+          "status": "APPROVED",
+          "certificateNumber": "DEMO-ORGANIC-0011",
+          "issuedAt": "2025-11-15",
+          "expiresAt": "2027-11-14",
+          "documentUrl": "https://example.com/demo/chung-nhan/DEMO-ORGANIC-0011.pdf",
+          "reviewNote": null
+        }
+      ],
+      "images": [
+        "https://placehold.co/600x600/e8f5e9/1b5e20.png?text=%C3%81o+thun%5Cncotton+h%E1%BB%AFu+c%C6%A1&font=noto-sans",
+        "https://placehold.co/600x600/f1f8e9/33691e.png?text=%C3%81o+thun%5Cncotton+h%E1%BB%AFu+c%C6%A1%5Cn%C2%B7+chi+ti%E1%BA%BFt+%C2%B7&font=noto-sans"
+      ]
+    },
+    {
+      "id": "107c6b43-7a07-47b2-a191-5d48d220bef3",
+      "shop": "ecolife",
+      "category": "thoi-trang-ben-vung",
+      "name": "Ba lô vải tái chế từ chai nhựa",
+      "price": 490000,
+      "stock": 25,
+      "status": "ACTIVE",
+      "createdAt": "2026-11-26T02:00:00.000Z",
+      "greenScore": 98,
+      "greenEvaluationStatus": "PUBLISHED",
+      "favoriteCountBase": 201,
+      "description": "Ba lô 20 lít may từ vải polyester tái chế (tương đương 18 chai nhựa), ngăn laptop 15 inch, chống nước nhẹ.",
+      "certifications": [
+        {
+          "code": "GRS",
+          "status": "APPROVED",
+          "certificateNumber": "DEMO-GRS-0012",
+          "issuedAt": "2025-03-01",
+          "expiresAt": "2028-02-29",
+          "documentUrl": "https://example.com/demo/chung-nhan/DEMO-GRS-0012.pdf",
+          "reviewNote": null
+        },
+        {
+          "code": "ISO14001",
+          "status": "APPROVED",
+          "certificateNumber": "DEMO-ISO14001-0013",
+          "issuedAt": "2025-01-10",
+          "expiresAt": "2028-01-09",
+          "documentUrl": "https://example.com/demo/chung-nhan/DEMO-ISO14001-0013.pdf",
+          "reviewNote": null
+        }
+      ],
+      "images": [
+        "https://placehold.co/600x600/e8f5e9/1b5e20.png?text=Ba+l%C3%B4%5Cnv%E1%BA%A3i+t%C3%A1i+ch%E1%BA%BF&font=noto-sans",
+        "https://placehold.co/600x600/f1f8e9/33691e.png?text=Ba+l%C3%B4%5Cnv%E1%BA%A3i+t%C3%A1i+ch%E1%BA%BF%5Cn%C2%B7+chi+ti%E1%BA%BFt+%C2%B7&font=noto-sans"
+      ]
+    },
+    {
+      "id": "c30d41b6-cd2e-4519-a7a8-632ae4760ef3",
+      "shop": "tre-viet",
+      "category": "thoi-trang-ben-vung",
+      "name": "Tất sợi tre kháng khuẩn (3 đôi)",
+      "price": 119000,
+      "stock": 90,
+      "status": "ACTIVE",
+      "createdAt": "2026-11-03T02:00:00.000Z",
+      "greenScore": null,
+      "greenEvaluationStatus": null,
+      "favoriteCountBase": 44,
+      "description": "Ba đôi tất cổ trung dệt từ sợi tre, thoáng khí, kháng mùi tự nhiên.",
+      "certifications": [],
+      "images": [
+        "https://placehold.co/600x600/e8f5e9/1b5e20.png?text=T%E1%BA%A5t+s%E1%BB%A3i+tre%5Cn3+%C4%91%C3%B4i&font=noto-sans",
+        "https://placehold.co/600x600/f1f8e9/33691e.png?text=T%E1%BA%A5t+s%E1%BB%A3i+tre%5Cn3+%C4%91%C3%B4i%5Cn%C2%B7+chi+ti%E1%BA%BFt+%C2%B7&font=noto-sans"
+      ]
+    },
+    {
+      "id": "20892ad5-3f39-4218-81fb-6cc4f32fd74e",
+      "shop": "greenhome",
+      "category": "thoi-trang-ben-vung",
+      "name": "Mũ bucket vải bố tái chế",
+      "price": 189000,
+      "stock": 35,
+      "status": "ACTIVE",
+      "createdAt": "2026-11-11T02:00:00.000Z",
+      "greenScore": 64,
+      "greenEvaluationStatus": "INCOMPLETE",
+      "favoriteCountBase": 9,
+      "description": "Mũ bucket vải bố pha sợi tái chế, vành 6 cm, gấp gọn bỏ túi.",
+      "certifications": [
+        {
+          "code": "GRS",
+          "status": "REJECTED",
+          "certificateNumber": "DEMO-GRS-0014",
+          "issuedAt": "2026-05-01",
+          "expiresAt": "2029-04-30",
+          "documentUrl": "https://example.com/demo/chung-nhan/DEMO-GRS-0014.pdf",
+          "reviewNote": "Số hiệu chứng nhận không khớp với tài liệu tải lên (dữ liệu minh hoạ)."
+        }
+      ],
+      "images": [
+        "https://placehold.co/600x600/e8f5e9/1b5e20.png?text=M%C5%A9+bucket%5Cnv%E1%BA%A3i+b%E1%BB%91&font=noto-sans",
+        "https://placehold.co/600x600/f1f8e9/33691e.png?text=M%C5%A9+bucket%5Cnv%E1%BA%A3i+b%E1%BB%91%5Cn%C2%B7+chi+ti%E1%BA%BFt+%C2%B7&font=noto-sans"
+      ]
+    },
+    {
+      "id": "cb3eb2aa-cac8-4fe6-9159-f4f51c4a84cd",
+      "shop": "moc-living",
+      "category": "thoi-trang-ben-vung",
+      "name": "Túi xách cói thủ công",
+      "price": 329000,
+      "stock": 15,
+      "status": "HIDDEN",
+      "createdAt": "2026-11-08T02:00:00.000Z",
+      "greenScore": 84,
+      "greenEvaluationStatus": "PUBLISHED",
+      "favoriteCountBase": 58,
+      "description": "Túi xách đan cói Nga Sơn, lót vải bố. Người bán đang tạm ẩn vì hết nguyên liệu.",
+      "certifications": [
+        {
+          "code": "ORGANIC",
+          "status": "APPROVED",
+          "certificateNumber": "DEMO-ORGANIC-0015",
+          "issuedAt": "2025-03-01",
+          "expiresAt": "2028-02-29",
+          "documentUrl": "https://example.com/demo/chung-nhan/DEMO-ORGANIC-0015.pdf",
+          "reviewNote": null
+        }
+      ],
+      "images": [
+        "https://placehold.co/600x600/e8f5e9/1b5e20.png?text=T%C3%BAi+x%C3%A1ch%5Cnc%C3%B3i&font=noto-sans",
+        "https://placehold.co/600x600/f1f8e9/33691e.png?text=T%C3%BAi+x%C3%A1ch%5Cnc%C3%B3i%5Cn%C2%B7+chi+ti%E1%BA%BFt+%C2%B7&font=noto-sans"
+      ]
+    },
+    {
+      "id": "3dd3b08e-7761-447f-bd26-429b8144338d",
+      "shop": "greenhome",
+      "category": "nha-bep-xanh",
+      "name": "Hộp thủy tinh nắp tre 800ml",
+      "price": 179000,
+      "stock": 55,
+      "status": "ACTIVE",
+      "createdAt": "2026-11-21T02:00:00.000Z",
+      "greenScore": 81,
+      "greenEvaluationStatus": "PUBLISHED",
+      "favoriteCountBase": 143,
+      "description": "Hộp thủy tinh borosilicate 800ml, nắp tre có gioăng silicone, dùng được trong lò vi sóng (khi bỏ nắp).",
+      "certifications": [
+        {
+          "code": "FSC",
+          "status": "APPROVED",
+          "certificateNumber": "DEMO-FSC-0016",
+          "issuedAt": "2025-04-20",
+          "expiresAt": "2028-04-19",
+          "documentUrl": "https://example.com/demo/chung-nhan/DEMO-FSC-0016.pdf",
+          "reviewNote": null
+        }
+      ],
+      "images": [
+        "https://placehold.co/600x600/e8f5e9/1b5e20.png?text=H%E1%BB%99p+th%E1%BB%A7y+tinh%5Cnn%E1%BA%AFp+tre&font=noto-sans",
+        "https://placehold.co/600x600/f1f8e9/33691e.png?text=H%E1%BB%99p+th%E1%BB%A7y+tinh%5Cnn%E1%BA%AFp+tre%5Cn%C2%B7+chi+ti%E1%BA%BFt+%C2%B7&font=noto-sans"
+      ]
+    },
+    {
+      "id": "50739ef5-1f5c-4b9f-af0c-246cbb4c96ac",
+      "shop": "tre-viet",
+      "category": "nha-bep-xanh",
+      "name": "Bộ đũa muỗng tre du lịch",
+      "price": 69000,
+      "stock": 110,
+      "status": "ACTIVE",
+      "createdAt": "2026-11-14T02:00:00.000Z",
+      "greenScore": 87,
+      "greenEvaluationStatus": "PUBLISHED",
+      "favoriteCountBase": 166,
+      "description": "Bộ đũa, muỗng, nĩa tre kèm túi vải, mang theo thay dụng cụ ăn uống nhựa dùng một lần.",
+      "certifications": [
+        {
+          "code": "FSC",
+          "status": "APPROVED",
+          "certificateNumber": "DEMO-FSC-0017",
+          "issuedAt": "2025-03-01",
+          "expiresAt": "2028-02-29",
+          "documentUrl": "https://example.com/demo/chung-nhan/DEMO-FSC-0017.pdf",
+          "reviewNote": null
+        }
+      ],
+      "images": [
+        "https://placehold.co/600x600/e8f5e9/1b5e20.png?text=%C4%90%C5%A9a+mu%E1%BB%97ng+tre%5Cndu+l%E1%BB%8Bch&font=noto-sans",
+        "https://placehold.co/600x600/f1f8e9/33691e.png?text=%C4%90%C5%A9a+mu%E1%BB%97ng+tre%5Cndu+l%E1%BB%8Bch%5Cn%C2%B7+chi+ti%E1%BA%BFt+%C2%B7&font=noto-sans"
+      ]
+    },
+    {
+      "id": "4e7880ed-8f3c-4530-9f7b-fb2ec5dc3e11",
+      "shop": "ecolife",
+      "category": "nha-bep-xanh",
+      "name": "Màng bọc thực phẩm sáp ong (bộ 3)",
+      "price": 155000,
+      "stock": 75,
+      "status": "ACTIVE",
+      "createdAt": "2026-11-25T02:00:00.000Z",
+      "greenScore": 92,
+      "greenEvaluationStatus": "PUBLISHED",
+      "favoriteCountBase": 189,
+      "description": "Ba miếng vải cotton tẩm sáp ong, nhựa thông và dầu jojoba, thay màng bọc nhựa, dùng lại khoảng một năm.",
+      "certifications": [
+        {
+          "code": "ORGANIC",
+          "status": "APPROVED",
+          "certificateNumber": "DEMO-ORGANIC-0018",
+          "issuedAt": "2025-03-01",
+          "expiresAt": "2028-02-29",
+          "documentUrl": "https://example.com/demo/chung-nhan/DEMO-ORGANIC-0018.pdf",
+          "reviewNote": null
+        },
+        {
+          "code": "FSC",
+          "status": "PENDING",
+          "certificateNumber": "DEMO-FSC-0019",
+          "issuedAt": "2026-10-01",
+          "expiresAt": "2029-09-30",
+          "documentUrl": "https://example.com/demo/chung-nhan/DEMO-FSC-0019.pdf",
+          "reviewNote": null
+        }
+      ],
+      "images": [
+        "https://placehold.co/600x600/e8f5e9/1b5e20.png?text=M%C3%A0ng+b%E1%BB%8Dc%5Cns%C3%A1p+ong&font=noto-sans",
+        "https://placehold.co/600x600/f1f8e9/33691e.png?text=M%C3%A0ng+b%E1%BB%8Dc%5Cns%C3%A1p+ong%5Cn%C2%B7+chi+ti%E1%BA%BFt+%C2%B7&font=noto-sans"
+      ]
+    },
+    {
+      "id": "3fcbca80-707d-498d-b038-6e2037b55152",
+      "shop": "moc-living",
+      "category": "nha-bep-xanh",
+      "name": "Thớt gỗ cao su nguyên khối",
+      "price": 245000,
+      "stock": 28,
+      "status": "ACTIVE",
+      "createdAt": "2026-11-01T02:00:00.000Z",
+      "greenScore": 80,
+      "greenEvaluationStatus": "PUBLISHED",
+      "favoriteCountBase": 73,
+      "description": "Thớt gỗ cao su 35 × 25 cm, dày 3 cm, xử lý dầu khoáng an toàn thực phẩm. Chứng nhận FSC đã hết hạn.",
+      "certifications": [
+        {
+          "code": "FSC",
+          "status": "APPROVED",
+          "certificateNumber": "DEMO-FSC-0020",
+          "issuedAt": "2023-07-01",
+          "expiresAt": "2026-06-30",
+          "documentUrl": "https://example.com/demo/chung-nhan/DEMO-FSC-0020.pdf",
+          "reviewNote": null
+        }
+      ],
+      "images": [
+        "https://placehold.co/600x600/e8f5e9/1b5e20.png?text=Th%E1%BB%9Bt+g%E1%BB%97%5Cncao+su&font=noto-sans",
+        "https://placehold.co/600x600/f1f8e9/33691e.png?text=Th%E1%BB%9Bt+g%E1%BB%97%5Cncao+su%5Cn%C2%B7+chi+ti%E1%BA%BFt+%C2%B7&font=noto-sans"
+      ]
+    },
+    {
+      "id": "71cdfb97-3bd4-43b8-8021-6bba51ae01c6",
+      "shop": "greenhome",
+      "category": "nha-bep-xanh",
+      "name": "Ống hút inox kèm cọ rửa (bộ 4)",
+      "price": 49000,
+      "stock": 200,
+      "status": "ACTIVE",
+      "createdAt": "2026-11-18T02:00:00.000Z",
+      "greenScore": null,
+      "greenEvaluationStatus": null,
+      "favoriteCountBase": 31,
+      "description": "Bốn ống hút inox 304 (2 thẳng, 2 cong) kèm cọ rửa và túi vải.",
+      "certifications": [
+        {
+          "code": "ISO14001",
+          "status": "PENDING",
+          "certificateNumber": "DEMO-ISO14001-0021",
+          "issuedAt": "2026-10-15",
+          "expiresAt": "2029-10-14",
+          "documentUrl": "https://example.com/demo/chung-nhan/DEMO-ISO14001-0021.pdf",
+          "reviewNote": null
+        }
+      ],
+      "images": [
+        "https://placehold.co/600x600/e8f5e9/1b5e20.png?text=%E1%BB%90ng+h%C3%BAt+inox%5Cnb%E1%BB%99+4&font=noto-sans",
+        "https://placehold.co/600x600/f1f8e9/33691e.png?text=%E1%BB%90ng+h%C3%BAt+inox%5Cnb%E1%BB%99+4%5Cn%C2%B7+chi+ti%E1%BA%BFt+%C2%B7&font=noto-sans"
+      ]
+    },
+    {
+      "id": "ead43955-9e76-43ea-8f32-0228cec9448d",
+      "shop": "tre-viet",
+      "category": "nha-bep-xanh",
+      "name": "Bát gỗ dừa tự nhiên",
+      "price": 85000,
+      "stock": 40,
+      "status": "PENDING_REVIEW",
+      "createdAt": "2026-11-13T02:00:00.000Z",
+      "greenScore": 88,
+      "greenEvaluationStatus": "PUBLISHED",
+      "favoriteCountBase": 22,
+      "description": "Bát làm từ gáo dừa già đánh bóng thủ công. Sản phẩm mới gửi, đang chờ kiểm duyệt.",
+      "certifications": [
+        {
+          "code": "FSC",
+          "status": "APPROVED",
+          "certificateNumber": "DEMO-FSC-0022",
+          "issuedAt": "2025-03-01",
+          "expiresAt": "2028-02-29",
+          "documentUrl": "https://example.com/demo/chung-nhan/DEMO-FSC-0022.pdf",
+          "reviewNote": null
+        }
+      ],
+      "images": [
+        "https://placehold.co/600x600/e8f5e9/1b5e20.png?text=B%C3%A1t+g%E1%BB%97+d%E1%BB%ABa&font=noto-sans",
+        "https://placehold.co/600x600/f1f8e9/33691e.png?text=B%C3%A1t+g%E1%BB%97+d%E1%BB%ABa%5Cn%C2%B7+chi+ti%E1%BA%BFt+%C2%B7&font=noto-sans"
+      ]
+    },
+    {
+      "id": "d21692de-d1ec-4d4c-9028-bb4dc23974ea",
+      "shop": "greenhome",
+      "category": "van-phong-pham-tai-che",
+      "name": "Sổ tay giấy tái chế bìa kraft A5",
+      "price": 59000,
+      "stock": 130,
+      "status": "ACTIVE",
+      "createdAt": "2026-11-23T02:00:00.000Z",
+      "greenScore": 85,
+      "greenEvaluationStatus": "PUBLISHED",
+      "favoriteCountBase": 112,
+      "description": "Sổ A5 120 trang giấy tái chế 100%, bìa kraft, gáy khâu chỉ, không keo dán hóa học.",
+      "certifications": [
+        {
+          "code": "FSC",
+          "status": "APPROVED",
+          "certificateNumber": "DEMO-FSC-0023",
+          "issuedAt": "2025-03-01",
+          "expiresAt": "2028-02-29",
+          "documentUrl": "https://example.com/demo/chung-nhan/DEMO-FSC-0023.pdf",
+          "reviewNote": null
+        }
+      ],
+      "images": [
+        "https://placehold.co/600x600/e8f5e9/1b5e20.png?text=S%E1%BB%95+tay%5Cngi%E1%BA%A5y+t%C3%A1i+ch%E1%BA%BF&font=noto-sans",
+        "https://placehold.co/600x600/f1f8e9/33691e.png?text=S%E1%BB%95+tay%5Cngi%E1%BA%A5y+t%C3%A1i+ch%E1%BA%BF%5Cn%C2%B7+chi+ti%E1%BA%BFt+%C2%B7&font=noto-sans"
+      ]
+    },
+    {
+      "id": "0de89c81-1622-41aa-89c9-0ca10681eb9e",
+      "shop": "ecolife",
+      "category": "van-phong-pham-tai-che",
+      "name": "Bút bi thân giấy tái chế (hộp 10)",
+      "price": 25000,
+      "stock": 300,
+      "status": "ACTIVE",
+      "createdAt": "2026-11-17T02:00:00.000Z",
+      "greenScore": 75,
+      "greenEvaluationStatus": "PUBLISHED",
+      "favoriteCountBase": 95,
+      "description": "Hộp 10 bút bi mực xanh, thân cuộn từ giấy tái chế, giảm 70% nhựa so với bút thông thường.",
+      "certifications": [
+        {
+          "code": "GRS",
+          "status": "APPROVED",
+          "certificateNumber": "DEMO-GRS-0024",
+          "issuedAt": "2025-02-01",
+          "expiresAt": "2027-01-31",
+          "documentUrl": "https://example.com/demo/chung-nhan/DEMO-GRS-0024.pdf",
+          "reviewNote": null
+        }
+      ],
+      "images": [
+        "https://placehold.co/600x600/e8f5e9/1b5e20.png?text=B%C3%BAt+bi%5Cnth%C3%A2n+gi%E1%BA%A5y&font=noto-sans",
+        "https://placehold.co/600x600/f1f8e9/33691e.png?text=B%C3%BAt+bi%5Cnth%C3%A2n+gi%E1%BA%A5y%5Cn%C2%B7+chi+ti%E1%BA%BFt+%C2%B7&font=noto-sans"
+      ]
+    },
+    {
+      "id": "4d8b076d-22d5-43b8-8a1a-ea6a692ad632",
+      "shop": "moc-living",
+      "category": "van-phong-pham-tai-che",
+      "name": "Bút chì gỗ FSC (hộp 12)",
+      "price": 45000,
+      "stock": 160,
+      "status": "ACTIVE",
+      "createdAt": "2026-11-07T02:00:00.000Z",
+      "greenScore": 83,
+      "greenEvaluationStatus": "PUBLISHED",
+      "favoriteCountBase": 77,
+      "description": "Hộp 12 bút chì 2B thân gỗ rừng trồng, không sơn phủ, kèm gọt bút bằng thép.",
+      "certifications": [
+        {
+          "code": "FSC",
+          "status": "APPROVED",
+          "certificateNumber": "DEMO-FSC-0025",
+          "issuedAt": "2025-03-01",
+          "expiresAt": "2028-02-29",
+          "documentUrl": "https://example.com/demo/chung-nhan/DEMO-FSC-0025.pdf",
+          "reviewNote": null
+        }
+      ],
+      "images": [
+        "https://placehold.co/600x600/e8f5e9/1b5e20.png?text=B%C3%BAt+ch%C3%AC+g%E1%BB%97%5Cnh%E1%BB%99p+12&font=noto-sans",
+        "https://placehold.co/600x600/f1f8e9/33691e.png?text=B%C3%BAt+ch%C3%AC+g%E1%BB%97%5Cnh%E1%BB%99p+12%5Cn%C2%B7+chi+ti%E1%BA%BFt+%C2%B7&font=noto-sans"
+      ]
+    },
+    {
+      "id": "55a54c8a-6418-4e8d-a18b-411ee9783d85",
+      "shop": "tre-viet",
+      "category": "van-phong-pham-tai-che",
+      "name": "Hộp đựng bút tre ghép",
+      "price": 99000,
+      "stock": 70,
+      "status": "ACTIVE",
+      "createdAt": "2026-10-30T02:00:00.000Z",
+      "greenScore": 80,
+      "greenEvaluationStatus": "PUBLISHED",
+      "favoriteCountBase": 15,
+      "description": "Hộp đựng bút tre ghép ba ngăn, dán bằng keo gốc nước, chống ẩm mốc tự nhiên.",
+      "certifications": [
+        {
+          "code": "FSC",
+          "status": "APPROVED",
+          "certificateNumber": "DEMO-FSC-0026",
+          "issuedAt": "2025-08-01",
+          "expiresAt": "2028-07-31",
+          "documentUrl": "https://example.com/demo/chung-nhan/DEMO-FSC-0026.pdf",
+          "reviewNote": null
+        }
+      ],
+      "images": [
+        "https://placehold.co/600x600/e8f5e9/1b5e20.png?text=H%E1%BB%99p+b%C3%BAt%5Cntre+gh%C3%A9p&font=noto-sans",
+        "https://placehold.co/600x600/f1f8e9/33691e.png?text=H%E1%BB%99p+b%C3%BAt%5Cntre+gh%C3%A9p%5Cn%C2%B7+chi+ti%E1%BA%BFt+%C2%B7&font=noto-sans"
+      ]
+    }
+  ],
+  "favorites": [
+    {
+      "email": "customer@greenshopping.vn",
+      "productIds": [
+        "e7c62b9d-21db-4d9c-a473-5a44aeb51ff5",
+        "3e1d0ea0-c51c-4c8c-93e0-02822cb5f9e6",
+        "4e7880ed-8f3c-4530-9f7b-fb2ec5dc3e11"
+      ]
+    }
+  ]
+}

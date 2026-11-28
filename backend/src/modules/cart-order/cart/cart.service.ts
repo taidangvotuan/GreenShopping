@@ -4,13 +4,23 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { MAX_CART_LINES } from '../checkout/dto/checkout.dto';
 import type { AddCartItemDto } from './dto/add-cart-item.dto';
 
-const productInclude = {
-  shop: { select: { id: true, name: true, shippingFee: true, active: true } },
-} as const;
-export type CatalogProduct = Prisma.ProductGetPayload<{ include: typeof productInclude }>;
+// Chỉ các trường giỏ hàng/checkout cần: không trả green_score chưa công bố, suspended_reason... ra /cart.
+// Ảnh chính = product_image có sort_order nhỏ nhất (chụp lại vào order_item.image_url khi đặt hàng).
+const productSelect = {
+  id: true,
+  shopId: true,
+  name: true,
+  price: true,
+  stock: true,
+  status: true,
+  shop: { select: { id: true, name: true, shippingFee: true, status: true } },
+  images: { select: { imageUrl: true }, orderBy: { sortOrder: 'asc' }, take: 1 },
+} as const satisfies Prisma.ProductSelect;
+export type CatalogProduct = Prisma.ProductGetPayload<{ select: typeof productSelect }>;
 
+/** Bảng 3.3 bước 5: chỉ bán sản phẩm ACTIVE của shop ACTIVE, không vượt tồn kho. */
 export function checkStock(product: CatalogProduct, quantity: number) {
-  if (!product.active || !product.shop.active) {
+  if (product.status !== 'ACTIVE' || product.shop.status !== 'ACTIVE') {
     throw new BadRequestException(`${product.name} hiện ngừng bán.`);
   }
   if (quantity > product.stock || quantity > 99) {
@@ -29,18 +39,11 @@ export async function lockCustomer(db: Prisma.TransactionClient, userId: string)
 export class CartService {
   constructor(private readonly db: PrismaService) {}
 
-  catalog() {
-    return this.db.product.findMany({
-      where: { active: true, shop: { active: true } },
-      include: productInclude,
-      orderBy: [{ name: 'asc' }, { id: 'asc' }],
-    });
-  }
-
+  // Danh sách/chi tiết sản phẩm công khai: ShopProductModule (GET /products, GET /products/:id).
   async product(id: string, db: Prisma.TransactionClient = this.db) {
     const product = await db.product.findFirst({
-      where: { id, active: true, shop: { active: true } },
-      include: productInclude,
+      where: { id, status: 'ACTIVE', shop: { status: 'ACTIVE' } },
+      select: productSelect,
     });
     if (!product) throw new NotFoundException('Sản phẩm không còn kinh doanh hoặc không tồn tại.');
     return product;
@@ -49,7 +52,7 @@ export class CartService {
   list(userId: string, db: Prisma.TransactionClient = this.db, itemIds?: string[]) {
     return db.cartItem.findMany({
       where: { cart: { userId }, id: itemIds ? { in: itemIds } : undefined },
-      include: { product: { include: productInclude } },
+      include: { product: { select: productSelect } },
       orderBy: [{ product: { shopId: 'asc' } }, { id: 'asc' }],
     });
   }

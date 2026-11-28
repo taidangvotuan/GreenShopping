@@ -13,6 +13,7 @@ import { AuthUserModule } from './modules/auth-user/auth-user.module';
 import { CartOrderModule } from './modules/cart-order/cart-order.module';
 import { PromotionModule } from './modules/promotion/promotion.module';
 import { ShipmentCarbonModule } from './modules/shipment-carbon/shipment-carbon.module';
+import { ShopProductModule } from './modules/shop-product/shop-product.module';
 import { PrismaModule } from './prisma/prisma.module';
 
 @Module({
@@ -27,6 +28,7 @@ import { PrismaModule } from './prisma/prisma.module';
     }),
     PrismaModule,
     AuthUserModule,
+    ShopProductModule,
     CartOrderModule,
     PromotionModule,
     ShipmentCarbonModule,

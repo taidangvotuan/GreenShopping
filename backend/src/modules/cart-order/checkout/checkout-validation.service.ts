@@ -78,7 +78,8 @@ export class CheckoutValidationService {
         cartRevision: row.revision,
         productId: product.id,
         name: product.name,
-        imageUrl: product.imageUrl,
+        // Ảnh chính (product_image sort_order nhỏ nhất) được chụp lại vào order_item.image_url
+        imageUrl: product.images[0]?.imageUrl ?? null,
         quantity: row.quantity,
         unitPrice,
       });

@@ -100,8 +100,8 @@ export class CheckoutService {
               id: item.productId,
               price: item.unitPrice,
               stock: { gte: item.quantity },
-              active: true,
-              shop: { active: true },
+              status: 'ACTIVE',
+              shop: { status: 'ACTIVE' },
             },
             data: { stock: { decrement: item.quantity } },
           });

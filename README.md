@@ -11,7 +11,6 @@ Sàn thương mại điện tử dành cho sản phẩm xanh — monorepo **npm 
 > Hướng dẫn cài đặt chi tiết và xử lý lỗi thường gặp: xem [SETUP.md](SETUP.md).
 > Mọi lệnh dưới đây chạy ở **thư mục gốc** của repo (PowerShell hoặc Git Bash đều được).
 
----
 
 ## 1. Yêu cầu
 
@@ -27,7 +26,7 @@ cp backend/.env.test.example backend/.env.test # cấu hình E2E: MySQL test ri�
 npm run db:up                                # bật MySQL :3307 + phpMyAdmin :8080 (đợi ~30s lần đầu)
 npx -w backend prisma generate               # sinh Prisma Client
 npx -w backend prisma migrate dev            # tạo bảng
-npx -w backend prisma db seed                # tạo role; thêm tài khoản mẫu khi SEED_DEMO=true (backend/.env)
+npx -w backend prisma db seed                # tạo role; SEED_DEMO=true (backend/.env) thêm tài khoản mẫu + 28 sản phẩm xanh (prisma/data/products.json)
 ```
 
 > **Lỗi `pool failed to retrieve a connection from pool` khi seed hoặc chạy backend:** tài khoản ứng dụng

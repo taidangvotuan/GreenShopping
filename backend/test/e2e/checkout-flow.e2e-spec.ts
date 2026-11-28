@@ -89,10 +89,26 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
       ['A', 499_999, 20_000],
       ['B', 1, 10_000],
     ] as const) {
-      const shop = await db.shop.create({ data: { name, ownerId: owner.id, shippingFee } });
+      // Shop mặc định PENDING, sản phẩm mặc định DRAFT (ERD) → đặt ACTIVE tường minh để được bán
+      const shop = await db.shop.create({
+        data: {
+          name,
+          slug: `e2e-checkout-${run}-${name.toLowerCase()}`,
+          status: 'ACTIVE',
+          ownerId: owner.id,
+          shippingFee,
+        },
+      });
       shopIds.push(shop.id);
       const product = await db.product.create({
-        data: { name: `Sản phẩm ${name}`, shopId: shop.id, price, stock: 20, description: 'E2E' },
+        data: {
+          name: `Sản phẩm ${name}`,
+          shopId: shop.id,
+          price,
+          stock: 20,
+          description: 'E2E',
+          status: 'ACTIVE',
+        },
       });
       if (name === 'A') primaryProduct = product.id;
       else secondaryProduct = product.id;

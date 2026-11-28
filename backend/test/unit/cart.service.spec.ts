@@ -16,8 +16,14 @@ function product(overrides: Partial<CatalogProduct> = {}, shopActive = true): Ca
     shopId: 'shop-1',
     name: 'Bình giữ nhiệt inox 500ml',
     stock: 10,
-    active: true,
-    shop: { id: 'shop-1', name: 'Mộc Living', shippingFee: 30_000, active: shopActive },
+    status: 'ACTIVE',
+    images: [],
+    shop: {
+      id: 'shop-1',
+      name: 'Mộc Living',
+      shippingFee: 30_000,
+      status: shopActive ? 'ACTIVE' : 'SUSPENDED',
+    },
     ...overrides,
   } as unknown as CatalogProduct;
 }
@@ -46,7 +52,9 @@ describe('checkStock', () => {
   });
 
   it.each([
-    ['sản phẩm ngừng bán', product({ active: false }), 1],
+    ['sản phẩm bị ẩn (HIDDEN)', product({ status: 'HIDDEN' }), 1],
+    ['sản phẩm chờ duyệt (PENDING_REVIEW)', product({ status: 'PENDING_REVIEW' }), 1],
+    ['sản phẩm bị tạm gỡ (SUSPENDED)', product({ status: 'SUSPENDED' }), 1],
     ['cửa hàng ngừng hoạt động', product({}, false), 1],
     ['vượt tồn kho', product({ stock: 2 }), 3],
     ['vượt 99 sản phẩm cùng loại', product({ stock: 500 }), 100],

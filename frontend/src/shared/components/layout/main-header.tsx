@@ -3,10 +3,12 @@
 import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { Suspense } from 'react';
 import { LogoutButton, useCurrentUser } from '../../../features/auth-user';
 import { cartApi, cartKey } from '../../../features/cart-order/services/cart-api';
 import { canPurchase, getHomeForRoles } from '../../lib/route-permissions';
 import { ShopIcon } from '../ui/shop-icon';
+import { HeaderSearch, SearchForm } from './header-search';
 
 /**
  * Header storefront (Figma Library/StoreShell):
@@ -42,20 +44,10 @@ export function MainHeader() {
         >
           <ShopIcon name="brand" /> green shopping
         </Link>
-        <form
-          action="/products"
-          className="order-last flex w-full items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 focus-within:border-primary-900 md:order-0 md:w-auto md:flex-1"
-        >
-          <button type="submit" aria-label="Tìm kiếm sản phẩm" className="py-2">
-            <ShopIcon name="search" />
-          </button>
-          <input
-            name="q"
-            aria-label="Tìm sản phẩm, cửa hàng"
-            placeholder="Tìm sản phẩm, cửa hàng…"
-            className="min-w-0 flex-1 py-2 text-sm outline-none"
-          />
-        </form>
+        {/* useSearchParams trong HeaderSearch cần Suspense để các trang tĩnh vẫn build được */}
+        <Suspense fallback={<SearchForm />}>
+          <HeaderSearch />
+        </Suspense>
         <div className="ml-auto flex items-center gap-4 text-sm">
           {user ? (
             <>

@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { ShopIcon } from '../../../shared/components/ui/shop-icon';
-import type { CartItem } from '../types';
+import { isOnSale, type CartItem } from '../types';
 import { money } from './checkout-summary';
 
 export function QuantityPicker({
@@ -57,7 +57,8 @@ export function CartItemRow({
   onRemove: () => void;
 }) {
   const { product, quantity } = item;
-  const available = product.active && product.shop.active;
+  const available = isOnSale(product);
+  const imageUrl = product.images[0]?.imageUrl;
   return (
     <div className="flex flex-wrap items-center gap-3 border-t border-gray-100 py-4">
       <input
@@ -68,9 +69,7 @@ export function CartItemRow({
         disabled={disabled || !available || quantity > product.stock}
         onChange={onSelect}
       />
-      {product.imageUrl && (
-        <img src={product.imageUrl} alt="" className="size-18 rounded-lg object-cover" />
-      )}
+      {imageUrl && <img src={imageUrl} alt="" className="size-18 rounded-lg object-cover" />}
       <div className="min-w-34 flex-1">
         <Link href={`/products/${product.id}`} className="font-semibold hover:text-primary-800">
           {product.name}
