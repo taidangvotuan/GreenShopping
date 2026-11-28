@@ -8,7 +8,7 @@ import { ShopIcon } from '../../../shared/components/ui/shop-icon';
 import { PromotionCodeInput } from '../../promotion/components/promotion-code-input';
 import { cartApi, cartKey } from '../services/cart-api';
 import { checkoutApi, quoteKey } from '../services/checkout-api';
-import type { CartItem, Discounts } from '../types';
+import { isOnSale, type CartItem, type Discounts } from '../types';
 import { CartItemRow } from './cart-item';
 import { money, panel, primaryLink, PurchaseSteps, Summary } from './checkout-summary';
 
@@ -20,7 +20,7 @@ export function CartList() {
   const items = cart.data ?? [];
   const selected = items.filter(
     ({ id, quantity, product }) =>
-      !excluded.includes(id) && product.active && product.shop.active && quantity <= product.stock,
+      !excluded.includes(id) && isOnSale(product) && quantity <= product.stock,
   );
   const cartItemIds = selected.map((item) => item.id);
   const selectedIds = new Set(cartItemIds);

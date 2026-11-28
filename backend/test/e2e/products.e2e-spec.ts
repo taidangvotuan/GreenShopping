@@ -1,0 +1,347 @@
+import { randomUUID } from 'node:crypto';
+import type { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
+import type { App } from 'supertest/types';
+import { AppModule } from '../../src/app.module';
+import { setupApp } from '../../src/common/config/app-setup';
+import { hashPassword } from '../../src/common/utils/password.util';
+import type { ProductStatus } from '../../src/generated/prisma/client';
+import { PrismaService } from '../../src/prisma/prisma.service';
+
+process.env.NODE_ENV = 'test';
+
+interface Card {
+  id: string;
+  name: string;
+  price: string;
+  imageUrl: string | null;
+  shop: { id: string; slug: string };
+  approvedCertifications: { code: string | null; certificateNumber: string }[];
+  greenScore: number | null;
+  favoriteCount: number;
+  isFavorited: boolean;
+}
+interface ListBody {
+  items: Card[];
+  meta: { total: number; page: number; limit: number; totalPages: number };
+  facets: {
+    categories: { slug: string; productCount: number }[];
+    shops: { slug: string; productCount: number }[];
+  };
+}
+
+const DAY = 86_400_000;
+
+describe('Danh sách sản phẩm, bộ lọc và thả tim (e2e)', () => {
+  let app: INestApplication<App>;
+  let db: PrismaService;
+  /** Token riêng của lượt chạy: tên sản phẩm chứa token → lọc search=token chỉ thấy dữ liệu của suite này. */
+  const run = `zq${randomUUID().replace(/-/g, '').slice(0, 10)}`;
+  const password = 'GreenShop@2026';
+  const userIds: string[] = [];
+  const shopIds: string[] = [];
+  const categoryIds: string[] = [];
+  let certificationId = '';
+  const ids: Record<string, string> = {};
+  let buyer: string;
+  let otherBuyer: string;
+  let seller: string;
+
+  function api(method: 'get' | 'post', path: string, token?: string) {
+    const call = request(app.getHttpServer())[method](`/api${path}`);
+    return token ? call.set('Authorization', `Bearer ${token}`) : call;
+  }
+
+  async function list(query: string, token?: string): Promise<ListBody> {
+    const res = await api('get', `/products?search=${run}${query ? `&${query}` : ''}`, token).expect(200);
+    return res.body.data as ListBody;
+  }
+
+  const names = (body: ListBody) => body.items.map((item) => item.name.replace(` ${run}`, ''));
+
+  async function createUser(role: string) {
+    const entry = await db.role.upsert({ where: { name: role }, update: {}, create: { name: role } });
+    const email = `products.${run}.${userIds.length}@test.greenshopping.vn`;
+    const user = await db.user.create({
+      data: {
+        email,
+        fullName: `E2E ${role}`,
+        passwordHash: await hashPassword(password),
+        roles: { create: { roleId: entry.id } },
+      },
+    });
+    userIds.push(user.id);
+    const login = await api('post', '/auth/login').send({ identifier: email, password }).expect(200);
+    return { id: user.id, token: login.body.data.access_token as string };
+  }
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = moduleRef.createNestApplication();
+    setupApp(app);
+    await app.init();
+    db = app.get(PrismaService);
+
+    buyer = (await createUser('CUSTOMER')).token;
+    otherBuyer = (await createUser('CUSTOMER')).token;
+    const owner = await createUser('SELLER');
+    seller = owner.token;
+
+    const parent = await db.category.create({ data: { name: `Cha ${run}`, slug: `${run}-cha` } });
+    const child = await db.category.create({
+      data: { name: `Con ${run}`, slug: `${run}-con`, parentId: parent.id },
+    });
+    const other = await db.category.create({ data: { name: `Khác ${run}`, slug: `${run}-khac` } });
+    categoryIds.push(child.id, parent.id, other.id);
+
+    const shop = async (key: string, status: 'ACTIVE' | 'SUSPENDED') => {
+      const row = await db.shop.create({
+        data: { name: `Shop ${key} ${run}`, slug: `${run}-${key}`, status, ownerId: owner.id },
+      });
+      shopIds.push(row.id);
+      return row.id;
+    };
+    const shopA = await shop('a', 'ACTIVE');
+    const shopB = await shop('b', 'ACTIVE');
+    const shopClosed = await shop('closed', 'SUSPENDED');
+
+    certificationId = (
+      await db.certification.create({
+        data: { name: `FSC ${run}`, issuer: 'E2E', standardCode: `FSC-${run}` },
+      })
+    ).id;
+    const now = Date.now();
+    const cert = (status: 'APPROVED' | 'PENDING', expiresInDays: number) => ({
+      create: {
+        certificationId,
+        certificateNumber: `E2E-${run}-${status}`,
+        issuedAt: new Date(now - 400 * DAY),
+        expiresAt: new Date(now + expiresInDays * DAY),
+        documentUrl: 'https://example.com/e2e.pdf',
+        verificationStatus: status,
+      },
+    });
+
+    const product = async (
+      key: string,
+      data: {
+        shopId: string;
+        categoryId?: string;
+        status?: ProductStatus;
+        price?: number;
+        favoriteCount?: number;
+        daysAgo?: number;
+        greenScore?: number;
+        published?: boolean;
+        certifications?: ReturnType<typeof cert>;
+      },
+    ) => {
+      const row = await db.product.create({
+        data: {
+          name: `${key} ${run}`,
+          description: 'E2E',
+          shopId: data.shopId,
+          categoryId: data.categoryId,
+          status: data.status ?? 'ACTIVE',
+          price: data.price ?? 10_000,
+          stock: 10,
+          favoriteCount: data.favoriteCount ?? 0,
+          createdAt: new Date(now - (data.daysAgo ?? 10) * DAY),
+          greenScore: data.greenScore,
+          greenEvaluationStatus: data.published === undefined ? undefined : data.published ? 'PUBLISHED' : 'INCOMPLETE',
+          images: { create: [{ imageUrl: `/e2e/${key}-1.png`, sortOrder: 1 }, { imageUrl: `/e2e/${key}-0.png`, sortOrder: 0 }] },
+          certifications: data.certifications,
+        },
+      });
+      ids[key] = row.id;
+    };
+    // 4 sản phẩm công khai
+    await product('P1', { shopId: shopA, categoryId: parent.id, price: 100_000, favoriteCount: 5, daysAgo: 3, greenScore: 90, published: true, certifications: cert('APPROVED', 365) });
+    await product('P2', { shopId: shopA, categoryId: child.id, price: 50_000, favoriteCount: 20, daysAgo: 1, greenScore: 70, published: false });
+    await product('P3', { shopId: shopB, categoryId: other.id, price: 300_000, favoriteCount: 1, daysAgo: 2, certifications: cert('PENDING', 365) });
+    await product('P4', { shopId: shopB, categoryId: parent.id, price: 75_000, favoriteCount: 0, daysAgo: 4, greenScore: 80, published: true, certifications: cert('APPROVED', -1) });
+    // Không được lọt ra trang công khai
+    await product('HIDDEN', { shopId: shopA, status: 'HIDDEN', favoriteCount: 999, certifications: cert('APPROVED', 365) });
+    await product('PENDING_REVIEW', { shopId: shopA, status: 'PENDING_REVIEW', favoriteCount: 999 });
+    await product('SUSPENDED', { shopId: shopA, status: 'SUSPENDED', favoriteCount: 999 });
+    await product('DRAFT', { shopId: shopA, status: 'DRAFT', favoriteCount: 999 });
+    await product('CLOSED_SHOP', { shopId: shopClosed, favoriteCount: 999 });
+  });
+
+  afterAll(async () => {
+    try {
+      if (!db) return;
+      // product_image, product_certification, product_favorite xóa theo (ON DELETE CASCADE)
+      await db.product.deleteMany({ where: { shopId: { in: shopIds } } });
+      await db.shop.deleteMany({ where: { id: { in: shopIds } } });
+      for (const id of categoryIds) await db.category.deleteMany({ where: { id } });
+      if (certificationId) await db.certification.deleteMany({ where: { id: certificationId } });
+      await db.auditLog.deleteMany({ where: { entityId: { in: userIds } } });
+      await db.user.deleteMany({ where: { id: { in: userIds } } });
+    } finally {
+      await app?.close();
+    }
+  });
+
+  describe('Guest — chỉ sản phẩm ACTIVE của shop ACTIVE', () => {
+    it('ẩn DRAFT/PENDING_REVIEW/HIDDEN/SUSPENDED và shop không ACTIVE; isFavorited luôn false', async () => {
+      const body = await list('');
+      expect(names(body).sort()).toEqual(['P1', 'P2', 'P3', 'P4']);
+      expect(body.meta).toEqual({ total: 4, page: 1, limit: 12, totalPages: 1 });
+      expect(body.items.every((item) => item.isFavorited === false)).toBe(true);
+    });
+
+    it('mặc định "mới nhất"; ảnh chính là sort_order nhỏ nhất', async () => {
+      const body = await list('');
+      expect(names(body)).toEqual(['P2', 'P3', 'P1', 'P4']);
+      expect(body.items.find((item) => item.id === ids.P1)?.imageUrl).toBe('/e2e/P1-0.png');
+    });
+
+    it('chỉ hiển thị chứng nhận APPROVED còn hạn; Green Score chỉ khi PUBLISHED và có chứng nhận hợp lệ', async () => {
+      const byId = new Map((await list('')).items.map((item) => [item.id, item]));
+      expect(byId.get(ids.P1)?.approvedCertifications).toEqual([
+        expect.objectContaining({ code: `FSC-${run}`, certificateNumber: `E2E-${run}-APPROVED` }),
+      ]);
+      expect(byId.get(ids.P1)?.greenScore).toBe(90);
+      expect(byId.get(ids.P2)?.greenScore).toBeNull(); // INCOMPLETE
+      expect(byId.get(ids.P3)?.approvedCertifications).toEqual([]); // PENDING
+      expect(byId.get(ids.P4)?.approvedCertifications).toEqual([]); // APPROVED nhưng đã hết hạn
+      expect(byId.get(ids.P4)?.greenScore).toBeNull();
+    });
+
+    it('hasGreenCert=true chỉ giữ sản phẩm có chứng nhận APPROVED còn hạn', async () => {
+      expect(names(await list('hasGreenCert=true'))).toEqual(['P1']);
+      expect(names(await list('hasGreenCert=false')).sort()).toEqual(['P1', 'P2', 'P3', 'P4']);
+    });
+
+    it('lọc danh mục cha gồm danh mục con; lọc theo id hoặc slug của danh mục / shop', async () => {
+      expect(names(await list(`categorySlug=${run}-cha`)).sort()).toEqual(['P1', 'P2', 'P4']);
+      expect(names(await list(`categoryId=${categoryIds[0]}`))).toEqual(['P2']);
+      expect(names(await list(`shopSlug=${run}-a`)).sort()).toEqual(['P1', 'P2']);
+      expect(names(await list(`shopId=${shopIds[1]}`)).sort()).toEqual(['P3', 'P4']);
+    });
+
+    it('search khớp tên shop, không phân biệt hoa thường; ký tự % không phải wildcard', async () => {
+      const res = await api('get', `/products?search=${encodeURIComponent(`SHOP B ${run.toUpperCase()}`)}`).expect(200);
+      expect((res.body.data as ListBody).items.map((item) => item.id).sort()).toEqual([ids.P3, ids.P4].sort());
+      const wildcard = await api('get', `/products?search=${encodeURIComponent(`${run}%`)}`).expect(200);
+      expect((wildcard.body.data as ListBody).meta.total).toBe(0);
+    });
+
+    it.each([
+      ['price_asc', ['P2', 'P4', 'P1', 'P3']],
+      ['price_desc', ['P3', 'P1', 'P4', 'P2']],
+      ['favorite_desc', ['P2', 'P1', 'P3', 'P4']],
+      ['newest', ['P2', 'P3', 'P1', 'P4']],
+    ])('sortBy=%s', async (sortBy, expected) => {
+      expect(names(await list(`sortBy=${sortBy}`))).toEqual(expected);
+    });
+
+    it('phân trang: limit=3&page=2 → 1 sản phẩm còn lại, meta đúng', async () => {
+      const body = await list('limit=3&page=2&sortBy=price_asc');
+      expect(names(body)).toEqual(['P3']);
+      expect(body.meta).toEqual({ total: 4, page: 2, limit: 3, totalPages: 2 });
+    });
+
+    it('facet đếm theo bộ lọc hiện tại; danh mục cha cộng danh mục con; shop không ACTIVE không có trong facet', async () => {
+      const { facets } = await list('');
+      const category = new Map(facets.categories.map((item) => [item.slug, item.productCount]));
+      expect(category.get(`${run}-cha`)).toBe(3);
+      expect(category.get(`${run}-con`)).toBe(1);
+      expect(category.get(`${run}-khac`)).toBe(1);
+      const shop = new Map(facets.shops.map((item) => [item.slug, item.productCount]));
+      expect(shop.get(`${run}-a`)).toBe(2);
+      expect(shop.get(`${run}-b`)).toBe(2);
+      expect(shop.has(`${run}-closed`)).toBe(false);
+    });
+
+    it.each([
+      ['sortBy=popular'],
+      ['page=0'],
+      ['limit=100'],
+      ['hasGreenCert=yes'],
+      ['categoryId=khong-phai-uuid'],
+      ['categorySlug=Sai%20Slug'],
+      ['foo=1'],
+    ])('tham số lọc không hợp lệ (%s) → 400', async (query) => {
+      const res = await api('get', `/products?${query}`).expect(400);
+      expect(res.body.success).toBe(false);
+    });
+
+    it('token hỏng trên route công khai → vẫn 200 như Guest (không đẩy về /login)', async () => {
+      const body = (await api('get', `/products?search=${run}`, 'token.hong.roi').expect(200)).body
+        .data as ListBody;
+      expect(body.meta.total).toBe(4);
+    });
+
+    it('chi tiết: sản phẩm ẩn hoặc shop ngừng hoạt động → 404; sản phẩm công khai có đủ ảnh theo thứ tự', async () => {
+      await api('get', `/products/${ids.HIDDEN}`).expect(404);
+      await api('get', `/products/${ids.CLOSED_SHOP}`).expect(404);
+      const detail = await api('get', `/products/${ids.P1}`).expect(200);
+      expect(detail.body.data.images.map((image: { imageUrl: string }) => image.imageUrl)).toEqual([
+        '/e2e/P1-0.png',
+        '/e2e/P1-1.png',
+      ]);
+      expect(detail.body.data.isFavorited).toBe(false);
+    });
+  });
+
+  describe('Thả tim / bỏ tim', () => {
+    it('Guest → 401; Seller (không phải Customer) → 403', async () => {
+      await api('post', `/products/${ids.P1}/favorite`).expect(401);
+      await api('post', `/products/${ids.P1}/favorite`, seller).expect(403);
+    });
+
+    it('Customer thả tim → +1, isFavorited giữ nguyên khi tải lại (F5); bỏ tim → -1', async () => {
+      const liked = await api('post', `/products/${ids.P1}/favorite`, buyer).expect(200);
+      expect(liked.body.data).toEqual({ productId: ids.P1, isFavorited: true, favoriteCount: 6 });
+
+      const reload = await list('', buyer);
+      const p1 = reload.items.find((item) => item.id === ids.P1);
+      expect(p1).toMatchObject({ isFavorited: true, favoriteCount: 6 });
+      expect((await api('get', `/products/${ids.P1}`, buyer).expect(200)).body.data.isFavorited).toBe(true);
+      // Trạng thái tim là theo từng người dùng
+      expect((await list('', otherBuyer)).items.find((item) => item.id === ids.P1)?.isFavorited).toBe(false);
+
+      const unliked = await api('post', `/products/${ids.P1}/favorite`, buyer).expect(200);
+      expect(unliked.body.data).toEqual({ productId: ids.P1, isFavorited: false, favoriteCount: 5 });
+      expect(await db.productFavorite.count({ where: { productId: ids.P1 } })).toBe(0);
+    });
+
+    it('bấm đúp đồng thời → xử lý tuần tự, không lỗi, kết quả khớp số lần bấm (2 lần = về như cũ)', async () => {
+      const [first, second] = await Promise.all([
+        api('post', `/products/${ids.P2}/favorite`, buyer),
+        api('post', `/products/${ids.P2}/favorite`, buyer),
+      ]);
+      expect([first.status, second.status]).toEqual([200, 200]);
+      // Một lần thả tim, một lần bỏ tim (thứ tự hoàn tất của 2 request không cố định)
+      expect([first.body.data.isFavorited, second.body.data.isFavorited]).toEqual(
+        expect.arrayContaining([true, false]),
+      );
+      const row = await db.product.findUniqueOrThrow({ where: { id: ids.P2 } });
+      expect(row.favoriteCount).toBe(20);
+      expect(await db.productFavorite.count({ where: { productId: ids.P2 } })).toBe(0);
+    });
+
+    it('bỏ tim không bao giờ làm favoriteCount âm', async () => {
+      const buyerId = userIds[0];
+      await db.productFavorite.create({ data: { userId: buyerId, productId: ids.P4 } }); // favoriteCount = 0
+      const res = await api('post', `/products/${ids.P4}/favorite`, buyer).expect(200);
+      expect(res.body.data).toEqual({ productId: ids.P4, isFavorited: false, favoriteCount: 0 });
+    });
+
+    it.each([['HIDDEN'], ['PENDING_REVIEW'], ['SUSPENDED'], ['DRAFT'], ['CLOSED_SHOP']])(
+      'sản phẩm %s → 404, không ghi bản ghi yêu thích',
+      async (key) => {
+        await api('post', `/products/${ids[key]}/favorite`, buyer).expect(404);
+        expect(await db.productFavorite.count({ where: { productId: ids[key] } })).toBe(0);
+      },
+    );
+
+    it('id không tồn tại → 404; id sai định dạng → 400', async () => {
+      await api('post', `/products/${randomUUID()}/favorite`, buyer).expect(404);
+      await api('post', '/products/khong-phai-uuid/favorite', buyer).expect(400);
+    });
+  });
+});

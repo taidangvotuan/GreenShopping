@@ -1,6 +1,6 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
@@ -17,19 +17,26 @@ import {
   secondaryLink,
 } from '../../cart-order/components/checkout-summary';
 import { cartApi, cartKey } from '../../cart-order/services/cart-api';
-import { productApi } from '../services/product-api';
-import type { Product } from '../types';
+import { useProductDetail } from '../hooks/use-product-detail';
+import type { ProductDetail as ProductDetailData } from '../types';
+import { FavoriteButton } from './favorite-button';
+import { CertificationList, GreenLabels } from './green-label';
 
 export function ProductDetail({ id }: { id: string }) {
-  const product = useQuery({ queryKey: ['products', id], queryFn: () => productApi.get(id) });
+  const product = useProductDetail(id);
   if (product.isPending) return <p role="status">Đang tải sản phẩm…</p>;
   if (product.isError) return <ErrorMessage error={product.error} />;
   return <ProductPurchase key={id} product={product.data} />;
 }
 
-function ProductPurchase({ product }: { product: Product }) {
+function ProductPurchase({ product }: { product: ProductDetailData }) {
   const [quantity, setQuantity] = useState(1);
-  const gallery = product.imageGallery ?? (product.imageUrl ? [product.imageUrl] : []);
+  // Ảnh theo product_image.sort_order (ảnh đầu là ảnh chính)
+  const gallery = product.images.length
+    ? product.images.map((image) => image.imageUrl)
+    : product.imageUrl
+      ? [product.imageUrl]
+      : [];
   const [imageIndex, setImageIndex] = useState(0);
   const router = useRouter();
   const cache = useQueryClient();
@@ -49,18 +56,37 @@ function ProductPurchase({ product }: { product: Product }) {
     <div className="space-y-5">
       <p className="text-sm text-gray-600">
         <Link href="/products" className="hover:underline">
-          Sản phẩm
-        </Link>{' '}
+          Khám phá
+        </Link>
+        {product.category && (
+          <>
+            {' / '}
+            <Link
+              href={`/products?category=${product.category.slug}`}
+              className="hover:underline"
+            >
+              {product.category.name}
+            </Link>
+          </>
+        )}{' '}
         / {product.name}
       </p>
       <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-[1.15fr_0.9fr_0.65fr]">
         <div>
           {gallery[imageIndex] && (
-            <img
-              src={gallery[imageIndex]}
-              alt={product.name}
-              className="aspect-square w-full rounded-xl object-cover"
-            />
+            <div className="relative">
+              <img
+                src={gallery[imageIndex]}
+                alt={product.name}
+                className="aspect-square w-full rounded-xl object-cover"
+              />
+              <GreenLabels
+                certifications={product.approvedCertifications}
+                greenScore={product.greenScore}
+                max={3}
+                className="pointer-events-none absolute inset-x-3 top-3"
+              />
+            </div>
           )}
           {gallery.length > 1 && (
             <div className="mt-3 flex gap-2">
@@ -80,10 +106,26 @@ function ProductPurchase({ product }: { product: Product }) {
           )}
         </div>
         <section className="space-y-4">
-          <p className="text-sm font-semibold text-primary-800">{product.shop.name}</p>
-          <h1 className="text-3xl font-bold">{product.name}</h1>
+          <p className="text-sm font-semibold text-primary-800">
+            <Link href={`/products?shop=${product.shop.slug}`} className="hover:underline">
+              {product.shop.name}
+            </Link>
+          </p>
+          <div className="flex items-start justify-between gap-3">
+            <h1 className="text-3xl font-bold">{product.name}</h1>
+            <FavoriteButton product={product} className="mt-1" />
+          </div>
           <p className="text-3xl font-bold">{money(product.price)}</p>
           <p className="text-gray-700">{product.description}</p>
+          <div className="space-y-2 border-t border-gray-200 pt-4">
+            <h2 className="text-sm font-semibold">Chứng nhận xanh đã được duyệt</h2>
+            <CertificationList certifications={product.approvedCertifications} />
+            {product.greenScore !== null && (
+              <p className="text-sm text-gray-700">
+                Green Score đã công bố: <b className="text-primary-900">{product.greenScore}/100</b>
+              </p>
+            )}
+          </div>
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 pt-4">
             <span className="text-sm">Số lượng · Còn {product.stock} sản phẩm</span>
             <QuantityPicker

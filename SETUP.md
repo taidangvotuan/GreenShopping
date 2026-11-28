@@ -150,7 +150,7 @@ npx -w backend prisma migrate dev
 - `migrate dev` in ra `Your database is now in sync with your schema`.
 - Thư mục `backend/src/generated/prisma/` đã xuất hiện.
 - Trong phpMyAdmin, database `green_shopping` có các bảng (`user`, `role`, `user_role`, `address`, ...).
-Nạp dữ liệu mẫu (role, permission; 4 tài khoản mẫu + cửa hàng demo **chỉ khi** `SEED_DEMO=true` trong `backend\.env` — chạy lại nhiều lần không bị trùng, seed bị chặn khi `NODE_ENV=production`):
+Nạp dữ liệu mẫu (role, permission; 4 tài khoản mẫu + danh mục sản phẩm minh hoạ trong `backend\prisma\data\products.json` — 5 danh mục, 4 cửa hàng, 4 loại chứng nhận, 28 sản phẩm — **chỉ khi** `SEED_DEMO=true` trong `backend\.env`; chạy lại nhiều lần không bị trùng, seed bị chặn khi `NODE_ENV=production`):
  
 ```powershell
 npx -w backend prisma db seed
