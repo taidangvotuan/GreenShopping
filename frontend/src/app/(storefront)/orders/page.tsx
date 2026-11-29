@@ -16,6 +16,7 @@ import {
   StatusBadge,
 } from '../../../features/cart-order/components/order-status-timeline';
 import { orderApi, ordersKey } from '../../../features/cart-order/services/order-api';
+import { shippingMethodLabels } from '../../../features/cart-order/shipping-methods';
 import { ErrorMessage } from '../../../shared/components/feedback/error-message';
 import { Pagination } from '../../../shared/components/ui/pagination';
 
@@ -61,6 +62,9 @@ export default function OrdersPage() {
               <li key={shop.id}>
                 <strong>{shop.shopName}</strong> ·{' '}
                 {shop.items.map((item) => `${item.productName} × ${item.quantity}`).join(', ')}
+                <span className="block text-xs text-gray-600">
+                  {shippingMethodLabels[shop.shippingMethod]}
+                </span>
               </li>
             ))}
           </ul>

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { ErrorMessage } from '../../../shared/components/feedback/error-message';
 import { ShopIcon } from '../../../shared/components/ui/shop-icon';
 import { orderApi, ordersKey } from '../services/order-api';
+import { shippingMethodLabels } from '../shipping-methods';
 import { dateTime, money, panel, primaryLink, Summary } from './checkout-summary';
 import {
   OrderProgress,
@@ -90,6 +91,10 @@ export function MasterOrderDetail({ id }: { id: string }) {
                 ))}
               </ul>
               <div className="space-y-3 rounded-lg border border-gray-200 p-4">
+                <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                  <ShopIcon name="truck" />
+                  {shippingMethodLabels[subOrder.shippingMethod]} · {money(subOrder.shippingFee)}
+                </p>
                 <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
                   <ShopIcon name="package" />
                   {subOrder.shipment ? (

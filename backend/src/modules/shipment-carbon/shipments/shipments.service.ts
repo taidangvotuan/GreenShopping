@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type { AuthenticatedUser } from '../../../common/interfaces/authenticated-request.interface';
-import { Prisma, type SubOrderStatus } from '../../../generated/prisma/client';
+import { Prisma, ShippingMethod, type SubOrderStatus } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { rollUpOrder, shipmentTransitions } from '../../cart-order/sub-orders/sub-order.fsm';
 import type { UpdateShipmentStatusDto } from './dto/update-shipment-status.dto';
@@ -90,6 +90,8 @@ export class ShipmentsService {
           );
         }
 
+        const trackingPrefix = order.shippingMethod === ShippingMethod.GREEN ? 'SIM-GREEN' : 'SIM';
+        const trackingCode = `${trackingPrefix}-${order.id.toUpperCase()}`;
         await db.subOrder.update({
           where: { id },
           data: {
@@ -101,10 +103,7 @@ export class ShipmentsService {
                 note: input.note || undefined,
               },
             },
-            shipment:
-              input.status === 'READY'
-                ? { create: { trackingCode: `SIM-${id.toUpperCase()}` } }
-                : undefined,
+            shipment: input.status === 'READY' ? { create: { trackingCode } } : undefined,
           },
         });
 

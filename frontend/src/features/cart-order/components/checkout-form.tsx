@@ -1,6 +1,6 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useRef, useState, type FormEvent } from 'react';
@@ -13,29 +13,47 @@ import { PromotionCodeInput } from '../../promotion/components/promotion-code-in
 import { cartKey } from '../services/cart-api';
 import { checkoutApi, quoteKey } from '../services/checkout-api';
 import { ordersKey } from '../services/order-api';
-import type { CheckoutInput, Discounts, PaymentMethod, QuoteInput, SavedAddress } from '../types';
+import { shippingMethodLabels } from '../shipping-methods';
+import type {
+  CheckoutInput,
+  Discounts,
+  PaymentMethod,
+  QuoteInput,
+  SavedAddress,
+  ShippingMethod,
+  ShippingSelection,
+} from '../types';
 import { money, panel, PurchaseSteps, Summary } from './checkout-summary';
+import { ShippingMethodSelector } from './shipping-method-selector';
 
 export function CheckoutForm({
   source,
   initialDiscounts,
+  initialShippingSelections,
 }: {
   source: QuoteInput;
   initialDiscounts: Discounts;
+  initialShippingSelections: ShippingSelection[];
 }) {
   const { user } = useCurrentUser();
   const [discounts, setDiscounts] = useState(initialDiscounts);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('MOCK');
+  const [shippingSelections, setShippingSelections] = useState(initialShippingSelections);
   const [ecoShopIds, setEcoShopIds] = useState<string[]>([]);
   const [selectedAddress, setSelectedAddress] = useState<string | null>(null);
   const [addressVersion, setAddressVersion] = useState(0);
   const request = useRef<{ payload: string; id: string } | null>(null);
   const cache = useQueryClient();
   const router = useRouter();
-  const input = { ...source, ...discounts };
+  const input = {
+    ...source,
+    ...discounts,
+    shippingSelections: shippingSelections.length ? shippingSelections : undefined,
+  };
   const quote = useQuery({
     queryKey: [...quoteKey, input],
     queryFn: () => checkoutApi.quote(input),
+    placeholderData: keepPreviousData,
     retry: false,
   });
   const addresses = useQuery({
@@ -62,10 +80,19 @@ export function CheckoutForm({
   const valid =
     !!totals &&
     !quote.isFetching &&
+    !quote.isPlaceholderData &&
     !quote.isError &&
     !totals.promotionError &&
     !totals.pointsError;
   const back = source.buyNow ? `/products/${source.buyNow.productId}` : '/cart';
+
+  function selectShipping(shopId: string, method: ShippingMethod) {
+    setShippingSelections((selections) => {
+      const next = selections.filter((selection) => selection.shopId !== shopId);
+      if (method !== 'STANDARD') next.push({ shopId, method });
+      return next.sort((left, right) => left.shopId.localeCompare(right.shopId));
+    });
+  }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -101,6 +128,18 @@ export function CheckoutForm({
       </header>
       <PurchaseSteps step={1} />
       <ErrorMessage error={quote.error} />
+      {quote.isError && (
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={() => void quote.refetch()}>
+            Tính lại tổng tiền
+          </Button>
+          {shippingSelections.length > 0 && (
+            <Button variant="ghost" onClick={() => setShippingSelections([])}>
+              Đặt lại giao hàng tiêu chuẩn
+            </Button>
+          )}
+        </div>
+      )}
       {quote.isPending && <p role="status">Đang tính tổng tiền…</p>}
       <form
         onSubmit={submit}
@@ -159,12 +198,19 @@ export function CheckoutForm({
                   <strong className="text-sm">{money(item.unitPrice * item.quantity)}</strong>
                 </div>
               ))}
-              <p className="flex justify-between gap-3 border-t border-gray-100 pt-3 text-sm">
-                <span className="flex items-center gap-2">
-                  <ShopIcon name="truck" /> Giao tiêu chuẩn
-                </span>
-                <strong>{money(shop.shippingFee)}</strong>
-              </p>
+              <ShippingMethodSelector
+                shopId={shop.shopId}
+                shopName={shop.shopName}
+                method={
+                  quote.isPlaceholderData
+                    ? (shippingSelections.find((item) => item.shopId === shop.shopId)?.method ??
+                      'STANDARD')
+                    : shop.shippingMethod
+                }
+                options={shop.shippingOptions}
+                disabled={order.isPending}
+                onChange={(method) => selectShipping(shop.shopId, method)}
+              />
               <label className="flex items-center gap-3 rounded-lg bg-primary-50 p-3 text-sm text-primary-900">
                 <input
                   type="checkbox"
@@ -185,7 +231,7 @@ export function CheckoutForm({
           <PromotionCodeInput
             discounts={discounts}
             onChange={setDiscounts}
-            quote={totals}
+            quote={quote.isPlaceholderData ? undefined : totals}
             updating={quote.isFetching}
           />
           <fieldset className={`${panel} space-y-3`}>
@@ -239,15 +285,22 @@ export function CheckoutForm({
                   isLoading={order.isPending}
                   disabled={!valid}
                 >
-                  Đặt hàng · {money(totals.grandTotal)}
+                  {quote.isFetching
+                    ? 'Đang cập nhật tổng tiền…'
+                    : `Đặt hàng · ${money(totals.grandTotal)}`}
                 </Button>
               </Summary>
               <section className="space-y-2 rounded-xl bg-primary-100 p-5 text-sm">
                 <h2 className="font-semibold">Thanh toán theo cửa hàng</h2>
                 {totals.shops.map((shop) => (
                   <p key={shop.shopId} className="flex justify-between gap-2">
-                    <span>{shop.shopName}</span>
-                    <strong>{money(shop.grandTotal)}</strong>
+                    <span className="min-w-0">
+                      {shop.shopName}
+                      <span className="block text-xs text-gray-700">
+                        {shippingMethodLabels[shop.shippingMethod]}
+                      </span>
+                    </span>
+                    <strong className="shrink-0 tabular-nums">{money(shop.grandTotal)}</strong>
                   </p>
                 ))}
               </section>

@@ -42,6 +42,11 @@ enum SubOrderStatus {
   CANCELLED
 }
 
+enum ShippingMethod {
+  STANDARD
+  GREEN
+}
+
 model MasterOrder {
   id              String            @id @default(uuid()) @map("master_order_id") @db.Char(36)
   userId          String            @map("user_id") @db.Char(36)
@@ -78,6 +83,7 @@ model SubOrder {
   shopId          String         @map("shop_id") @db.Char(36)
   shopName        String         @map("shop_name") @db.VarChar(150)
   status          SubOrderStatus
+  shippingMethod  ShippingMethod @default(STANDARD) @map("shipping_method")
   ecoPackaging    Boolean        @default(false) @map("eco_packaging")
   subtotal        Decimal        @db.Decimal(16, 0)
   shippingFee     Decimal        @map("shipping_fee") @db.Decimal(16, 0)

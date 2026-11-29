@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { ForbiddenException } from '@nestjs/common';
 import type { CheckoutValidationService } from '../../src/modules/cart-order/checkout/checkout-validation.service';
 import { CheckoutService } from '../../src/modules/cart-order/checkout/checkout.service';
@@ -54,5 +55,40 @@ describe('CheckoutService.place — cờ PAYMENT_MOCK_ENABLED (NV-01)', () => {
     await expect(service.place(USER_ID, input('MOCK'))).resolves.toEqual({ id: 'order-1' });
     expect(payments.expirePending).toHaveBeenCalledWith(USER_ID);
     expect(db.$transaction).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('CheckoutService.place — tương thích đơn trước khi có lựa chọn giao hàng', () => {
+  it('trả về đơn cũ khi người mua thử lại yêu cầu chưa gửi lựa chọn giao hàng', async () => {
+    const request = input('COD');
+    const legacyHash = createHash('sha256')
+      .update(
+        JSON.stringify([
+          Object.values(request.address),
+          request.paymentMethod,
+          request.expectedTotal,
+          null,
+          null,
+          request.cartItemIds,
+          null,
+          0,
+          [],
+        ]),
+      )
+      .digest('hex');
+    const transactionDb = {
+      $queryRaw: jest.fn(),
+      masterOrder: {
+        findUnique: jest.fn().mockResolvedValue({ id: 'order-1', requestHash: legacyHash }),
+      },
+    };
+    const { service, db } = setup(false);
+    db.$transaction.mockImplementation((run: (client: typeof transactionDb) => unknown) =>
+      run(transactionDb),
+    );
+
+    await expect(service.place(USER_ID, request)).resolves.toEqual({
+      id: 'order-1',
+    });
   });
 });

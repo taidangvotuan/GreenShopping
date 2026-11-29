@@ -38,6 +38,7 @@ export class OrdersService {
             select: {
               id: true,
               shopName: true,
+              shippingMethod: true,
               status: true,
               items: { select: { productName: true, quantity: true } },
             },
