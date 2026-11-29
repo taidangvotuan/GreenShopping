@@ -1,11 +1,8 @@
 import type { ReactNode } from 'react';
+import { formatVnd } from '../../../shared/utils/currency.util';
 import type { Totals } from '../types';
 
-export const money = (amount: string | number) =>
-  new Intl.NumberFormat('vi-VN', {
-    style: 'currency',
-    currency: 'VND',
-  }).format(Number(amount));
+export const money = formatVnd;
 
 export const dateTime = (time: string) =>
   new Intl.DateTimeFormat('vi-VN', {

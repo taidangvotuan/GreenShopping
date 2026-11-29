@@ -1,33 +1,185 @@
+// =====================================================================
+// Miền Shop & Product + chứng nhận xanh — bám từ điển dữ liệu Chương 3.4.3
+// (Bảng 3.38 Shop, 3.39 Category, 3.40 Product, 3.41 ProductImage,
+//  3.45 Certification, 3.46 ProductCertification).
+// Trạng thái dùng enum Prisma → cột ENUM của MySQL (base.prisma), tương đương
+// CHECK (status IN (...)) của ERD. CHECK còn lại khai báo trong migration SQL.
+// Lệch có chủ đích so với ERD (giữ tương thích luồng giỏ hàng/đặt hàng hiện có):
+//   - price DECIMAL(12,0) (VND không có phần lẻ), tên cột tồn kho giữ `stock`;
+//   - shop.name / product.name / product_image.image_url giữ độ dài bằng cột
+//     snapshot của sub_order.shop_name, order_item.product_name, order_item.image_url.
+// =====================================================================
+
+enum ShopStatus {
+  PENDING
+  ACTIVE
+  SUSPENDED
+  REJECTED
+}
+
+enum CategoryStatus {
+  ACTIVE
+  INACTIVE
+}
+
+/// DRAFT: bản nháp · PENDING_REVIEW: chờ duyệt · ACTIVE: đang bán ·
+/// HIDDEN: Seller chủ động ẩn · SUSPENDED: Staff tạm gỡ do vi phạm.
+enum ProductStatus {
+  DRAFT
+  PENDING_REVIEW
+  ACTIVE
+  HIDDEN
+  SUSPENDED
+}
+
+/// Thống nhất với GreenEvaluation.status: chỉ PUBLISHED mới là điểm đã công bố.
+enum GreenEvaluationStatus {
+  PUBLISHED
+  INCOMPLETE
+  SUPERSEDED
+}
+
+enum CertificationVerificationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+}
+
 model Shop {
-  id          String  @id @default(uuid()) @map("shop_id") @db.Char(36)
-  ownerId     String  @map("owner_user_id") @db.Char(36)
-  name        String  @db.VarChar(150)
-  active      Boolean @default(true)
-  shippingFee Decimal @default(0) @map("shipping_fee") @db.Decimal(12, 0)
+  id          String     @id @default(uuid()) @map("shop_id") @db.Char(36)
+  ownerId     String     @map("owner_user_id") @db.Char(36)
+  name        String     @db.VarChar(150)
+  slug        String     @unique @db.VarChar(220)
+  description String?    @db.Text
+  logoUrl     String?    @map("logo_url") @db.Text
+  brandColor  String?    @map("brand_color") @db.VarChar(7)
+  status      ShopStatus @default(PENDING)
+  rating      Decimal    @default(0) @db.Decimal(3, 2)
+  verifiedAt  DateTime?  @map("verified_at") @db.Timestamp(0)
+  shippingFee Decimal    @default(0) @map("shipping_fee") @db.Decimal(12, 0)
+  createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamp(0)
 
   owner     User       @relation(fields: [ownerId], references: [id], onDelete: Restrict)
   products  Product[]
   subOrders SubOrder[]
 
   @@index([ownerId])
+  @@index([status])
   @@map("shop")
 }
 
-model Product {
-  id           String  @id @default(uuid()) @map("product_id") @db.Char(36)
-  shopId       String  @map("shop_id") @db.Char(36)
-  name         String  @db.VarChar(150)
-  description  String  @db.Text
-  imageUrl     String? @map("image_url") @db.VarChar(500)
-  imageGallery Json?   @map("image_gallery")
-  price        Decimal @db.Decimal(12, 0)
-  stock        Int     @default(0)
-  active       Boolean @default(true)
+/// Danh mục 2 cấp qua parent_id tự tham chiếu; lọc theo danh mục cha gồm cả danh mục con.
+model Category {
+  id       String         @id @default(uuid()) @map("category_id") @db.Char(36)
+  parentId String?        @map("parent_id") @db.Char(36)
+  name     String         @db.VarChar(150)
+  slug     String         @unique @db.VarChar(180)
+  status   CategoryStatus @default(ACTIVE)
 
-  shop       Shop        @relation(fields: [shopId], references: [id], onDelete: Restrict)
-  cartItems  CartItem[]
-  orderItems OrderItem[]
+  parent   Category?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children Category[] @relation("CategoryTree")
+  products Product[]
+
+  @@index([parentId])
+  @@map("category")
+}
+
+model Product {
+  id                    String                 @id @default(uuid()) @map("product_id") @db.Char(36)
+  shopId                String                 @map("shop_id") @db.Char(36)
+  categoryId            String?                @map("category_id") @db.Char(36)
+  name                  String                 @db.VarChar(150)
+  description           String                 @db.Text
+  price                 Decimal                @db.Decimal(12, 0)
+  stock                 Int                    @default(0)
+  status                ProductStatus          @default(DRAFT)
+  /// Điểm xanh 0–100; NULL khi chưa đủ dữ liệu. Không đồng nhất với Green Coins.
+  greenScore            Decimal?               @map("green_score") @db.Decimal(5, 2)
+  greenEvaluationStatus GreenEvaluationStatus? @map("green_evaluation_status")
+  suspendedReason       String?                @map("suspended_reason") @db.Text
+  /// Bộ đếm phi chuẩn hóa của product_favorite, chỉ đổi trong cùng transaction với bảng đó.
+  favoriteCount         Int                    @default(0) @map("favorite_count")
+  createdAt             DateTime               @default(now()) @map("created_at") @db.Timestamp(0)
+
+  shop           Shop                   @relation(fields: [shopId], references: [id], onDelete: Restrict)
+  category       Category?              @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  images         ProductImage[]
+  certifications ProductCertification[]
+  favorites      ProductFavorite[]
+  cartItems      CartItem[]
+  orderItems     OrderItem[]
 
   @@index([shopId])
+  @@index([categoryId])
+  @@index([status, createdAt])
   @@map("product")
+}
+
+model ProductImage {
+  id        String @id @default(uuid()) @map("image_id") @db.Char(36)
+  productId String @map("product_id") @db.Char(36)
+  imageUrl  String @map("image_url") @db.VarChar(500)
+  /// Ảnh chính = sort_order nhỏ nhất.
+  sortOrder Int    @default(0) @map("sort_order")
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, sortOrder])
+  @@map("product_image")
+}
+
+/// Loại chứng nhận (FSC, GRS, Organic, ISO 14001...).
+model Certification {
+  id           String  @id @default(uuid()) @map("certification_id") @db.Char(36)
+  name         String  @db.VarChar(150)
+  issuer       String  @db.VarChar(200)
+  standardCode String? @map("standard_code") @db.VarChar(100)
+  description  String? @db.Text
+
+  products ProductCertification[]
+
+  @@map("certification")
+}
+
+/// Chứng nhận cụ thể của một sản phẩm. Chỉ bản ghi APPROVED và expires_at > hiện tại
+/// mới được hiển thị là nhãn xanh hợp lệ (FR-04, UC-04).
+model ProductCertification {
+  id                 String                          @id @default(uuid()) @map("product_certification_id") @db.Char(36)
+  productId          String                          @map("product_id") @db.Char(36)
+  certificationId    String                          @map("certification_id") @db.Char(36)
+  certificateNumber  String                          @map("certificate_number") @db.VarChar(150)
+  issuedAt           DateTime                        @map("issued_at") @db.Date
+  expiresAt          DateTime                        @map("expires_at") @db.Date
+  documentUrl        String                          @map("document_url") @db.Text
+  verificationStatus CertificationVerificationStatus @default(PENDING) @map("verification_status")
+  verifiedById       String?                         @map("verified_by") @db.Char(36)
+  verifiedAt         DateTime?                       @map("verified_at") @db.Timestamp(0)
+  submittedAt        DateTime                        @default(now()) @map("submitted_at") @db.Timestamp(0)
+  versionNo          Int                             @default(1) @map("version_no")
+  reviewNote         String?                         @map("review_note") @db.Text
+
+  product       Product       @relation(fields: [productId], references: [id], onDelete: Cascade)
+  certification Certification @relation(fields: [certificationId], references: [id], onDelete: Restrict)
+  verifiedBy    User?         @relation(fields: [verifiedById], references: [id], onDelete: SetNull)
+
+  @@unique([productId, certificationId, versionNo])
+  @@index([productId, verificationStatus, expiresAt])
+  @@index([certificationId])
+  @@index([verifiedById])
+  @@map("product_certification")
+}
+
+/// Lượt "thả tim" của người dùng. Mở rộng ngoài ERD báo cáo (chưa có trong Chương 3.4.3).
+model ProductFavorite {
+  userId    String   @map("user_id") @db.Char(36)
+  productId String   @map("product_id") @db.Char(36)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@id([userId, productId])
+  @@index([productId])
+  @@map("product_favorite")
 }

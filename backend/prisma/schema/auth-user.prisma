@@ -28,6 +28,9 @@ model User {
   orders            MasterOrder[]
   orderStatusEvents OrderStatusEvent[]
   revokedTokens     RevokedToken[]
+  favorites         ProductFavorite[]
+  // Staff/Admin đã xác minh chứng nhận sản phẩm (product_certification.verified_by)
+  verifiedCertifications ProductCertification[]
 
   @@map("user")
 }

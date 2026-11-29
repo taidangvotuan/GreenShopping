@@ -1,4 +1,4 @@
-import type { Product } from '../shop-product/types';
+import type { ProductStatus, ShopStatus } from '../shop-product/types';
 
 export type PaymentMethod = 'MOCK' | 'COD';
 /** PENDING_MANUAL_RECONCILIATION: COD đã giao đủ, chờ đối soát tiền thu hộ (backend không tự SUCCEEDED). */
@@ -22,11 +22,28 @@ export type ShipmentStatus =
   | 'CANCELLED';
 export type MockOutcome = Extract<PaymentStatus, 'SUCCEEDED' | 'FAILED' | 'CANCELLED'>;
 
+/** Sản phẩm trong GET /cart — khớp `productSelect` của CartService (backend). */
+export interface CartProduct {
+  id: string;
+  shopId: string;
+  name: string;
+  price: string;
+  stock: number;
+  status: ProductStatus;
+  shop: { id: string; name: string; shippingFee: string; status: ShopStatus };
+  /** Chỉ ảnh chính (sort_order nhỏ nhất) */
+  images: { imageUrl: string }[];
+}
+
+/** Còn bán: sản phẩm ACTIVE của shop ACTIVE (khớp checkStock ở backend). */
+export const isOnSale = (product: CartProduct): boolean =>
+  product.status === 'ACTIVE' && product.shop.status === 'ACTIVE';
+
 export interface CartItem {
   id: string;
   quantity: number;
   revision: number;
-  product: Product;
+  product: CartProduct;
 }
 
 export interface Discounts {

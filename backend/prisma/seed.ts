@@ -5,13 +5,23 @@
  * SECURITY (BM-04):
  * - TỪ CHỐI chạy khi NODE_ENV=production (seed chứa tài khoản mẫu có đặc quyền).
  * - Dữ liệu lõi (luôn chạy): 4 Role CUSTOMER, SELLER, STAFF, ADMIN + Permission theo miền + RolePermission.
- * - Dữ liệu demo (CHỈ khi SEED_DEMO=true): 4 tài khoản mẫu + số dư Điểm xanh, 2 cửa hàng, 3 sản phẩm,
- *   voucher GREEN50. Tài khoản mẫu đã tồn tại được GIỮ NGUYÊN (không đặt lại mật khẩu, trạng thái, vai trò).
+ * - Dữ liệu demo (CHỈ khi SEED_DEMO=true): 4 tài khoản mẫu + số dư Điểm xanh, voucher GREEN50 và danh mục
+ *   sản phẩm minh hoạ trong prisma/data/products.json (5 danh mục, 4 shop, 4 loại chứng nhận, 28 sản phẩm,
+ *   lượt yêu thích của Customer mẫu). Tài khoản mẫu đã tồn tại được GIỮ NGUYÊN (không đặt lại mật khẩu,
+ *   trạng thái, vai trò). Sản phẩm mẫu được cập nhật theo file JSON, riêng TỒN KHO chỉ đặt khi tạo mới.
  * - Không in mật khẩu ra stdout (mật khẩu demo ghi trong README.md, chỉ dùng cho máy phát triển).
  */
 import 'dotenv/config';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { PrismaMariaDb } from '@prisma/adapter-mariadb';
-import { PrismaClient } from '../src/generated/prisma/client';
+import { z } from 'zod';
+import {
+  CertificationVerificationStatus,
+  GreenEvaluationStatus,
+  PrismaClient,
+  ProductStatus,
+} from '../src/generated/prisma/client';
 import { hashPassword } from '../src/common/utils/password.util';
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -183,7 +193,8 @@ async function main(): Promise<void> {
     return;
   }
   await seedDemoAccounts(roleIds);
-  await seedShopping();
+  await seedCatalog();
+  await seedPromotions();
 }
 
 /** 4) Tài khoản mẫu + UserRole + GreenPointAccount — chỉ TẠO MỚI, không ghi đè tài khoản đã có. */
@@ -211,28 +222,217 @@ async function seedDemoAccounts(roleIds: Map<RoleName, string>) {
   }
 }
 
-async function seedShopping() {
-  const seller = await prisma.user.findUniqueOrThrow({ where: { email: 'seller@greenshopping.vn' } });
-  const moc = '528688d8-031b-4a21-8158-0e18a4746bc9';
-  const tre = '5c25d5f2-d5dc-4f51-bd8c-391954fea1a5';
-  for (const shop of [{ id: moc, name: 'Mộc Living', shippingFee: 30_000 }, { id: tre, name: 'Tre Việt', shippingFee: 25_000 }]) {
-    await prisma.shop.upsert({ where: { id: shop.id }, create: { ...shop, ownerId: seller.id }, update: {} });
-  }
-  const products = [
-    { id: '1f6cf027-8a54-498a-89e9-f0fdc6e4b236', shopId: moc, name: 'Bình giữ nhiệt inox 500ml',
-      description: 'Bình inox dung tích 500ml, màu xanh sage. Phù hợp để mang theo khi đi làm, đi học hoặc đi chơi.',
-      price: 289_000, imageUrl: '/shopping/bottle.png',
-      imageGallery: ['/shopping/bottle-detail.png', '/shopping/bottle-side.png', '/shopping/bottle-cap.png'] },
-    { id: 'e7c62b9d-21db-4d9c-a473-5a44aeb51ff5', shopId: moc, name: 'Túi tote cotton hữu cơ',
-      description: 'Túi vải cotton màu tự nhiên, kích thước 38 × 42 cm, có thể dùng nhiều lần.',
-      price: 129_000, imageUrl: '/shopping/tote.png' },
-    { id: '72d87153-4370-442a-a2d1-7adcabeb1de0', shopId: tre, name: 'Bộ 4 bàn chải tre',
-      description: 'Bộ bốn bàn chải cán tre, lông mềm.',
-      price: 89_000, imageUrl: '/shopping/toothbrush.png' },
+// ===== Danh mục sản phẩm minh hoạ (prisma/data/products.json) =====
+// Kiểm tra cấu trúc file trước khi ghi: sai một trường → dừng seed, không ghi dở dang.
+const isoDate = z.iso.date();
+const catalogSchema = z.object({
+  categories: z.array(z.object({ slug: z.string().min(1).max(180), name: z.string().min(1).max(150) })),
+  shops: z.array(
+    z.object({
+      id: z.uuidv4(),
+      slug: z.string().min(1).max(220),
+      name: z.string().min(1).max(150),
+      description: z.string(),
+      logoUrl: z.url(),
+      brandColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/),
+      rating: z.number().min(0).max(5),
+      shippingFee: z.number().int().min(0),
+    }),
+  ),
+  certifications: z.array(
+    z.object({
+      id: z.uuidv4(),
+      code: z.string().min(1).max(100),
+      name: z.string().min(1).max(150),
+      issuer: z.string().min(1).max(200),
+      description: z.string(),
+    }),
+  ),
+  products: z.array(
+    z.object({
+      // AddCartItemDto chỉ nhận UUID v4 → id sản phẩm mẫu phải là v4 mới thêm được vào giỏ
+      id: z.uuidv4(),
+      shop: z.string(),
+      category: z.string(),
+      name: z.string().min(1).max(150),
+      description: z.string().min(1),
+      price: z.number().int().min(0),
+      stock: z.number().int().min(0),
+      status: z.enum(ProductStatus),
+      createdAt: z.iso.datetime(),
+      greenScore: z.number().min(0).max(100).nullable(),
+      greenEvaluationStatus: z.enum(GreenEvaluationStatus).nullable(),
+      favoriteCountBase: z.number().int().min(0),
+      images: z.array(z.string().min(1).max(500)).min(1),
+      certifications: z.array(
+        z.object({
+          code: z.string(),
+          status: z.enum(CertificationVerificationStatus),
+          certificateNumber: z.string().min(1).max(150),
+          issuedAt: isoDate,
+          expiresAt: isoDate,
+          documentUrl: z.url(),
+          reviewNote: z.string().nullable(),
+        }),
+      ),
+    }),
+  ),
+  favorites: z.array(z.object({ email: z.email(), productIds: z.array(z.uuidv4()) })),
+});
+
+/** File JSON nằm ở prisma/data; seed chạy từ dist/seed/prisma (bản biên dịch) hoặc prisma/ (ts trực tiếp). */
+function loadCatalog() {
+  const candidates = [
+    join(__dirname, 'data', 'products.json'),
+    join(__dirname, '..', '..', '..', 'prisma', 'data', 'products.json'),
   ];
-  for (const product of products) {
-    await prisma.product.upsert({ where: { id: product.id }, create: { ...product, stock: 50 }, update: {} });
+  const file = candidates.find((path) => existsSync(path));
+  if (!file) throw new Error('Không tìm thấy prisma/data/products.json');
+  return catalogSchema.parse(JSON.parse(readFileSync(file, 'utf8')));
+}
+
+function lookup<T>(map: Map<string, T>, key: string, kind: string): T {
+  const value = map.get(key);
+  if (value === undefined) throw new Error(`products.json tham chiếu ${kind} chưa khai báo: ${key}`);
+  return value;
+}
+
+const dateOnly = (value: string) => new Date(`${value}T00:00:00.000Z`);
+const DAY_MS = 86_400_000;
+
+async function seedCatalog() {
+  const catalog = loadCatalog();
+  const seller = await prisma.user.findUniqueOrThrow({ where: { email: 'seller@greenshopping.vn' } });
+  const staff = await prisma.user.findUnique({ where: { email: 'staff@greenshopping.vn' }, select: { id: true } });
+
+  // 1) Danh mục — khóa tự nhiên: slug (UNIQUE)
+  const categoryIds = new Map<string, string>();
+  for (const category of catalog.categories) {
+    const row = await prisma.category.upsert({
+      where: { slug: category.slug },
+      create: { ...category, status: 'ACTIVE' },
+      update: { name: category.name, status: 'ACTIVE' },
+    });
+    categoryIds.set(category.slug, row.id);
   }
+
+  // 2) Cửa hàng — id cố định (2 shop cũ giữ id → đơn hàng/giỏ hàng cũ vẫn trỏ đúng)
+  const shopIds = new Map<string, string>();
+  for (const { id, ...shop } of catalog.shops) {
+    const data = { ...shop, status: 'ACTIVE' as const, verifiedAt: new Date('2026-01-15T02:00:00.000Z') };
+    await prisma.shop.upsert({ where: { id }, create: { id, ownerId: seller.id, ...data }, update: data });
+    shopIds.set(shop.slug, id);
+  }
+
+  // 3) Loại chứng nhận — id cố định, standard_code = mã hiển thị trên nhãn
+  const certificationIds = new Map<string, string>();
+  for (const { id, code, ...certification } of catalog.certifications) {
+    const data = { ...certification, standardCode: code };
+    await prisma.certification.upsert({ where: { id }, create: { id, ...data }, update: data });
+    certificationIds.set(code, id);
+  }
+
+  // 4) Sản phẩm + ảnh + chứng nhận
+  for (const product of catalog.products) {
+    const data = {
+      shopId: lookup(shopIds, product.shop, 'shop'),
+      categoryId: lookup(categoryIds, product.category, 'danh mục'),
+      name: product.name,
+      description: product.description,
+      price: product.price,
+      status: product.status,
+      greenScore: product.greenScore,
+      greenEvaluationStatus: product.greenEvaluationStatus,
+      createdAt: new Date(product.createdAt),
+    };
+    // Tồn kho do luồng đặt hàng trừ/hoàn → chỉ đặt khi tạo mới, chạy lại seed không ghi đè
+    await prisma.product.upsert({
+      where: { id: product.id },
+      create: { id: product.id, ...data, stock: product.stock },
+      update: data,
+    });
+
+    for (const [sortOrder, imageUrl] of product.images.entries()) {
+      await prisma.productImage.upsert({
+        where: { productId_sortOrder: { productId: product.id, sortOrder } },
+        create: { productId: product.id, sortOrder, imageUrl },
+        update: { imageUrl },
+      });
+    }
+    await prisma.productImage.deleteMany({
+      where: { productId: product.id, sortOrder: { gte: product.images.length } },
+    });
+
+    const declared: string[] = [];
+    for (const certification of product.certifications) {
+      const certificationId = lookup(certificationIds, certification.code, 'chứng nhận');
+      declared.push(certificationId);
+      const issuedAt = dateOnly(certification.issuedAt);
+      const reviewed = certification.status === 'APPROVED' || certification.status === 'REJECTED';
+      const certificationData = {
+        certificateNumber: certification.certificateNumber,
+        issuedAt,
+        expiresAt: dateOnly(certification.expiresAt),
+        documentUrl: certification.documentUrl,
+        verificationStatus: certification.status,
+        verifiedById: reviewed ? (staff?.id ?? null) : null,
+        verifiedAt: reviewed ? new Date(issuedAt.getTime() + 3 * DAY_MS) : null,
+        submittedAt: issuedAt,
+        reviewNote: certification.reviewNote,
+      };
+      await prisma.productCertification.upsert({
+        where: {
+          productId_certificationId_versionNo: { productId: product.id, certificationId, versionNo: 1 },
+        },
+        create: { productId: product.id, certificationId, versionNo: 1, ...certificationData },
+        update: certificationData,
+      });
+    }
+    await prisma.productCertification.deleteMany({
+      where: { productId: product.id, certificationId: { notIn: declared } },
+    });
+  }
+
+  // 5) Yêu thích của tài khoản mẫu (khóa chính user_id + product_id)
+  let favorites = 0;
+  for (const entry of catalog.favorites) {
+    const user = await prisma.user.findUnique({ where: { email: entry.email }, select: { id: true } });
+    if (!user) continue;
+    for (const productId of entry.productIds) {
+      await prisma.productFavorite.upsert({
+        where: { userId_productId: { userId: user.id, productId } },
+        create: { userId: user.id, productId },
+        update: {},
+      });
+      favorites++;
+    }
+  }
+
+  // 6) favoriteCount = lượt thích giả lập (favoriteCountBase) + bản ghi product_favorite thật.
+  //    Tính lại mỗi lần chạy → khớp với bảng product_favorite kể cả khi người dùng đã thả/bỏ tim.
+  const counts = await prisma.productFavorite.groupBy({
+    by: ['productId'],
+    where: { productId: { in: catalog.products.map((product) => product.id) } },
+    _count: { _all: true },
+  });
+  const real = new Map(counts.map((row) => [row.productId, row._count._all]));
+  for (const product of catalog.products) {
+    await prisma.product.update({
+      where: { id: product.id },
+      data: { favoriteCount: product.favoriteCountBase + (real.get(product.id) ?? 0) },
+    });
+  }
+
+  const visible = catalog.products.filter((product) => product.status === 'ACTIVE').length;
+  console.log(
+    `✔ ${catalog.categories.length} danh mục, ${catalog.shops.length} shop, ${catalog.certifications.length} loại chứng nhận`,
+  );
+  console.log(
+    `✔ ${catalog.products.length} sản phẩm (${visible} ACTIVE, ${catalog.products.length - visible} ẩn/chờ duyệt), ${favorites} lượt yêu thích mẫu`,
+  );
+}
+
+async function seedPromotions() {
   await prisma.promotion.upsert({
     where: { code: 'GREEN50' }, update: {},
     create: {
