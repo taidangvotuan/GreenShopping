@@ -14,6 +14,7 @@ import {
   StatusBadge,
 } from '../../cart-order/components/order-status-timeline';
 import { ordersKey } from '../../cart-order/services/order-api';
+import { shippingMethodLabels } from '../../cart-order/shipping-methods';
 import type { ManagedShipment, ShipmentStatus } from '../../cart-order/types';
 import { shipmentApi } from '../services/shipment-api';
 
@@ -97,6 +98,7 @@ function ShipmentRow({ shipment }: { shipment: ManagedShipment }) {
   });
   const possible = transitions[shipment.status] ?? [];
   const { masterOrder } = shipment;
+  const isGreenShipping = shipment.shippingMethod === 'GREEN';
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -109,7 +111,7 @@ function ShipmentRow({ shipment }: { shipment: ManagedShipment }) {
   return (
     <details className={panel}>
       <summary className="cursor-pointer">
-        <span className="ml-2 inline-flex flex-wrap items-center gap-3">
+        <span className="ml-2 inline-flex max-w-[calc(100%_-_1.5rem)] flex-wrap items-center gap-x-3 gap-y-2 align-middle">
           <strong>
             {shipment.shopName} · {orderCode(masterOrder.id)}
           </strong>
@@ -122,6 +124,10 @@ function ShipmentRow({ shipment }: { shipment: ManagedShipment }) {
                   ? 'green'
                   : 'neutral'
             }
+          />
+          <StatusBadge
+            label={shippingMethodLabels[shipment.shippingMethod]}
+            tone={isGreenShipping ? 'green' : 'neutral'}
           />
           <span className="text-sm text-gray-600">{dateTime(shipment.updatedAt)}</span>
         </span>
@@ -151,6 +157,11 @@ function ShipmentRow({ shipment }: { shipment: ManagedShipment }) {
         </div>
         {possible.length > 0 && (
           <form key={shipment.status} className="space-y-3" onSubmit={submit}>
+            {isGreenShipping && shipment.status === 'PROCESSING' && (
+              <p className="rounded-lg bg-green-50 p-3 text-sm text-green-900">
+                Hệ thống sẽ tạo vận đơn giao bằng xe điện mô phỏng cho đơn này.
+              </p>
+            )}
             <label className="block text-sm font-medium">
               Mốc giao hàng mới
               <select

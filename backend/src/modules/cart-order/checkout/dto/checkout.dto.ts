@@ -1,3 +1,4 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -15,9 +16,10 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
-import { PaymentMethod } from '../../../../generated/prisma/client';
+import { PaymentMethod, ShippingMethod } from '../../../../generated/prisma/client';
 import { VN_PHONE_REGEX } from '../../../auth-user/auth/auth.constants';
 import { AddCartItemDto } from '../../cart/dto/add-cart-item.dto';
 
@@ -27,6 +29,22 @@ export const MAX_TOTAL = 10 ** 15;
 
 export function trimString({ value }: { value: unknown }) {
   return typeof value === 'string' ? value.trim() : value;
+}
+
+export class ShippingSelectionDto {
+  @ApiProperty({ format: 'uuid' })
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.toLowerCase() : value,
+  )
+  @IsUUID('4')
+  shopId!: string;
+
+  @ApiProperty({
+    enum: ShippingMethod,
+    description: 'GREEN là giao bằng xe điện mô phỏng.',
+  })
+  @IsEnum(ShippingMethod)
+  method!: ShippingMethod;
 }
 
 export class QuoteDto {
@@ -54,6 +72,20 @@ export class QuoteDto {
   @Min(0)
   @Max(MAX_POINTS)
   points?: number;
+
+  @ApiPropertyOptional({
+    type: [ShippingSelectionDto],
+    description: 'Chọn phương thức theo cửa hàng. Cửa hàng không được chọn dùng STANDARD.',
+    maxItems: MAX_CART_LINES,
+  })
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsArray()
+  @ArrayMaxSize(MAX_CART_LINES)
+  @IsObject({ each: true })
+  @ArrayUnique((selection: ShippingSelectionDto | null) => selection?.shopId)
+  @Type(() => ShippingSelectionDto)
+  @ValidateNested({ each: true })
+  shippingSelections?: ShippingSelectionDto[];
 }
 
 export class DeliveryAddressDto {

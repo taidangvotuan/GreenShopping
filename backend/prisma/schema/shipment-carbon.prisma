@@ -1,7 +1,7 @@
 model Shipment {
   id           String   @id @default(uuid()) @map("shipment_id") @db.Char(36)
   subOrderId   String   @unique @map("sub_order_id") @db.Char(36)
-  trackingCode String   @unique @map("tracking_code") @db.VarChar(40)
+  trackingCode String   @unique @map("tracking_code") @db.VarChar(50)
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamp(3)
   subOrder     SubOrder @relation(fields: [subOrderId], references: [id], onDelete: Restrict)
 

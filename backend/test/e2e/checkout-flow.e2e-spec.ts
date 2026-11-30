@@ -291,6 +291,80 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
     expect(order.body.data.status).toBe('PROCESSING');
   });
 
+  it('lưu lựa chọn giao hàng theo shop và tạo đúng vận đơn mô phỏng', async () => {
+    const buyer = await createUser('CUSTOMER');
+    const cartItemIds: string[] = [];
+    for (const productId of [primaryProduct, secondaryProduct]) {
+      const item = await api('post', '/cart/items', buyer.token)
+        .send({ productId, quantity: 1 })
+        .expect(201);
+      cartItemIds.push(item.body.data.id as string);
+    }
+
+    const [greenShopId, standardShopId] = shopIds;
+    const shippingSelections = [{ shopId: greenShopId, method: 'GREEN' }];
+    const quote = (selections: unknown) =>
+      api('post', '/checkout/quote', buyer.token).send({
+        cartItemIds,
+        shippingSelections: selections,
+      });
+    await quote([...shippingSelections, { shopId: greenShopId, method: 'STANDARD' }]).expect(400);
+    await quote([{ shopId: randomUUID(), method: 'GREEN' }]).expect(400);
+    await quote([{ shopId: greenShopId, method: 'OTHER' }]).expect(400);
+
+    const quoted = (await quote(shippingSelections).expect(201)).body.data;
+    expect(quoted).toMatchObject({ shippingFee: 30_000, grandTotal: 530_000 });
+    expect(quoted.shops).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          shopId: greenShopId,
+          shippingMethod: 'GREEN',
+          shippingFee: 20_000,
+          shippingOptions: expect.arrayContaining([
+            { method: 'STANDARD', shippingFee: 20_000 },
+            { method: 'GREEN', shippingFee: 20_000 },
+          ]),
+        }),
+        expect.objectContaining({
+          shopId: standardShopId,
+          shippingMethod: 'STANDARD',
+          shippingFee: 10_000,
+        }),
+      ]),
+    );
+
+    const input = {
+      cartItemIds,
+      shippingSelections,
+      paymentMethod: 'COD',
+      requestId: randomUUID(),
+      expectedTotal: 530_000,
+      address,
+    };
+    const place = (orderInput: typeof input) =>
+      api('post', '/checkout', buyer.token).send(orderInput);
+    const id = (await place(input).expect(201)).body.data.id as string;
+    expect((await place(input).expect(201)).body.data.id).toBe(id);
+    await place({ ...input, shippingSelections: [] }).expect(409);
+
+    const detail = (await api('get', `/orders/${id}`, buyer.token).expect(200)).body.data;
+    expect(detail.subOrders).toHaveLength(2);
+    const shipments = (await api('get', '/shipments?status=PROCESSING', seller).expect(200)).body
+      .data.items;
+    for (const subOrder of detail.subOrders as { id: string; shopId: string }[]) {
+      const method = subOrder.shopId === greenShopId ? 'GREEN' : 'STANDARD';
+      expect(subOrder).toMatchObject({ shippingMethod: method });
+      expect(shipments).toContainEqual(
+        expect.objectContaining({ id: subOrder.id, shippingMethod: method }),
+      );
+      const ready = await api('patch', `/shipments/${subOrder.id}/status`, seller)
+        .send({ expectedStatus: 'PROCESSING', status: 'READY' })
+        .expect(200);
+      const prefix = method === 'GREEN' ? 'SIM-GREEN' : 'SIM';
+      expect(ready.body.data.shipment.trackingCode).toBe(`${prefix}-${subOrder.id.toUpperCase()}`);
+    }
+  });
+
   it('tách đơn COD theo shop, lưu lịch sử và chỉ chuyển COD sang chờ đối soát khi giao đủ', async () => {
     const buyer = await createUser('CUSTOMER');
     for (const productId of [primaryProduct, secondaryProduct]) {

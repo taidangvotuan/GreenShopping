@@ -38,6 +38,9 @@ export class CheckoutService {
       );
     }
     await this.payments.expirePending(userId);
+    const shippingSelections = input.shippingSelections
+      ?.toSorted((left, right) => left.shopId.localeCompare(right.shopId))
+      .map(({ shopId, method }) => [shopId, method]);
     const requestHash = createHash('sha256')
       .update(
         JSON.stringify([
@@ -50,6 +53,8 @@ export class CheckoutService {
           input.voucherCode?.toUpperCase(),
           input.points ?? 0,
           input.ecoShopIds?.toSorted() ?? [],
+          // Keep the original request hash for earlier orders without an explicit selection.
+          ...(shippingSelections?.length ? [shippingSelections] : []),
         ]),
       )
       .digest('hex');
@@ -146,13 +151,20 @@ export class CheckoutService {
               },
             },
             subOrders: {
-              create: quote.shops.map(({ items, ...shop }) => ({
-                ...shop,
+              create: quote.shops.map((shop) => ({
+                shopId: shop.shopId,
+                shopName: shop.shopName,
+                shippingMethod: shop.shippingMethod,
+                subtotal: shop.subtotal,
+                shippingFee: shop.shippingFee,
+                voucherDiscount: shop.voucherDiscount,
+                pointDiscount: shop.pointDiscount,
+                grandTotal: shop.grandTotal,
                 status,
                 ecoPackaging: ecoShops.has(shop.shopId),
                 history: { create: { status } },
                 items: {
-                  create: items.map((item) => ({
+                  create: shop.items.map((item) => ({
                     productId: item.productId,
                     productName: item.name,
                     imageUrl: item.imageUrl,

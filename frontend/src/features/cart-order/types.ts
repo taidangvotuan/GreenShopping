@@ -1,6 +1,18 @@
 import type { ProductStatus, ShopStatus } from '../shop-product/types';
 
 export type PaymentMethod = 'MOCK' | 'COD';
+export type ShippingMethod = 'STANDARD' | 'GREEN';
+
+export interface ShippingSelection {
+  shopId: string;
+  method: ShippingMethod;
+}
+
+export interface ShippingOption {
+  method: ShippingMethod;
+  shippingFee: number;
+}
+
 /** PENDING_MANUAL_RECONCILIATION: COD đã giao đủ, chờ đối soát tiền thu hộ (backend không tự SUCCEEDED). */
 export type PaymentStatus =
   | 'PENDING'
@@ -54,6 +66,7 @@ export interface Discounts {
 export interface QuoteInput extends Discounts {
   cartItemIds?: string[];
   buyNow?: { productId: string; quantity: number };
+  shippingSelections?: ShippingSelection[];
 }
 
 export interface Totals {
@@ -80,6 +93,8 @@ export interface Quote extends Totals {
   shops: (Totals & {
     shopId: string;
     shopName: string;
+    shippingMethod: ShippingMethod;
+    shippingOptions: ShippingOption[];
     items: {
       productId: string;
       name: string;
@@ -128,6 +143,7 @@ export interface OrderSummary {
     id: string;
     shopName: string;
     status: ShipmentStatus;
+    shippingMethod: ShippingMethod;
     items: { productName: string; quantity: number }[];
   }[];
 }
@@ -141,9 +157,11 @@ export interface ShipmentEvent {
 
 export interface SubOrder extends Totals {
   id: string;
+  shopId: string;
   shopName: string;
   status: ShipmentStatus;
   ecoPackaging: boolean;
+  shippingMethod: ShippingMethod;
   shipment: { trackingCode: string } | null;
   history: ShipmentEvent[];
   items: {
@@ -182,7 +200,7 @@ export interface ManagedPayment extends PaymentSummary {
 
 export interface ManagedShipment extends Pick<
   SubOrder,
-  'id' | 'shopName' | 'status' | 'shipment' | 'history' | 'ecoPackaging'
+  'id' | 'shopName' | 'status' | 'shipment' | 'history' | 'ecoPackaging' | 'shippingMethod'
 > {
   grandTotal: string;
   updatedAt: string;
