@@ -56,10 +56,40 @@ export interface ProductImage {
   sortOrder: number;
 }
 
+/** Tuyên bố xanh đã được Staff duyệt (GreenClaim APPROVED). */
+export interface PublicGreenClaim {
+  id: string;
+  type: ClaimType;
+  title: string;
+  content: string;
+}
+
+/** Minh chứng đã duyệt và còn hiệu lực — không kèm đường dẫn tài liệu. */
+export interface PublicGreenEvidence {
+  id: string;
+  criterionCode: string;
+  criterionName: string;
+  source: string | null;
+  description: string | null;
+  /** YYYY-MM-DD */
+  validTo: string;
+}
+
+/** Cách tính Green Score đã công bố; null khi không có điểm công khai. */
+export interface PublicGreenBreakdown {
+  version: number;
+  ruleVersion: number | null;
+  evaluatedAt: string;
+  criteria: { code: string; name: string; weight: number; result: CriterionResult }[];
+}
+
 /** GET /products/:id */
 export interface ProductDetail extends Product {
   description: string;
   images: ProductImage[];
+  greenClaims: PublicGreenClaim[];
+  greenEvidences: PublicGreenEvidence[];
+  greenBreakdown: PublicGreenBreakdown | null;
 }
 
 /** Tham số query của GET /products (khớp ProductFilterDto backend). */
@@ -111,4 +141,392 @@ export interface FavoriteResponse {
   productId: string;
   isFavorited: boolean;
   favoriteCount: number;
+}
+
+// =====================================================================
+// Phase 1 — quản lý danh mục, shop, sản phẩm Seller và kiểm duyệt xanh
+// (khớp response của backend/src/modules/shop-product/**)
+// =====================================================================
+
+export type CategoryStatus = 'ACTIVE' | 'INACTIVE';
+export type VerificationStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'EXPIRED';
+export type ClaimStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'NEEDS_INFO' | 'WITHDRAWN';
+export type ClaimType = 'RECYCLED' | 'ORGANIC' | 'LOW_CARBON';
+export type GreenEvaluationStatus = 'PUBLISHED' | 'INCOMPLETE' | 'SUPERSEDED';
+export type CriterionResult = 'PASS' | 'FAIL' | 'PARTIAL';
+
+export interface UserRef {
+  id: string;
+  fullName: string;
+}
+
+/** Phân trang chuẩn { items, meta } của các API quản lý. */
+export interface Paged<T> {
+  items: T[];
+  meta: ProductListMeta;
+}
+
+// ---- UC-10: danh mục 2 cấp
+export interface CategoryNode {
+  id: string;
+  parentId: string | null;
+  name: string;
+  slug: string;
+  status: CategoryStatus;
+  /** Chỉ có ở GET /categories/manage */
+  productCount?: number;
+  children: CategoryNode[];
+}
+
+export interface CategoryInput {
+  name?: string;
+  slug?: string;
+  parentId?: string | null;
+  status?: CategoryStatus;
+}
+
+// ---- UC-20: loại chứng nhận + bộ tiêu chí xanh
+export interface CertificationType {
+  id: string;
+  name: string;
+  issuer: string;
+  standardCode: string | null;
+  description: string | null;
+  isActive: boolean;
+}
+
+export interface ManagedCertificationType extends CertificationType {
+  usageCount: number;
+}
+
+export interface CertificationTypeInput {
+  name?: string;
+  issuer?: string;
+  standardCode?: string;
+  description?: string;
+  isActive?: boolean;
+}
+
+export interface GreenCriterion {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  weight: number;
+  isRequired: boolean;
+  scoringRule: { type: string };
+}
+
+export interface GreenCriteriaSet {
+  ruleVersion: number | null;
+  isActive: boolean;
+  effectiveFrom: string | null;
+  effectiveTo: string | null;
+  totalWeight: number;
+  updatedBy: UserRef | null;
+  criteria: GreenCriterion[];
+}
+
+export interface GreenCriterionInput {
+  code: string;
+  name: string;
+  description?: string;
+  weight: number;
+  isRequired: boolean;
+}
+
+// ---- UC-15: shop
+export interface Shop {
+  id: string;
+  ownerId: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  logoUrl: string | null;
+  brandColor: string | null;
+  status: ShopStatus;
+  rating: number;
+  verifiedAt: string | null;
+  /** Lý do Staff từ chối hồ sơ mở shop */
+  reviewNote: string | null;
+  shippingFee: string;
+  createdAt: string;
+}
+
+export interface OwnedShop extends Shop {
+  productCounts: Partial<Record<ProductStatus, number>> & { total: number };
+}
+
+export interface ShopInput {
+  name?: string;
+  slug?: string;
+  description?: string;
+  logoUrl?: string;
+  brandColor?: string;
+  shippingFee?: number;
+}
+
+export interface ShopApprovalItem extends Shop {
+  owner: { id: string; fullName: string; email: string; phone: string | null };
+}
+
+export interface ShopReviewResult {
+  shop: Shop;
+  grantedSellerRole: boolean;
+}
+
+// ---- UC-11: sản phẩm của Seller
+export interface SellerProduct {
+  id: string;
+  shopId: string;
+  name: string;
+  price: string;
+  stock: number;
+  status: ProductStatus;
+  greenScore: number | null;
+  greenEvaluationStatus: GreenEvaluationStatus | null;
+  suspendedReason: string | null;
+  createdAt: string;
+  category: ProductCategorySummary | null;
+  imageUrl: string | null;
+  pending: { certifications: number; evidences: number; claims: number };
+}
+
+export interface ProductInput {
+  name?: string;
+  description?: string;
+  price?: number;
+  stock?: number;
+  categoryId?: string | null;
+  images?: string[];
+}
+
+export interface CertificationRecord {
+  id: string;
+  productId: string;
+  certificationId: string;
+  certificateNumber: string;
+  /** YYYY-MM-DD */
+  issuedAt: string;
+  /** YYYY-MM-DD */
+  expiresAt: string;
+  documentUrl: string;
+  verificationStatus: VerificationStatus;
+  versionNo: number;
+  submittedAt: string;
+  verifiedAt: string | null;
+  reviewNote: string | null;
+  certification: { name: string; issuer: string; standardCode: string | null; isActive: boolean };
+  verifiedBy: UserRef | null;
+  isExpired: boolean;
+}
+
+export interface EvidenceRecord {
+  id: string;
+  productId: string;
+  documentUrl: string;
+  description: string | null;
+  source: string | null;
+  verificationStatus: VerificationStatus;
+  submittedAt: string;
+  validFrom: string;
+  validTo: string;
+  reviewedAt: string | null;
+  reviewNote: string | null;
+  criterion: { id: string; code: string; name: string; ruleVersion: number; isActive: boolean; isRequired: boolean };
+  reviewedBy: UserRef | null;
+  isExpired: boolean;
+}
+
+export interface ClaimRecord {
+  id: string;
+  productId: string;
+  claimType: ClaimType;
+  claimTitle: string;
+  claimContent: string;
+  evidenceUrl: string | null;
+  status: ClaimStatus;
+  submittedAt: string;
+  reviewedAt: string | null;
+  reviewNote: string | null;
+  reviewedBy: UserRef | null;
+  submittedBy: UserRef;
+}
+
+export interface CriterionScore {
+  criterionId: string;
+  code: string;
+  name: string;
+  weight: number;
+  isRequired: boolean;
+  result: 'PASS' | 'FAIL';
+  score: number;
+  evidenceId: string | null;
+  pending: boolean;
+  explanation: string;
+}
+
+export interface GreenScoreResult {
+  status: 'PUBLISHED' | 'INCOMPLETE';
+  score: number | null;
+  weightedScore: number | null;
+  ruleVersion: number | null;
+  totalWeight: number;
+  achievedWeight: number;
+  missingRequired: { code: string; name: string }[];
+  details: CriterionScore[];
+  explanation: string;
+}
+
+export interface GreenScorePreview {
+  ruleVersion: number | null;
+  current: GreenScoreResult;
+  projected: GreenScoreResult;
+}
+
+export interface EvaluationRecord {
+  id: string;
+  version: number;
+  score: number | null;
+  status: GreenEvaluationStatus;
+  explanation: string;
+  evaluatedAt: string;
+  evaluatedBy: UserRef | null;
+  details: {
+    criterionId: string;
+    code: string;
+    name: string;
+    ruleVersion: number;
+    weight: number;
+    score: number;
+    result: CriterionResult;
+    explanation: string | null;
+    evidenceId: string | null;
+  }[];
+}
+
+/** GET /seller/products/:id và GET /green-moderation/products/:id */
+export interface ProductDossier {
+  product: {
+    id: string;
+    shopId: string;
+    categoryId: string | null;
+    name: string;
+    description: string;
+    price: string;
+    stock: number;
+    status: ProductStatus;
+    greenScore: number | null;
+    greenEvaluationStatus: GreenEvaluationStatus | null;
+    suspendedReason: string | null;
+    createdAt: string;
+    category: ProductCategorySummary | null;
+    images: ProductImage[];
+  };
+  shop: { id: string; name: string; slug: string; status: ShopStatus; owner: UserRef & { email: string } };
+  certifications: CertificationRecord[];
+  evidences: EvidenceRecord[];
+  claims: ClaimRecord[];
+  evaluations: EvaluationRecord[];
+  pending: { certifications: number; evidences: number; claims: number; total: number };
+  preview: GreenScorePreview;
+}
+
+export interface CertificationSubmission {
+  certificationId: string;
+  certificateNumber: string;
+  issuedAt: string;
+  expiresAt: string;
+  documentUrl: string;
+}
+
+export interface EvidenceSubmission {
+  criterionId: string;
+  documentUrl: string;
+  description?: string;
+  source?: string;
+  validFrom: string;
+  validTo: string;
+}
+
+export interface ClaimSubmission {
+  claimType: ClaimType;
+  claimTitle: string;
+  claimContent: string;
+  evidenceUrl?: string;
+}
+
+export type AlertType = 'PRODUCT_SUSPENDED' | 'REJECTED' | 'NEEDS_INFO' | 'EXPIRED' | 'EXPIRING_SOON';
+
+export interface GreenAlert {
+  productId: string;
+  productName: string;
+  shopName: string;
+  type: AlertType;
+  itemType: 'PRODUCT' | 'CERTIFICATION' | 'EVIDENCE' | 'CLAIM';
+  itemId: string;
+  title: string;
+  note: string | null;
+  date: string | null;
+}
+
+// ---- UC-09 / UC-22: kiểm duyệt
+export interface ModerationQueueItem {
+  id: string;
+  name: string;
+  status: ProductStatus;
+  imageUrl: string | null;
+  greenScore: number | null;
+  suspendedReason: string | null;
+  createdAt: string;
+  shop: { id: string; name: string };
+  pending: { certifications: number; evidences: number; claims: number };
+}
+
+export interface EvaluationSummary {
+  id: string;
+  version: number;
+  score: number | null;
+  status: 'PUBLISHED' | 'INCOMPLETE';
+  explanation: string;
+  evaluatedAt: string;
+}
+
+export interface ReviewRound {
+  completed: boolean;
+  remaining: number;
+  productStatus: ProductStatus;
+  evaluation: EvaluationSummary | null;
+}
+
+export type ReviewDecision = 'APPROVED' | 'REJECTED' | 'NEEDS_INFO';
+
+export interface ManagedProduct {
+  id: string;
+  name: string;
+  price: string;
+  stock: number;
+  status: ProductStatus;
+  greenScore: number | null;
+  greenEvaluationStatus: GreenEvaluationStatus | null;
+  suspendedReason: string | null;
+  createdAt: string;
+  category: { id: string; name: string } | null;
+  shop: { id: string; name: string; status: ShopStatus; owner: UserRef };
+  imageUrl: string | null;
+}
+
+export interface ManagedProductParams {
+  status?: ProductStatus | '';
+  search?: string;
+  shopId?: string;
+  page?: number;
+  limit?: number;
+}
+
+export interface ExpirySweepResult {
+  checkedAt: string;
+  expiredCertifications: number;
+  expiredEvidences: number;
+  reevaluatedProducts: number;
 }

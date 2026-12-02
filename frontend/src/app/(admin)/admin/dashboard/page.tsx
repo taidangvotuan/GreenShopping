@@ -9,13 +9,22 @@ export default function AdminDashboardPage() {
   const { user } = useCurrentUser();
   const isAdmin = getPrimaryRole(user?.roles ?? []) === 'ADMIN';
 
+  const operations = [
+    { href: '/admin/green-moderation', label: 'Kiểm duyệt thông tin xanh' },
+    { href: '/admin/shops', label: 'Duyệt hồ sơ mở shop' },
+    { href: '/admin/products', label: 'Gỡ / khôi phục sản phẩm vi phạm' },
+    { href: '/admin/categories', label: 'Danh mục sản phẩm' },
+    { href: '/admin/certifications', label: 'Loại chứng nhận xanh' },
+    { href: '/admin/green-criteria', label: isAdmin ? 'Bộ tiêu chí xanh' : 'Xem bộ tiêu chí xanh' },
+  ];
   const shortcuts = isAdmin
     ? [
+        ...operations,
         { href: '/admin/promotions', label: 'Quản lý ưu đãi (voucher)' },
         { href: '/admin/payments', label: 'Quản lý thanh toán' },
         { href: '/admin/shipments', label: 'Tiến độ giao hàng' },
       ]
-    : [{ href: '/admin/shipments', label: 'Cập nhật tiến độ giao hàng' }];
+    : [...operations, { href: '/admin/shipments', label: 'Cập nhật tiến độ giao hàng' }];
 
   return (
     <section className="space-y-5">

@@ -3,7 +3,7 @@ import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
-import { setupApp } from './../src/common/config/app-setup';
+import { setupApp, setupSwagger } from './../src/common/config/app-setup';
 
 describe('AppController (e2e)', () => {
   let app: INestApplication<App>;
@@ -14,9 +14,32 @@ describe('AppController (e2e)', () => {
     }).compile();
 
     app = moduleFixture.createNestApplication();
-    // Giống main.ts: prefix /api, helmet, CORS, ValidationPipe
+    // Giống main.ts: prefix /api, helmet, CORS, ValidationPipe + Swagger (lỗi sinh tài liệu sẽ làm main.ts không khởi động)
     setupApp(app);
+    setupSwagger(app);
     await app.init();
+  });
+
+  it('GET /api/docs-json — Swagger sinh được tài liệu, có các API Phase 1 (UC-09/10/11/15/20/22)', async () => {
+    const res = await request(app.getHttpServer()).get('/api/docs-json').expect(200);
+    const paths = Object.keys((res.body as { paths: Record<string, unknown> }).paths);
+    expect(paths).toEqual(
+      expect.arrayContaining([
+        '/api/categories',
+        '/api/certifications',
+        '/api/green-criteria',
+        '/api/shops',
+        '/api/shop-approvals/{shopId}/approve',
+        '/api/seller/shops/{shopId}/products',
+        '/api/seller/products/{productId}/submit',
+        '/api/seller/products/{productId}/evidences',
+        '/api/green-moderation/queue',
+        '/api/green-moderation/certifications/{id}',
+        '/api/green-moderation/products/{productId}/suspend',
+        '/api/green-moderation/products/{productId}/restore',
+        '/api/green-moderation/expiry-sweep',
+      ]),
+    );
   });
 
   it('GET /api — được ResponseTransformInterceptor bọc thành { success: true, data, ... }', async () => {

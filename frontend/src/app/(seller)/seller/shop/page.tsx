@@ -1,1 +1,5 @@
-export { notFound as default } from 'next/navigation';
+import { SellerShopManager } from '../../../../features/shop-product/components/seller-shop-panel';
+
+export default function SellerShopPage() {
+  return <SellerShopManager />;
+}

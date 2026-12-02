@@ -19,18 +19,24 @@ model User {
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamp(0)
   updatedAt    DateTime? @updatedAt @map("updated_at") @db.Timestamp(0)
 
-  roles             UserRole[]
-  addresses         Address[]
-  greenPointAccount GreenPointAccount?
-  auditLogs         AuditLog[]
-  shops             Shop[]
-  cart              Cart?
-  orders            MasterOrder[]
-  orderStatusEvents OrderStatusEvent[]
-  revokedTokens     RevokedToken[]
-  favorites         ProductFavorite[]
+  roles                  UserRole[]
+  addresses              Address[]
+  greenPointAccount      GreenPointAccount?
+  auditLogs              AuditLog[]
+  shops                  Shop[]
+  cart                   Cart?
+  orders                 MasterOrder[]
+  orderStatusEvents      OrderStatusEvent[]
+  revokedTokens          RevokedToken[]
+  favorites              ProductFavorite[]
   // Staff/Admin đã xác minh chứng nhận sản phẩm (product_certification.verified_by)
   verifiedCertifications ProductCertification[]
+  // Kiểm duyệt & tiêu chí xanh (UC-09, UC-11, UC-20)
+  updatedGreenCriteria   GreenCriterion[]       @relation("GreenCriterionUpdatedBy")
+  reviewedGreenEvidences ProductGreenEvidence[] @relation("GreenEvidenceReviewedBy")
+  submittedGreenClaims   GreenClaim[]           @relation("GreenClaimSubmittedBy")
+  reviewedGreenClaims    GreenClaim[]           @relation("GreenClaimReviewedBy")
+  greenEvaluations       GreenEvaluation[]      @relation("GreenEvaluationEvaluatedBy")
 
   @@map("user")
 }
