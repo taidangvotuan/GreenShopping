@@ -1,4 +1,5 @@
 import {
+  ConflictException,
   Injectable,
   Logger,
   NotFoundException,
@@ -124,6 +125,64 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
       this.db.payment.count({ where }),
     ]);
     return { items, total, pageSize: 25 };
+  }
+
+  reconcileCod(orderId: string, actorUserId: string) {
+    return this.db.$transaction(
+      async (db) => {
+        // Khóa cùng đơn tổng với cập nhật vận chuyển để kiểm tra trạng thái mới nhất.
+        await db.$queryRaw`SELECT master_order_id FROM master_order WHERE master_order_id = ${orderId} FOR UPDATE`;
+        const order = await db.masterOrder.findUnique({
+          where: { id: orderId },
+          select: {
+            status: true,
+            payment: true,
+            subOrders: { select: { status: true } },
+          },
+        });
+        const payment = order?.payment;
+        if (!payment || payment.method !== 'COD') {
+          throw new NotFoundException('Không tìm thấy giao dịch COD của đơn hàng.');
+        }
+        if (payment.codReconciledAt) return payment;
+        if (
+          order.status !== 'COMPLETED' ||
+          !order.subOrders.length ||
+          order.subOrders.some((subOrder) => subOrder.status !== 'DELIVERED') ||
+          payment.amount.isZero() ||
+          !['PENDING_MANUAL_RECONCILIATION', 'SUCCEEDED'].includes(payment.status)
+        ) {
+          throw new ConflictException('Đơn hàng này chưa đủ điều kiện đối soát COD.');
+        }
+
+        const now = new Date();
+        const reconciled = await db.payment.update({
+          where: { id: payment.id },
+          data: {
+            status: 'SUCCEEDED',
+            resolvedAt: payment.resolvedAt ?? now,
+            codReconciledAt: now,
+            events: { create: { status: 'SUCCEEDED' } },
+          },
+        });
+        await db.auditLog.create({
+          data: {
+            actorUserId,
+            action: 'COD_RECONCILIATION',
+            entityType: 'PAYMENT',
+            entityId: payment.id,
+            oldValue: { status: payment.status },
+            newValue: {
+              status: reconciled.status,
+              codReconciledAt: now.toISOString(),
+              amount: payment.amount.toString(),
+            },
+          },
+        });
+        return reconciled;
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+    );
   }
 
   resolve(userId: string, orderId: string, outcome?: MockPaymentOutcome) {

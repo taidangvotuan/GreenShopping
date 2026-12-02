@@ -9,6 +9,7 @@ export function AdminSidebar() {
   const pathname = usePathname();
   const entries = [
     { href: '/admin/dashboard', label: 'Tổng quan' },
+    { href: '/admin/shops', label: 'Duyệt hồ sơ shop' },
     { href: '/admin/shipments', label: 'Tiến độ giao hàng' },
     ...(user?.roles.includes('ADMIN')
       ? [

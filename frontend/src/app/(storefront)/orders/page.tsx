@@ -12,7 +12,7 @@ import {
 import {
   orderCode,
   orderLabels,
-  paymentLabels,
+  paymentStatusLabel,
   StatusBadge,
 } from '../../../features/cart-order/components/order-status-timeline';
 import { orderApi, ordersKey } from '../../../features/cart-order/services/order-api';
@@ -47,7 +47,7 @@ export default function OrdersPage() {
               <p className="text-sm text-gray-600">{dateTime(order.createdAt)}</p>
             </div>
             <StatusBadge
-              label={orderLabels[order.status]}
+              label={order.status === 'COMPLETED' && order.payment.method === 'COD' ? 'Đã giao đủ' : orderLabels[order.status]}
               tone={
                 order.status === 'COMPLETED'
                   ? 'green'
@@ -70,7 +70,7 @@ export default function OrdersPage() {
           </ul>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm">
-              {paymentLabels[order.payment.status]} · <strong>{money(order.grandTotal)}</strong>
+              {paymentStatusLabel(order.payment, order.grandTotal)} · <strong>{money(order.grandTotal)}</strong>
             </p>
             <Link href={`/orders/${order.id}`} className={secondaryLink}>
               Xem chi tiết

@@ -15,4 +15,6 @@ export const paymentApi = {
       'get',
       `/payments/manage?page=${page}${status ? `&status=${status}` : ''}`,
     ),
+  reconcileCod: (orderId: string) =>
+    apiRequest<PaymentSummary>('post', `/payments/${orderId}/reconcile-cod`),
 };

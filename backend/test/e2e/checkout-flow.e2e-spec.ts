@@ -133,7 +133,9 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
       await db.product.deleteMany({ where: { shopId: { in: shopIds } } });
       await db.shop.deleteMany({ where: { id: { in: shopIds } } });
       await db.promotion.deleteMany({ where: { code: voucherCode } });
-      await db.auditLog.deleteMany({ where: { entityId: { in: userIds } } });
+      await db.auditLog.deleteMany({
+        where: { OR: [{ entityId: { in: userIds } }, { actorUserId: { in: userIds } }] },
+      });
       await db.user.deleteMany({ where: { id: { in: userIds } } });
     } finally {
       await app?.close();
@@ -365,7 +367,7 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
     }
   });
 
-  it('tách đơn COD theo shop, lưu lịch sử và chỉ chuyển COD sang chờ đối soát khi giao đủ', async () => {
+  it('phân quyền theo mốc giao hàng và chỉ cho Admin đối soát COD sau khi giao đủ', async () => {
     const buyer = await createUser('CUSTOMER');
     for (const productId of [primaryProduct, secondaryProduct]) {
       await api('post', '/cart/items', buyer.token).send({ productId, quantity: 1 }).expect(201);
@@ -386,20 +388,32 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
     expect(initial.subOrders).toHaveLength(2);
     expect(initial.payment).toMatchObject({ status: 'PENDING', expiresAt: null });
     const [first, second] = initial.subOrders as { id: string }[];
-    const move = (token: string, target: string, expectedStatus: string, status: string) =>
-      api('patch', `/shipments/${target}/status`, token).send({ expectedStatus, status });
+    const move = (
+      token: string,
+      target: string,
+      expectedStatus: string,
+      status: string,
+      context?: { source: 'SELLER' | 'SIMULATION' | 'MANUAL'; note?: string },
+    ) => api('patch', `/shipments/${target}/status`, token)
+      .send({ expectedStatus, status, ...context });
+    const reconcile = (token: string) => api('post', `/payments/${id}/reconcile-cod`, token);
     await move(outsider, first.id, 'PROCESSING', 'READY').expect(404);
-    await move(seller, first.id, 'PROCESSING', 'DELIVERED').expect(400);
-    for (const [target, token] of [
-      [first.id, seller],
-      [second.id, staff],
+    await move(staff, second.id, 'PROCESSING', 'READY', { source: 'SIMULATION' }).expect(400);
+    await move(staff, second.id, 'PROCESSING', 'READY', { source: 'MANUAL' }).expect(400);
+    await reconcile(admin).expect(409);
+    for (const [target, token, context] of [
+      [first.id, seller, { source: 'SELLER' }],
+      [second.id, staff, { source: 'MANUAL', note: 'Hỗ trợ người bán bàn giao đơn.' }],
     ] as const) {
-      const ready = await move(token, target, 'PROCESSING', 'READY').expect(200);
+      const ready = await move(token, target, 'PROCESSING', 'READY', context).expect(200);
       expect(ready.body.data.shipment.trackingCode).toMatch(/^SIM-/);
-      await move(token, target, 'READY', 'IN_TRANSIT').expect(200);
-      await move(token, target, 'IN_TRANSIT', 'OUT_FOR_DELIVERY').expect(200);
+      expect(ready.body.data.history.at(-1).source).toBe(context.source);
+      await move(seller, target, 'READY', 'IN_TRANSIT', { source: 'SIMULATION' }).expect(403);
+      const picked = await move(staff, target, 'READY', 'IN_TRANSIT', { source: 'SIMULATION' }).expect(200);
+      expect(picked.body.data.history.at(-1).source).toBe('SIMULATION');
+      await move(staff, target, 'IN_TRANSIT', 'OUT_FOR_DELIVERY').expect(200);
     }
-    await move(seller, first.id, 'OUT_FOR_DELIVERY', 'DELIVERED').expect(200);
+    await move(staff, first.id, 'OUT_FOR_DELIVERY', 'DELIVERED').expect(200);
     expect((await customerOrder()).body.data.payment.status).toBe('PENDING');
     await move(staff, second.id, 'OUT_FOR_DELIVERY', 'DELIVERY_FAILED').expect(200);
     expect((await customerOrder()).body.data.status).toBe('DELIVERY_ISSUE');
@@ -412,9 +426,22 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
     expect(delivered.payment).toMatchObject({
       status: 'PENDING_MANUAL_RECONCILIATION',
       resolvedAt: null,
+      codReconciledAt: null,
     });
     expect(
       delivered.subOrders.find((shop: { id: string }) => shop.id === second.id).history,
     ).toHaveLength(8);
+    await reconcile(staff).expect(403);
+    await reconcile(buyer.token).expect(403);
+    const confirmations = await Promise.all([reconcile(admin).expect(200), reconcile(admin).expect(200)]);
+    const recorded = confirmations[0].body.data;
+    expect(recorded).toMatchObject({ status: 'SUCCEEDED', codReconciledAt: expect.any(String) });
+    expect(confirmations[1].body.data.codReconciledAt).toBe(recorded.codReconciledAt);
+    expect((await customerOrder()).body.data.payment).toMatchObject({
+      status: 'SUCCEEDED',
+      codReconciledAt: recorded.codReconciledAt,
+    });
+    expect(await db.paymentEvent.count({ where: { paymentId: recorded.id, status: 'SUCCEEDED' } })).toBe(1);
+    expect(await db.auditLog.count({ where: { entityId: recorded.id, action: 'COD_RECONCILIATION' } })).toBe(1);
   });
 });

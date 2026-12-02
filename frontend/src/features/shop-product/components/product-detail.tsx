@@ -106,11 +106,16 @@ function ProductPurchase({ product }: { product: ProductDetailData }) {
           )}
         </div>
         <section className="space-y-4">
-          <p className="text-sm font-semibold text-primary-800">
-            <Link href={`/products?shop=${product.shop.slug}`} className="hover:underline">
-              {product.shop.name}
+          <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-primary-800">
+            <span>{product.shop.name}</span>
+            <Link
+              href={`/shops/${product.shop.id}`}
+              aria-label={`Xem shop ${product.shop.name}`}
+              className="inline-flex min-h-9 items-center rounded-lg border border-primary-300 px-3 hover:bg-primary-50"
+            >
+              Xem shop
             </Link>
-          </p>
+          </div>
           <div className="flex items-start justify-between gap-3">
             <h1 className="text-3xl font-bold">{product.name}</h1>
             <FavoriteButton product={product} className="mt-1" />

@@ -1,27 +1,50 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useId, useRef, useState } from 'react';
 import { ErrorMessage } from '../../../shared/components/feedback/error-message';
+import { Button } from '../../../shared/components/ui/button';
 import { Pagination } from '../../../shared/components/ui/pagination';
 import { dateTime, money } from '../../cart-order/components/checkout-summary';
 import {
   orderCode,
   paymentLabels,
+  paymentStatusLabel,
   paymentTone,
   StatusBadge,
 } from '../../cart-order/components/order-status-timeline';
-import type { PaymentStatus } from '../../cart-order/types';
+import { ordersKey } from '../../cart-order/services/order-api';
+import type { ManagedPayment, PaymentStatus } from '../../cart-order/types';
 import { paymentApi } from '../services/payment-api';
 
 export function PaymentManagement() {
   const [page, setPage] = useState(1);
   const [status, setStatus] = useState<PaymentStatus | ''>('');
+  const [selected, setSelected] = useState<ManagedPayment | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const dialogTitle = useId();
+  const cache = useQueryClient();
+  const reconcile = useMutation({
+    mutationFn: paymentApi.reconcileCod,
+    onSuccess: async () => {
+      setSelected(null);
+      await Promise.all([
+        cache.invalidateQueries({ queryKey: ['manage-payments'] }),
+        cache.invalidateQueries({ queryKey: ['manage-shipments'] }),
+        cache.invalidateQueries({ queryKey: ordersKey }),
+      ]);
+    },
+  });
   const query = useQuery({
     queryKey: ['manage-payments', page, status],
     queryFn: () => paymentApi.manage(page, status),
     refetchInterval: 30_000,
   });
+  useEffect(() => {
+    const element = dialog.current;
+    if (selected && element && !element.open) element.showModal();
+    if (!selected && element?.open) element.close();
+  }, [selected]);
   return (
     <section className="mx-auto max-w-7xl space-y-5">
       <h1 className="text-3xl font-bold">Quản lý thanh toán</h1>
@@ -51,7 +74,7 @@ export function PaymentManagement() {
           <table className="w-full min-w-[45rem] text-left text-sm">
             <thead className="bg-gray-100 text-gray-700">
               <tr>
-                {['Đơn hàng', 'Phương thức', 'Số tiền', 'Trạng thái', 'Lịch sử'].map((title) => (
+                {['Đơn hàng', 'Phương thức', 'Số tiền', 'Trạng thái', 'Lịch sử', 'Thao tác'].map((title) => (
                   <th key={title} className="p-3" scope="col">
                     {title}
                   </th>
@@ -70,9 +93,12 @@ export function PaymentManagement() {
                   <td className="p-3 font-medium">{money(payment.amount)}</td>
                   <td className="p-3">
                     <StatusBadge
-                      label={paymentLabels[payment.status]}
+                      label={paymentStatusLabel(payment, payment.amount)}
                       tone={paymentTone[payment.status]}
                     />
+                    {payment.codReconciledAt && (
+                      <p className="mt-1 text-xs text-gray-600">{dateTime(payment.codReconciledAt)}</p>
+                    )}
                   </td>
                   <td className="p-3">
                     <details>
@@ -89,6 +115,24 @@ export function PaymentManagement() {
                       )}
                     </details>
                   </td>
+                  <td className="p-3">
+                    {payment.method === 'COD' &&
+                      payment.masterOrder.status === 'COMPLETED' &&
+                      (payment.status === 'PENDING_MANUAL_RECONCILIATION' || payment.status === 'SUCCEEDED') &&
+                      Number(payment.amount) > 0 &&
+                      !payment.codReconciledAt && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            reconcile.reset();
+                            setSelected(payment);
+                          }}
+                        >
+                          Đối soát COD
+                        </Button>
+                      )}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -103,6 +147,34 @@ export function PaymentManagement() {
           onChange={setPage}
         />
       )}
+      <dialog
+        ref={dialog}
+        aria-labelledby={dialogTitle}
+        className="m-auto w-[calc(100%_-_2rem)] max-w-md rounded-xl border border-gray-200 bg-white p-5 text-gray-900 backdrop:bg-gray-950/40"
+        onCancel={(event) => {
+          event.preventDefault();
+          if (!reconcile.isPending) setSelected(null);
+        }}
+      >
+        {selected && (
+          <div className="space-y-4">
+            <h2 id={dialogTitle} className="text-lg font-semibold">Xác nhận đối soát COD</h2>
+            <p className="text-sm text-gray-700">
+              Đơn {orderCode(selected.masterOrder.id)} đã giao đủ. Xác nhận sau khi đã kiểm tra
+              bên vận chuyển thu hộ và nền tảng nhận đủ <strong>{money(selected.amount)}</strong>.
+            </p>
+            <ErrorMessage error={reconcile.error} />
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button variant="outline" disabled={reconcile.isPending} onClick={() => setSelected(null)}>
+                Quay lại
+              </Button>
+              <Button isLoading={reconcile.isPending} onClick={() => reconcile.mutate(selected.masterOrder.id)}>
+                Xác nhận đã nhận tiền
+              </Button>
+            </div>
+          </div>
+        )}
+      </dialog>
     </section>
   );
 }

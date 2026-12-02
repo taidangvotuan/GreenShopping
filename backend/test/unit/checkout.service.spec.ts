@@ -25,13 +25,31 @@ const input = (paymentMethod: 'MOCK' | 'COD'): CheckoutDto => ({
 function setup(mockEnabled: boolean) {
   const db = { $transaction: jest.fn().mockResolvedValue({ id: 'order-1' }) };
   const payments = { mockEnabled, expirePending: jest.fn() };
+  const validation = { quote: jest.fn().mockResolvedValue({ grandTotal: 319_000 }) };
   const service = new CheckoutService(
     db as unknown as PrismaService,
-    {} as CheckoutValidationService,
+    validation as unknown as CheckoutValidationService,
     payments as unknown as PaymentsService,
   );
   return { service, db, payments };
 }
+
+describe('CheckoutService.quote — phương thức thanh toán khả dụng', () => {
+  it.each([
+    { mockEnabled: false, paymentMethods: ['COD'] },
+    { mockEnabled: true, paymentMethods: ['MOCK', 'COD'] },
+  ])('trả về đúng phương thức khi MOCK bật: $mockEnabled', async ({
+    mockEnabled,
+    paymentMethods,
+  }) => {
+    const { service } = setup(mockEnabled);
+
+    await expect(service.quote(USER_ID, {})).resolves.toEqual({
+      grandTotal: 319_000,
+      paymentMethods,
+    });
+  });
+});
 
 describe('CheckoutService.place — cờ PAYMENT_MOCK_ENABLED (NV-01)', () => {
   it('cờ tắt + phương thức MOCK → 403, không tạo đơn/giữ hàng', async () => {

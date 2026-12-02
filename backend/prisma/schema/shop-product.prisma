@@ -57,6 +57,7 @@ model Shop {
   status      ShopStatus @default(PENDING)
   rating      Decimal    @default(0) @db.Decimal(3, 2)
   verifiedAt  DateTime?  @map("verified_at") @db.Timestamp(0)
+  rejectionReason String? @map("rejection_reason") @db.Text
   shippingFee Decimal    @default(0) @map("shipping_fee") @db.Decimal(12, 0)
   createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamp(0)
 

@@ -1,0 +1,77 @@
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
+import { ApiBearerAuth, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { CurrentUser } from '../../../common/decorators/current-user.decorator';
+import { Public } from '../../../common/decorators/public.decorator';
+import { Roles } from '../../../common/decorators/roles.decorator';
+import { ReviewShopDto } from '../shop-approval/dto/review-shop.dto';
+import { CreateShopDto } from './dto/create-shop.dto';
+import { OwnShopResponseDto, ShopResponseDto } from './dto/shop-response.dto';
+import { UpdateShopDto } from './dto/update-shop.dto';
+import { ShopsService } from './shops.service';
+
+@ApiTags('Shops')
+@Controller('shops')
+export class ShopsController {
+  constructor(private readonly shops: ShopsService) {}
+
+  @Get('mine')
+  @Roles('SELLER')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Danh sách cửa hàng của người bán đang đăng nhập' })
+  @ApiOkResponse({ type: [OwnShopResponseDto] })
+  mine(@CurrentUser('userId') ownerId: string) {
+    return this.shops.mine(ownerId);
+  }
+
+  @Get('pending')
+  @Roles('ADMIN', 'STAFF')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Danh sách cửa hàng đang chờ duyệt' })
+  @ApiOkResponse({ type: [ShopResponseDto] })
+  pending() {
+    return this.shops.pending();
+  }
+
+  @Get(':shopId')
+  @Public()
+  @ApiOperation({ summary: 'Thông tin công khai của cửa hàng đã được duyệt' })
+  @ApiOkResponse({ type: ShopResponseDto })
+  publicDetail(@Param('shopId', ParseUUIDPipe) id: string) {
+    return this.shops.publicDetail(id);
+  }
+
+  @Post()
+  @Roles('SELLER')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Gửi hồ sơ cửa hàng mới để chờ duyệt' })
+  @ApiCreatedResponse({ type: ShopResponseDto })
+  create(@CurrentUser('userId') ownerId: string, @Body() dto: CreateShopDto) {
+    return this.shops.create(ownerId, dto);
+  }
+
+  @Patch(':shopId')
+  @Roles('SELLER')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Cập nhật cửa hàng của mình. Lưu lại hồ sơ bị từ chối sẽ gửi duyệt lại.' })
+  @ApiOkResponse({ type: ShopResponseDto })
+  update(
+    @CurrentUser('userId') ownerId: string,
+    @Param('shopId', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateShopDto,
+  ) {
+    return this.shops.update(ownerId, id, dto);
+  }
+
+  @Patch(':shopId/review')
+  @Roles('ADMIN', 'STAFF')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Duyệt hoặc từ chối hồ sơ cửa hàng' })
+  @ApiOkResponse({ type: ShopResponseDto })
+  review(
+    @CurrentUser('userId') actorUserId: string,
+    @Param('shopId', ParseUUIDPipe) id: string,
+    @Body() dto: ReviewShopDto,
+  ) {
+    return this.shops.review(actorUserId, id, dto);
+  }
+}

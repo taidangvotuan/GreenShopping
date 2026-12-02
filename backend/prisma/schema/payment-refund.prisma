@@ -23,6 +23,7 @@ model Payment {
   expiresAt     DateTime?     @map("expires_at") @db.Timestamp(3)
   createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamp(3)
   resolvedAt    DateTime?     @map("resolved_at") @db.Timestamp(3)
+  codReconciledAt DateTime?   @map("cod_reconciled_at") @db.Timestamp(3)
 
   masterOrder MasterOrder    @relation(fields: [masterOrderId], references: [id], onDelete: Restrict)
   events      PaymentEvent[]

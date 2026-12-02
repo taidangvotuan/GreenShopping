@@ -1,11 +1,17 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import type { AuthenticatedUser } from '../../../common/interfaces/authenticated-request.interface';
-import { Prisma, ShippingMethod, type SubOrderStatus } from '../../../generated/prisma/client';
+import {
+  Prisma,
+  ShippingMethod,
+  type ShipmentEventSource,
+  type SubOrderStatus,
+} from '../../../generated/prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { rollUpOrder, shipmentTransitions } from '../../cart-order/sub-orders/sub-order.fsm';
 import type { UpdateShipmentStatusDto } from './dto/update-shipment-status.dto';
@@ -19,20 +25,23 @@ const include = {
       province: true,
       ward: true,
       addressLine: true,
-      payment: { select: { method: true } },
+      payment: { select: { method: true, codReconciledAt: true } },
     },
   },
   shipment: { select: { trackingCode: true } },
   items: { select: { productName: true, quantity: true } },
   history: {
     orderBy: { id: 'asc' },
-    select: { id: true, status: true, note: true, createdAt: true },
+    select: { id: true, status: true, source: true, note: true, createdAt: true },
   },
 } as const;
 
-function scope(user: AuthenticatedUser): Prisma.SubOrderWhereInput {
-  const canManageAll = user.roles.some((role) => role === 'ADMIN' || role === 'STAFF');
-  return { shop: canManageAll ? undefined : { ownerId: user.userId } };
+function isOperator(user: AuthenticatedUser) {
+  return user.roles.includes('ADMIN') || user.roles.includes('STAFF');
+}
+
+function scope(user: AuthenticatedUser, source?: ShipmentEventSource): Prisma.SubOrderWhereInput {
+  return isOperator(user) && source !== 'SELLER' ? {} : { shop: { ownerId: user.userId } };
 }
 
 @Injectable()
@@ -58,8 +67,19 @@ export class ShipmentsService {
   }
 
   async update(user: AuthenticatedUser, id: string, input: UpdateShipmentStatusDto) {
+    const isSeller = user.roles.includes('SELLER');
+    const source = input.source ?? (
+      input.status !== 'READY' ? 'SIMULATION' : isSeller ? 'SELLER' : 'MANUAL'
+    );
+    if (source === 'SELLER' ? !isSeller || input.status !== 'READY' : !isOperator(user)) {
+      throw new ForbiddenException('Bạn không có quyền thực hiện mốc giao hàng này.');
+    }
+    if (source === 'SIMULATION' && input.status === 'READY') {
+      throw new BadRequestException('Người bán cần xác nhận sẵn sàng trước khi mô phỏng giao hàng.');
+    }
+    const orderScope = scope(user, source);
     const target = await this.db.subOrder.findFirst({
-      where: { id, ...scope(user) },
+      where: { id, ...orderScope },
       select: { masterOrderId: true },
     });
     if (!target) throw new NotFoundException('Không tìm thấy đơn con trong phạm vi quản lý.');
@@ -68,7 +88,7 @@ export class ShipmentsService {
         // Concurrent updates for different shops of one order must roll up in sequence.
         await db.$queryRaw`SELECT master_order_id FROM master_order WHERE master_order_id = ${target.masterOrderId} FOR UPDATE`;
         const order = await db.subOrder.findFirst({
-          where: { id, ...scope(user) },
+          where: { id, ...orderScope },
           include: { masterOrder: { select: { payment: { select: { method: true, status: true } } } } },
         });
         if (!order || order.status === 'AWAITING_PAYMENT' || order.status === 'CANCELLED') {
@@ -89,6 +109,10 @@ export class ShipmentsService {
             'Không thể chuyển sang mốc giao hàng này từ trạng thái hiện tại.',
           );
         }
+        const note = input.note?.trim();
+        if (source === 'MANUAL' && !note) {
+          throw new BadRequestException('Vui lòng ghi lý do cập nhật ngoại lệ.');
+        }
 
         const trackingPrefix = order.shippingMethod === ShippingMethod.GREEN ? 'SIM-GREEN' : 'SIM';
         const trackingCode = `${trackingPrefix}-${order.id.toUpperCase()}`;
@@ -99,8 +123,9 @@ export class ShipmentsService {
             history: {
               create: {
                 status: input.status,
+                source,
                 actorUserId: user.userId,
-                note: input.note || undefined,
+                note: note || undefined,
               },
             },
             shipment: input.status === 'READY' ? { create: { trackingCode } } : undefined,

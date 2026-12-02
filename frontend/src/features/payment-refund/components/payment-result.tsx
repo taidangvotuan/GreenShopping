@@ -18,6 +18,7 @@ import {
 import {
   orderCode,
   paymentLabels,
+  paymentStatusLabel,
   StatusBadge,
 } from '../../cart-order/components/order-status-timeline';
 import { cartKey } from '../../cart-order/services/cart-api';
@@ -179,11 +180,7 @@ export function PaymentResult({ id }: { id: string }) {
             <ShopIcon name="package" />
           </div>
           <StatusBadge
-            label={
-              cod && payment.status === 'PENDING'
-                ? 'Thu tiền khi nhận hàng'
-                : paymentLabels[payment.status]
-            }
+            label={paymentStatusLabel(payment, data.grandTotal)}
             tone="green"
           />
           <h1 className="text-3xl font-bold">

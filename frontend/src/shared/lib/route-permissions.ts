@@ -27,6 +27,7 @@ export const PROTECTED_ROUTES: { pattern: string; roles: RoleName[] }[] = [
   { pattern: '/admin/promotions', roles: ['ADMIN'] },
   { pattern: '/admin/payments', roles: ['ADMIN'] },
   { pattern: '/admin/**', roles: ['ADMIN', 'STAFF'] },
+  { pattern: '/seller/shop', roles: ['SELLER'] },
   { pattern: '/seller/**', roles: ['SELLER', 'ADMIN'] },
   // Mua hàng chỉ dành cho CUSTOMER — khớp @Roles('CUSTOMER') ở Cart/Checkout/Orders controller
   { pattern: '/cart', roles: ['CUSTOMER'] },

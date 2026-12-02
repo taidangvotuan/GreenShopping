@@ -8,11 +8,12 @@ import { orderApi, ordersKey } from '../services/order-api';
 import { shippingMethodLabels } from '../shipping-methods';
 import { dateTime, money, panel, primaryLink, Summary } from './checkout-summary';
 import {
+  codShipmentLabel,
   OrderProgress,
   orderCode,
   orderLabels,
   orderTone,
-  paymentLabels,
+  paymentStatusLabel,
   paymentTone,
   ShipmentTimeline,
   shipmentLabels,
@@ -26,8 +27,10 @@ export function MasterOrderDetail({ id }: { id: string }) {
     queryFn: () => orderApi.get(id),
     retry: false,
     refetchInterval: (query) => {
-      const status = query.state.data?.status;
-      return status && !['COMPLETED', 'CANCELLED'].includes(status) ? 15_000 : false;
+      const order = query.state.data;
+      const tracking = order && !['COMPLETED', 'CANCELLED'].includes(order.status);
+      const awaitingCod = order?.payment.status === 'PENDING_MANUAL_RECONCILIATION';
+      return tracking || awaitingCod ? 15_000 : false;
     },
   });
   if (order.isPending) return <p role="status">Đang tải tiến độ đơn hàng…</p>;
@@ -50,7 +53,10 @@ export function MasterOrderDetail({ id }: { id: string }) {
             <p className="text-sm font-medium text-primary-900">Đơn tổng</p>
             <h2 className="text-2xl font-bold">{orderCode(id)}</h2>
           </div>
-          <StatusBadge label={orderLabels[data.status]} tone={orderTone[data.status]} />
+          <StatusBadge
+            label={data.status === 'COMPLETED' && payment.method === 'COD' ? 'Đã giao đủ' : orderLabels[data.status]}
+            tone={orderTone[data.status]}
+          />
         </div>
         <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-sm text-gray-700">
           <p>Đặt ngày {dateTime(data.createdAt)}</p>
@@ -109,7 +115,7 @@ export function MasterOrderDetail({ id }: { id: string }) {
                 <ShipmentTimeline history={subOrder.history} />
                 {payment.method === 'COD' && subOrder.status !== 'CANCELLED' && (
                   <p className="text-sm text-gray-600">
-                    {subOrder.status === 'DELIVERED' ? 'Đã thu COD' : 'Tiền COD khi nhận hàng'} ·{' '}
+                    {codShipmentLabel(subOrder.status, subOrder.grandTotal, payment.codReconciledAt)} ·{' '}
                     {money(subOrder.grandTotal)}
                   </p>
                 )}
@@ -122,7 +128,7 @@ export function MasterOrderDetail({ id }: { id: string }) {
             <p className="mb-3 flex flex-wrap items-center gap-2 text-sm text-gray-700">
               {payment.method === 'COD' ? 'Thanh toán khi nhận hàng' : 'Thanh toán online mô phỏng'}
               <StatusBadge
-                label={paymentLabels[payment.status]}
+                label={paymentStatusLabel(payment, data.grandTotal)}
                 tone={
                   payment.method === 'COD' && payment.status === 'PENDING'
                     ? 'neutral'

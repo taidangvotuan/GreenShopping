@@ -1,4 +1,5 @@
 // Public API của feature auth-user — nơi khác chỉ import từ đây
+export { AccountProfile } from './components/profile-form';
 export { LoginForm } from './components/login-form';
 export { LogoutButton } from './components/logout-button';
 export { RegisterForm } from './components/register-form';

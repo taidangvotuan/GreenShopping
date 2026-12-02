@@ -6,8 +6,10 @@ import { ErrorMessage } from '../../../shared/components/feedback/error-message'
 import { Button } from '../../../shared/components/ui/button';
 import { Input } from '../../../shared/components/ui/input';
 import { Pagination } from '../../../shared/components/ui/pagination';
+import { useCurrentUser } from '../../auth-user/hooks/use-current-user';
 import { dateTime, money, panel } from '../../cart-order/components/checkout-summary';
 import {
+  codShipmentLabel,
   orderCode,
   ShipmentTimeline,
   shipmentLabels,
@@ -15,7 +17,7 @@ import {
 } from '../../cart-order/components/order-status-timeline';
 import { ordersKey } from '../../cart-order/services/order-api';
 import { shippingMethodLabels } from '../../cart-order/shipping-methods';
-import type { ManagedShipment, ShipmentStatus } from '../../cart-order/types';
+import type { ManagedShipment, ShipmentEventSource, ShipmentStatus } from '../../cart-order/types';
 import { shipmentApi } from '../services/shipment-api';
 
 const transitions: Partial<Record<ShipmentStatus, ShipmentStatus[]>> = {
@@ -34,7 +36,10 @@ const filters: ShipmentStatus[] = [
   'DELIVERY_FAILED',
 ];
 
-export function ShipmentManagement() {
+export function ShipmentManagement({ view }: { view: 'seller' | 'operations' }) {
+  const { user } = useCurrentUser();
+  const canPrepare = view === 'seller' && !!user?.roles.includes('SELLER');
+  const canOperate = view === 'operations' && !!user?.roles.some((role) => role === 'STAFF' || role === 'ADMIN');
   const [page, setPage] = useState(1);
   const [filter, setFilter] = useState<ShipmentStatus | ''>('');
   const query = useQuery({
@@ -45,8 +50,9 @@ export function ShipmentManagement() {
     <section className="mx-auto max-w-7xl space-y-5">
       <h1 className="text-3xl font-bold">Quản lý tiến độ giao hàng</h1>
       <p className="rounded-xl bg-blue-50 p-4 text-sm text-blue-900">
-        Vận chuyển mô phỏng. Các mốc và ghi chú bạn cập nhật xuất hiện trong lịch sử theo dõi của
-        người mua.
+        {view === 'seller'
+          ? 'Xác nhận đơn đã sẵn sàng để tạo vận đơn mô phỏng. Tiến độ giao hàng sẽ xuất hiện bên dưới.'
+          : 'Dùng trình mô phỏng để thử các mốc giao hàng. Chọn cập nhật ngoại lệ nếu cần xử lý thủ công.'}
       </p>
       <label className="flex flex-wrap items-center gap-3 text-sm font-medium">
         Trạng thái
@@ -70,7 +76,12 @@ export function ShipmentManagement() {
       {query.isPending && <p role="status">Đang tải tiến độ giao hàng…</p>}
       {query.data?.items.length === 0 && <p>Chưa có đơn con cần theo dõi ở trang này.</p>}
       {query.data?.items.map((shipment) => (
-        <ShipmentRow key={shipment.id} shipment={shipment} />
+        <ShipmentRow
+          key={shipment.id}
+          shipment={shipment}
+          canPrepare={canPrepare}
+          canOperate={canOperate}
+        />
       ))}
       {query.data && (
         <Pagination
@@ -84,28 +95,43 @@ export function ShipmentManagement() {
   );
 }
 
-function ShipmentRow({ shipment }: { shipment: ManagedShipment }) {
+function ShipmentRow({
+  shipment,
+  canPrepare,
+  canOperate,
+}: {
+  shipment: ManagedShipment;
+  canPrepare: boolean;
+  canOperate: boolean;
+}) {
+  const [manual, setManual] = useState(false);
   const cache = useQueryClient();
   const update = useMutation({
-    mutationFn: ({ status, note }: { status: ShipmentStatus; note: string }) =>
-      shipmentApi.update(shipment.id, shipment.status, status, note),
-    onSuccess: () =>
-      Promise.all([
+    mutationFn: ({ status, source, note }: { status: ShipmentStatus; source: ShipmentEventSource; note: string }) =>
+      shipmentApi.update(shipment.id, shipment.status, status, source, note),
+    onSuccess: async () => {
+      setManual(false);
+      await Promise.all([
         cache.invalidateQueries({ queryKey: ['manage-shipments'] }),
         cache.invalidateQueries({ queryKey: ordersKey }),
         cache.invalidateQueries({ queryKey: ['manage-payments'] }),
-      ]),
+      ]);
+    },
   });
-  const possible = transitions[shipment.status] ?? [];
+  const processing = shipment.status === 'PROCESSING';
+  const possible = canOperate || (canPrepare && processing) ? transitions[shipment.status] ?? [] : [];
+  const source: ShipmentEventSource = canOperate
+    ? processing || manual ? 'MANUAL' : 'SIMULATION'
+    : 'SELLER';
   const { masterOrder } = shipment;
   const isGreenShipping = shipment.shippingMethod === 'GREEN';
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
-    const status = fields.get('status') as ShipmentStatus;
+    const status = (canOperate ? fields.get('status') : 'READY') as ShipmentStatus;
     if (possible.includes(status))
-      update.mutate({ status, note: String(fields.get('note') ?? '') });
+      update.mutate({ status, source, note: String(fields.get('note') ?? '') });
   }
 
   return (
@@ -149,7 +175,7 @@ function ShipmentRow({ shipment }: { shipment: ManagedShipment }) {
           {shipment.ecoPackaging && <p className="text-primary-900">Yêu cầu đóng gói xanh</p>}
           {masterOrder.payment.method === 'COD' && (
             <p>
-              {shipment.status === 'DELIVERED' ? 'Đã thu COD' : 'Tiền COD cần thu'} ·{' '}
+              {codShipmentLabel(shipment.status, shipment.grandTotal, masterOrder.payment.codReconciledAt)} ·{' '}
               {money(shipment.grandTotal)}
             </p>
           )}
@@ -157,29 +183,57 @@ function ShipmentRow({ shipment }: { shipment: ManagedShipment }) {
         </div>
         {possible.length > 0 && (
           <form key={shipment.status} className="space-y-3" onSubmit={submit}>
-            {isGreenShipping && shipment.status === 'PROCESSING' && (
+            {isGreenShipping && processing && (
               <p className="rounded-lg bg-green-50 p-3 text-sm text-green-900">
                 Hệ thống sẽ tạo vận đơn giao bằng xe điện mô phỏng cho đơn này.
               </p>
             )}
-            <label className="block text-sm font-medium">
-              Mốc giao hàng mới
-              <select
-                name="status"
-                className="mt-1 block w-full rounded-lg border border-gray-300 bg-white p-2"
-              >
-                {possible.map((status) => (
-                  <option key={status} value={status}>
-                    {shipmentLabels[status]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <Input label="Ghi chú cho người mua" name="note" maxLength={500} />
+            {canOperate && (
+              <>
+                {processing ? (
+                  <p className="text-sm text-gray-700">
+                    Việc xác nhận sẵn sàng thuộc về người bán. Nếu cần hỗ trợ thay, hãy ghi lý do.
+                  </p>
+                ) : (
+                  <label className="block text-sm font-medium">
+                    Cách cập nhật
+                    <select
+                      className="mt-1 block w-full rounded-lg border border-gray-300 bg-white p-2"
+                      value={source}
+                      onChange={(event) => setManual(event.target.value === 'MANUAL')}
+                    >
+                      <option value="SIMULATION">Mô phỏng vận chuyển</option>
+                      <option value="MANUAL">Cập nhật ngoại lệ</option>
+                    </select>
+                  </label>
+                )}
+                <label className="block text-sm font-medium">
+                  Mốc giao hàng mới
+                  <select
+                    name="status"
+                    className="mt-1 block w-full rounded-lg border border-gray-300 bg-white p-2"
+                  >
+                    {possible.map((status) => (
+                      <option key={status} value={status}>
+                        {shipmentLabels[status]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </>
+            )}
+            <Input
+              label={source === 'MANUAL' ? 'Lý do ngoại lệ hiển thị cho người mua' : 'Ghi chú cho người mua'}
+              name="note"
+              maxLength={500}
+              required={source === 'MANUAL'}
+            />
             <Button className="bg-primary-900" type="submit" isLoading={update.isPending}>
-              {shipment.status === 'PROCESSING'
+              {source === 'SELLER'
                 ? 'Sẵn sàng giao và tạo vận đơn'
-                : 'Cập nhật trạng thái'}
+                : source === 'MANUAL'
+                  ? 'Lưu cập nhật ngoại lệ'
+                  : 'Mô phỏng mốc giao hàng'}
             </Button>
             <ErrorMessage error={update.error} />
           </form>

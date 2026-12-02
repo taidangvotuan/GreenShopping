@@ -3,7 +3,9 @@ import type {
   MasterOrder,
   OrderStatus,
   PaymentStatus,
+  PaymentSummary,
   ShipmentEvent,
+  ShipmentEventSource,
   ShipmentStatus,
 } from '../types';
 import { dateTime } from './checkout-summary';
@@ -16,6 +18,30 @@ export const paymentLabels: Record<PaymentStatus, string> = {
   CANCELLED: 'Đã hủy',
   PENDING_MANUAL_RECONCILIATION: 'Chờ đối soát',
 };
+
+export function paymentStatusLabel(
+  payment: Pick<PaymentSummary, 'method' | 'status' | 'codReconciledAt'>,
+  amount: number | string,
+) {
+  if (payment.method === 'COD') {
+    if (payment.status === 'SUCCEEDED') {
+      if (Number(amount) === 0) return 'Không cần thu COD';
+      return payment.codReconciledAt ? 'Đã đối soát COD' : 'Đã ghi nhận thanh toán';
+    }
+    if (payment.status === 'PENDING') return 'Thu tiền khi nhận hàng';
+  }
+  return paymentLabels[payment.status];
+}
+
+export function codShipmentLabel(
+  status: ShipmentStatus,
+  amount: number | string,
+  codReconciledAt: string | null,
+) {
+  if (Number(amount) === 0) return 'Không cần thu COD';
+  if (codReconciledAt) return 'COD đã đối soát';
+  return status === 'DELIVERED' ? 'Chưa xác nhận thu COD' : 'Tiền COD khi nhận hàng';
+}
 export const orderLabels: Record<OrderStatus, string> = {
   AWAITING_PAYMENT: 'Chờ thanh toán',
   PROCESSING: 'Đang xử lý',
@@ -33,6 +59,12 @@ export const shipmentLabels: Record<ShipmentStatus, string> = {
   DELIVERED: 'Đã giao',
   DELIVERY_FAILED: 'Giao thất bại',
   CANCELLED: 'Đã hủy',
+};
+
+const shipmentSourceLabels: Record<ShipmentEventSource, string> = {
+  SELLER: 'Người bán xác nhận',
+  SIMULATION: 'Mô phỏng vận chuyển',
+  MANUAL: 'Điều phối cập nhật ngoại lệ',
 };
 
 /** Màu badge theo Figma "01 – Design System": Pending · Processing · Shipped · Delivered · Cancelled. */
@@ -98,6 +130,7 @@ export function ShipmentTimeline({ history }: { history: ShipmentEvent[] }) {
             <p className={index ? 'text-gray-700' : 'font-semibold'}>
               {shipmentLabels[event.status]}
             </p>
+            {event.source && <p className="text-xs text-gray-600">{shipmentSourceLabels[event.source]}</p>}
             {event.note && <p className="text-gray-600">{event.note}</p>}
           </div>
           <time className="text-xs text-gray-600" dateTime={event.createdAt}>
@@ -124,7 +157,7 @@ const SHIPPED: ShipmentStatus[] = ['IN_TRANSIT', 'OUT_FOR_DELIVERY', 'DELIVERED'
  * Đồng bộ với trạng thái thanh toán: online PENDING/FAILED/EXPIRED/CANCELLED → không có mốc giao hàng.
  */
 export function buildOrderSteps(
-  order: Pick<MasterOrder, 'status' | 'createdAt' | 'payment' | 'subOrders'>,
+  order: Pick<MasterOrder, 'status' | 'createdAt' | 'payment' | 'subOrders' | 'grandTotal'>,
 ): Step[] {
   const { payment, status } = order;
   const total = order.subOrders.length;
@@ -141,7 +174,9 @@ export function buildOrderSteps(
           title: 'Thanh toán khi nhận hàng',
           detail:
             payment.status === 'SUCCEEDED'
-              ? `Đã thu ${payment.resolvedAt ? dateTime(payment.resolvedAt) : ''}`.trim()
+              ? payment.codReconciledAt
+                ? `Đã đối soát COD · ${dateTime(payment.codReconciledAt)}`
+                : paymentStatusLabel(payment, order.grandTotal)
               : awaitingReconciliation
                 ? 'Đã giao, chờ đối soát tiền thu hộ'
                 : cancelled
@@ -191,7 +226,7 @@ export function buildOrderSteps(
             : 'upcoming',
     },
     {
-      title: 'Hoàn tất toàn bộ',
+      title: payment.method === 'COD' ? 'Hoàn tất giao hàng' : 'Hoàn tất toàn bộ',
       detail: blocked
         ? '—'
         : status === 'COMPLETED'
@@ -205,7 +240,7 @@ export function buildOrderSteps(
 export function OrderProgress({
   order,
 }: {
-  order: Pick<MasterOrder, 'status' | 'createdAt' | 'payment' | 'subOrders'>;
+  order: Pick<MasterOrder, 'status' | 'createdAt' | 'payment' | 'subOrders' | 'grandTotal'>;
 }) {
   const steps = buildOrderSteps(order);
   return (
