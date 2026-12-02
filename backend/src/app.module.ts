@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
@@ -26,6 +27,8 @@ import { PrismaModule } from './prisma/prisma.module';
       // Bỏ qua khi chạy E2E test để không bị 429 giả
       skipIf: () => process.env.NODE_ENV === 'test',
     }),
+    // Tác vụ định kỳ (@Cron): quét hồ sơ xanh hết hạn — GreenExpiryScheduler (FR-25)
+    ScheduleModule.forRoot(),
     PrismaModule,
     AuthUserModule,
     ShopProductModule,

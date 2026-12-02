@@ -210,7 +210,7 @@ export function RegisterForm() {
       </Button>
 
       <p className="border-t border-gray-200 pt-4 text-xs text-gray-600">
-        * Thông tin bắt buộc. Mật khẩu được băm trước khi lưu.
+        * Các trường có dấu sao là các trường thông tin bắt buộc.
       </p>
     </form>
   );

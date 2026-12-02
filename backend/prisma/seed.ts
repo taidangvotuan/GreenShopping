@@ -195,6 +195,43 @@ async function main(): Promise<void> {
   await seedDemoAccounts(roleIds);
   await seedCatalog();
   await seedPromotions();
+  await seedGreenCriteria();
+}
+
+/**
+ * Bộ tiêu chí xanh mẫu (UC-20) — CHỈ tạo khi CSDL chưa có tiêu chí nào (không ghi đè phiên bản Admin đã công bố).
+ * Tổng trọng số = 100; thay đổi sau này qua PUT /green-criteria (tạo rule_version mới).
+ * Luồng nghiệp vụ và E2E KHÔNG phụ thuộc bộ mẫu này: thiếu bộ tiêu chí → GreenEvaluation INCOMPLETE kèm giải thích.
+ */
+const DEMO_GREEN_CRITERIA = [
+  { code: 'RECYCLED_MATERIAL', name: 'Nguyên liệu tái chế / tái tạo', weight: 35, isRequired: true,
+    description: 'Tỷ lệ nguyên liệu tái chế hoặc có nguồn gốc tái tạo được chứng minh bằng tài liệu kiểm định.' },
+  { code: 'ECO_PACKAGING', name: 'Bao bì giảm nhựa, tái chế được', weight: 25, isRequired: false,
+    description: 'Bao bì không dùng nhựa một lần hoặc có thể tái chế / phân hủy sinh học.' },
+  { code: 'LOW_CARBON_PRODUCTION', name: 'Sản xuất phát thải thấp', weight: 20, isRequired: false,
+    description: 'Báo cáo phát thải hoặc chứng nhận quy trình sản xuất tiết kiệm năng lượng.' },
+  { code: 'DURABILITY_REPAIR', name: 'Độ bền và khả năng sửa chữa', weight: 20, isRequired: false,
+    description: 'Bảo hành, linh kiện thay thế hoặc hướng dẫn sửa chữa kéo dài vòng đời sản phẩm.' },
+];
+
+async function seedGreenCriteria() {
+  if (await prisma.greenCriterion.count()) {
+    console.log('• Bộ tiêu chí xanh đã tồn tại, giữ nguyên');
+    return;
+  }
+  const admin = await prisma.user.findUnique({ where: { email: 'admin@greenshopping.vn' }, select: { id: true } });
+  const now = new Date();
+  await prisma.greenCriterion.createMany({
+    data: DEMO_GREEN_CRITERIA.map((criterion) => ({
+      ...criterion,
+      scoringRule: { type: 'BINARY_EVIDENCE' },
+      ruleVersion: 1,
+      isActive: true,
+      effectiveFrom: now,
+      updatedById: admin?.id ?? null,
+    })),
+  });
+  console.log(`✔ Bộ tiêu chí xanh v1 (${DEMO_GREEN_CRITERIA.length} tiêu chí, tổng trọng số 100)`);
 }
 
 /** 4) Tài khoản mẫu + UserRole + GreenPointAccount — chỉ TẠO MỚI, không ghi đè tài khoản đã có. */
