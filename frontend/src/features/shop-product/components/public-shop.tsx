@@ -53,7 +53,7 @@ export function PublicShop({ id }: { id: string }) {
     );
   }
 
-  const { name, description, logoUrl, verifiedAt, slug } = shop.data;
+  const { name, description, logoUrl, slug } = shop.data;
 
   return (
     <section className="space-y-6">
@@ -74,9 +74,7 @@ export function PublicShop({ id }: { id: string }) {
         </div>
         <div className="min-w-0 flex-1 space-y-2">
           <h1 className="break-words text-2xl font-bold sm:text-3xl">{name}</h1>
-          {verifiedAt && (
-            <p className="text-sm font-semibold text-primary-800">Cửa hàng đã xác minh</p>
-          )}
+          <p className="text-sm font-semibold text-primary-800">Cửa hàng đang hoạt động</p>
           {description && (
             <p className="whitespace-pre-line break-words text-sm text-gray-700 sm:text-base">
               {description}

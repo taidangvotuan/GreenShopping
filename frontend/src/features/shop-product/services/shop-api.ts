@@ -15,6 +15,11 @@ export const shopApi = {
   update: (id: string, fields: ShopFields) =>
     apiRequest<Shop>('patch', `/shops/${encodeURIComponent(id)}`, fields),
   pending: () => apiRequest<Shop[]>('get', '/shops/pending'),
-  review: (id: string, input: { status: 'ACTIVE' | 'REJECTED'; note?: string }) =>
+  review: (id: string, input: {
+    status: 'ACTIVE' | 'REJECTED';
+    expectedName: string;
+    expectedDescription: string | null;
+    note?: string;
+  }) =>
     apiRequest<Shop>('patch', `/shops/${encodeURIComponent(id)}/review`, input),
 };

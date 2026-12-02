@@ -13,6 +13,7 @@ import {
   orderCode,
   orderLabels,
   orderTone,
+  paymentDisplayStatus,
   paymentStatusLabel,
   paymentTone,
   ShipmentTimeline,
@@ -28,9 +29,10 @@ export function MasterOrderDetail({ id }: { id: string }) {
     retry: false,
     refetchInterval: (query) => {
       const order = query.state.data;
-      const tracking = order && !['COMPLETED', 'CANCELLED'].includes(order.status);
-      const awaitingCod = order?.payment.status === 'PENDING_MANUAL_RECONCILIATION';
-      return tracking || awaitingCod ? 15_000 : false;
+      if (!order || order.status === 'CANCELLED') return false;
+      const awaitingCod =
+        paymentDisplayStatus(order.payment, order.grandTotal) === 'PENDING_MANUAL_RECONCILIATION';
+      return order.status !== 'COMPLETED' || awaitingCod ? 15_000 : false;
     },
   });
   if (order.isPending) return <p role="status">Đang tải tiến độ đơn hàng…</p>;
@@ -132,7 +134,7 @@ export function MasterOrderDetail({ id }: { id: string }) {
                 tone={
                   payment.method === 'COD' && payment.status === 'PENDING'
                     ? 'neutral'
-                    : paymentTone[payment.status]
+                    : paymentTone[paymentDisplayStatus(payment, data.grandTotal)]
                 }
               />
             </p>

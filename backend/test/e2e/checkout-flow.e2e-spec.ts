@@ -431,6 +431,25 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
     expect(
       delivered.subOrders.find((shop: { id: string }) => shop.id === second.id).history,
     ).toHaveLength(8);
+
+    const managedPayments = async (status: 'PENDING_MANUAL_RECONCILIATION' | 'SUCCEEDED') => {
+      const { body } = await api('get', `/payments/manage?status=${status}`, admin).expect(200);
+      return {
+        includesOrder: body.data.items.some((payment: { masterOrderId: string }) => payment.masterOrderId === id),
+        total: body.data.total as number,
+      };
+    };
+    const pending = await managedPayments('PENDING_MANUAL_RECONCILIATION');
+    const succeeded = await managedPayments('SUCCEEDED');
+    expect(pending.includesOrder).toBe(true);
+    expect(succeeded.includesOrder).toBe(false);
+
+    // Mô phỏng dữ liệu cũ từng tự đánh dấu SUCCEEDED khi giao đủ nhưng chưa đối soát.
+    await db.payment.update({ where: { masterOrderId: id }, data: { status: 'SUCCEEDED' } });
+    expect(await managedPayments('PENDING_MANUAL_RECONCILIATION')).toEqual(pending);
+    expect(await managedPayments('SUCCEEDED')).toEqual(succeeded);
+    await db.payment.update({ where: { masterOrderId: id }, data: { status: 'PENDING_MANUAL_RECONCILIATION' } });
+
     await reconcile(staff).expect(403);
     await reconcile(buyer.token).expect(403);
     const confirmations = await Promise.all([reconcile(admin).expect(200), reconcile(admin).expect(200)]);
@@ -440,6 +459,14 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
     expect((await customerOrder()).body.data.payment).toMatchObject({
       status: 'SUCCEEDED',
       codReconciledAt: recorded.codReconciledAt,
+    });
+    expect(await managedPayments('PENDING_MANUAL_RECONCILIATION')).toEqual({
+      includesOrder: false,
+      total: pending.total - 1,
+    });
+    expect(await managedPayments('SUCCEEDED')).toEqual({
+      includesOrder: true,
+      total: succeeded.total + 1,
     });
     expect(await db.paymentEvent.count({ where: { paymentId: recorded.id, status: 'SUCCEEDED' } })).toBe(1);
     expect(await db.auditLog.count({ where: { entityId: recorded.id, action: 'COD_RECONCILIATION' } })).toBe(1);

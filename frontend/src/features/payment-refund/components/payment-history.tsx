@@ -8,6 +8,7 @@ import { Pagination } from '../../../shared/components/ui/pagination';
 import { dateTime, money } from '../../cart-order/components/checkout-summary';
 import {
   orderCode,
+  paymentDisplayStatus,
   paymentLabels,
   paymentStatusLabel,
   paymentTone,
@@ -94,7 +95,7 @@ export function PaymentManagement() {
                   <td className="p-3">
                     <StatusBadge
                       label={paymentStatusLabel(payment, payment.amount)}
-                      tone={paymentTone[payment.status]}
+                      tone={paymentTone[paymentDisplayStatus(payment, payment.amount)]}
                     />
                     {payment.codReconciledAt && (
                       <p className="mt-1 text-xs text-gray-600">{dateTime(payment.codReconciledAt)}</p>
@@ -118,7 +119,7 @@ export function PaymentManagement() {
                   <td className="p-3">
                     {payment.method === 'COD' &&
                       payment.masterOrder.status === 'COMPLETED' &&
-                      (payment.status === 'PENDING_MANUAL_RECONCILIATION' || payment.status === 'SUCCEEDED') &&
+                      paymentDisplayStatus(payment, payment.amount) === 'PENDING_MANUAL_RECONCILIATION' &&
                       Number(payment.amount) > 0 &&
                       !payment.codReconciledAt && (
                         <Button

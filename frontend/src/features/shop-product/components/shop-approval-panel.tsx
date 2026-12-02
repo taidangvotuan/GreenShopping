@@ -1,11 +1,13 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { isAxiosError } from 'axios';
 import { useId, useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
 import { EmptyState } from '../../../shared/components/feedback/empty-state';
 import { ErrorMessage } from '../../../shared/components/feedback/error-message';
 import { Button } from '../../../shared/components/ui/button';
+import { getApiErrorMessage } from '../../../shared/lib/api-client';
 import { useCurrentUser } from '../../auth-user';
 import { shopApi, shopKeys } from '../services/shop-api';
 import type { Shop } from '../types';
@@ -53,11 +55,23 @@ function ShopReview({ shop, viewerId }: { shop: Shop; viewerId: string }) {
   const queryClient = useQueryClient();
   const [note, setNote] = useState('');
   const [rejecting, setRejecting] = useState(false);
+  const pendingKey = shopKeys.pending(viewerId);
   const review = useMutation({
     mutationFn: (status: 'ACTIVE' | 'REJECTED') =>
-      shopApi.review(shop.id, { status, ...(note.trim() ? { note: note.trim() } : {}) }),
+      shopApi.review(shop.id, {
+        status,
+        expectedName: shop.name,
+        expectedDescription: shop.description,
+        ...(note.trim() ? { note: note.trim() } : {}),
+      }),
+    onError: async (error) => {
+      if (!isAxiosError(error) || error.response?.status !== 409) return;
+      setRejecting(false);
+      setNote('');
+      toast.error(getApiErrorMessage(error));
+      await queryClient.invalidateQueries({ queryKey: pendingKey, exact: true });
+    },
     onSuccess: async (saved) => {
-      const pendingKey = shopKeys.pending(viewerId);
       await queryClient.cancelQueries({ queryKey: pendingKey, exact: true });
       queryClient.setQueryData<Shop[]>(pendingKey, (previous) =>
         previous?.filter((item) => item.id !== saved.id),
@@ -82,7 +96,9 @@ function ShopReview({ shop, viewerId }: { shop: Shop; viewerId: string }) {
           {shop.description || 'Shop chưa có nội dung giới thiệu.'}
         </p>
       </div>
-      <ErrorMessage error={review.error} />
+      {!(isAxiosError(review.error) && review.error.response?.status === 409) && (
+        <ErrorMessage error={review.error} />
+      )}
       {rejecting ? (
         <form onSubmit={reject} className="space-y-3">
           <div className="flex flex-col gap-1.5">

@@ -110,7 +110,18 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
 
   async manage(page: number, status?: PaymentStatus) {
     await this.expirePending();
-    const where = { status };
+    const legacyCodAwaitingReconciliation: Prisma.PaymentWhereInput = {
+      method: 'COD',
+      status: 'SUCCEEDED',
+      amount: { gt: 0 },
+      codReconciledAt: null,
+    };
+    const where: Prisma.PaymentWhereInput =
+      status === 'PENDING_MANUAL_RECONCILIATION'
+        ? { OR: [{ status }, legacyCodAwaitingReconciliation] }
+        : status === 'SUCCEEDED'
+          ? { status, NOT: legacyCodAwaitingReconciliation }
+          : { status };
     const [items, total] = await this.db.$transaction([
       this.db.payment.findMany({
         where,

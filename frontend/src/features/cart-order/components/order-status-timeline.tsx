@@ -19,18 +19,28 @@ export const paymentLabels: Record<PaymentStatus, string> = {
   PENDING_MANUAL_RECONCILIATION: 'Chờ đối soát',
 };
 
-export function paymentStatusLabel(
-  payment: Pick<PaymentSummary, 'method' | 'status' | 'codReconciledAt'>,
-  amount: number | string,
-) {
-  if (payment.method === 'COD') {
-    if (payment.status === 'SUCCEEDED') {
-      if (Number(amount) === 0) return 'Không cần thu COD';
-      return payment.codReconciledAt ? 'Đã đối soát COD' : 'Đã ghi nhận thanh toán';
-    }
-    if (payment.status === 'PENDING') return 'Thu tiền khi nhận hàng';
+type PaymentState = Pick<PaymentSummary, 'method' | 'status' | 'codReconciledAt'>;
+
+export function paymentDisplayStatus(payment: PaymentState, amount: number | string): PaymentStatus {
+  // Older COD orders could be marked SUCCEEDED solely on delivery.
+  if (
+    payment.method === 'COD' &&
+    payment.status === 'SUCCEEDED' &&
+    Number(amount) > 0 &&
+    !payment.codReconciledAt
+  ) {
+    return 'PENDING_MANUAL_RECONCILIATION';
   }
-  return paymentLabels[payment.status];
+  return payment.status;
+}
+
+export function paymentStatusLabel(payment: PaymentState, amount: number | string) {
+  const status = paymentDisplayStatus(payment, amount);
+  if (payment.method === 'COD') {
+    if (status === 'SUCCEEDED') return Number(amount) === 0 ? 'Không cần thu COD' : 'Đã đối soát COD';
+    if (status === 'PENDING') return 'Thu tiền khi nhận hàng';
+  }
+  return paymentLabels[status];
 }
 
 export function codShipmentLabel(
@@ -165,15 +175,15 @@ export function buildOrderSteps(
   const shipped = order.subOrders.filter((s) => SHIPPED.includes(s.status)).length;
   const cancelled = status === 'CANCELLED';
   const paymentFailed = ['FAILED', 'EXPIRED', 'CANCELLED'].includes(payment.status);
-  // COD giao đủ nhưng nền tảng chưa xác nhận đã nhận tiền → không hiển thị "Đã thu"
-  const awaitingReconciliation = payment.status === 'PENDING_MANUAL_RECONCILIATION';
+  const displayPaymentStatus = paymentDisplayStatus(payment, order.grandTotal);
+  const awaitingReconciliation = displayPaymentStatus === 'PENDING_MANUAL_RECONCILIATION';
 
   const paymentStep: Step =
     payment.method === 'COD'
       ? {
           title: 'Thanh toán khi nhận hàng',
           detail:
-            payment.status === 'SUCCEEDED'
+            displayPaymentStatus === 'SUCCEEDED'
               ? payment.codReconciledAt
                 ? `Đã đối soát COD · ${dateTime(payment.codReconciledAt)}`
                 : paymentStatusLabel(payment, order.grandTotal)
@@ -183,7 +193,7 @@ export function buildOrderSteps(
                   ? 'Đơn đã hủy'
                   : 'Thu tiền khi giao',
           state:
-            payment.status === 'SUCCEEDED'
+            displayPaymentStatus === 'SUCCEEDED'
               ? 'done'
               : awaitingReconciliation
                 ? 'current'

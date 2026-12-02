@@ -205,10 +205,23 @@ describe('Danh sách sản phẩm, bộ lọc và thả tim (e2e)', () => {
     const pending = await api('get', '/shops/pending', staff).expect(200);
     expect(pending.body.data).toEqual(expect.arrayContaining([expect.objectContaining({ id })]));
 
-    await api('patch', `/shops/${id}/review`, seller).send({ status: 'ACTIVE' }).expect(403);
-    await api('patch', `/shops/${id}/review`, staff).send({ status: 'REJECTED' }).expect(400);
+    const beforeEdit = { expectedName: 'Gian hàng kiểm thử', expectedDescription: shop.description };
+    const editedName = 'Gian hàng KIỂM THỬ';
+    await api('patch', `/shops/${id}`, seller).send({ ...shop, name: editedName }).expect(200);
     await api('patch', `/shops/${id}/review`, staff)
-      .send({ status: 'REJECTED', note: 'Cần thêm giới thiệu' })
+      .send({ ...beforeEdit, status: 'ACTIVE' })
+      .expect(409);
+    await api('get', `/shops/${id}`).expect(404);
+
+    const afterEdit = { ...beforeEdit, expectedName: editedName };
+    await api('patch', `/shops/${id}/review`, seller)
+      .send({ ...afterEdit, status: 'ACTIVE' })
+      .expect(403);
+    await api('patch', `/shops/${id}/review`, staff)
+      .send({ ...afterEdit, status: 'REJECTED' })
+      .expect(400);
+    await api('patch', `/shops/${id}/review`, staff)
+      .send({ ...afterEdit, status: 'REJECTED', note: 'Cần thêm giới thiệu' })
       .expect(200);
     const ownShops = await api('get', '/shops/mine', seller).expect(200);
     expect(ownShops.body.data).toEqual(expect.arrayContaining([
@@ -219,7 +232,9 @@ describe('Danh sách sản phẩm, bộ lọc và thả tim (e2e)', () => {
       .send({ ...shop, description: 'Sản phẩm gia dụng từ tre' })
       .expect(200);
     expect(updated.body.data.status).toBe('PENDING');
-    await api('patch', `/shops/${id}/review`, staff).send({ status: 'ACTIVE' }).expect(200);
+    await api('patch', `/shops/${id}/review`, staff)
+      .send({ ...beforeEdit, expectedDescription: 'Sản phẩm gia dụng từ tre', status: 'ACTIVE' })
+      .expect(200);
 
     const detail = await api('get', `/shops/${id}`).expect(200);
     expect(detail.body.data).toMatchObject({ id, status: 'ACTIVE', description: 'Sản phẩm gia dụng từ tre' });

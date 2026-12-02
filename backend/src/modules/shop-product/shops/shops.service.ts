@@ -96,20 +96,27 @@ export class ShopsService {
 
   review(actorUserId: string, id: string, dto: ReviewShopDto): Promise<ShopResponseDto> {
     return this.db.$transaction(async (tx) => {
-      const { count } = await tx.shop.updateMany({
-        where: { id, status: 'PENDING' },
+      // Giữ nguyên nội dung từ lúc đối chiếu đến lúc ghi kết quả duyệt.
+      await tx.$queryRaw`SELECT shop_id FROM shop WHERE shop_id = ${id} FOR UPDATE`;
+      const current = await tx.shop.findUnique({ where: { id }, select: shopFields });
+      if (!current) throw new NotFoundException('Không tìm thấy cửa hàng');
+      if (current.name !== dto.expectedName || current.description !== dto.expectedDescription) {
+        throw new ConflictException('Hồ sơ cửa hàng đã thay đổi. Vui lòng xem lại trước khi duyệt.');
+      }
+      if (current.status !== 'PENDING') {
+        if (current.status === dto.status) return current;
+        throw new ConflictException('Cửa hàng không còn chờ duyệt');
+      }
+
+      const shop = await tx.shop.update({
+        where: { id },
         data: {
           status: dto.status,
           verifiedAt: dto.status === 'ACTIVE' ? new Date() : null,
           rejectionReason: dto.status === 'REJECTED' ? dto.note : null,
         },
+        select: shopFields,
       });
-      const shop = await tx.shop.findUnique({ where: { id }, select: shopFields });
-      if (!shop) throw new NotFoundException('Không tìm thấy cửa hàng');
-      if (count === 0) {
-        if (shop.status === dto.status) return shop;
-        throw new ConflictException('Cửa hàng không còn chờ duyệt');
-      }
 
       await tx.auditLog.create({
         data: {
