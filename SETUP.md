@@ -193,6 +193,16 @@ Lệnh này chạy song song frontend (`[FE]`) và backend (`[BE]`) trong cùng 
 | http://localhost:8080 | phpMyAdmin |
  
 Log backend có dòng `Nest application successfully started`.
+
+### Thử luồng vận đơn với Ahamove Staging
+
+Mặc định GreenShopping dùng trình mô phỏng nội bộ. Nếu đã có quyền dùng tài khoản Ahamove Staging, cấu hình các biến `AHAMOVE_STAGING_*` theo [mẫu môi trường](backend/.env.example). Dùng cặp địa chỉ và số liên hệ thử nghiệm phù hợp với mã dịch vụ. Lưu khóa và token Staging trong `backend/.env` trên máy chạy backend.
+
+1. Áp dụng migration và sinh lại Prisma Client bằng các lệnh ở [mục Prisma](#prisma). Đặt `AHAMOVE_STAGING_ENABLED=true` rồi khởi động lại backend.
+2. Trong [Quản lý tích hợp Ahamove](https://developers.ahamove.com/en/business/admin/integrations), đăng ký webhook `POST` tại `https://<backend-thu-nghiem>/api/shipments/webhooks/ahamove` với kiểu `API-KEY`. Đặt tên header là `X-Ahamove-Webhook-Token`, để trống Scheme và nhập cùng giá trị với `AHAMOVE_STAGING_WEBHOOK_TOKEN`.
+3. Tạo đơn mẫu có phương thức **Giao tiêu chuẩn**. Mở `/seller/shipments` trong tài khoản Seller, chọn **Sẵn sàng giao và tạo vận đơn** rồi kiểm tra mã vận đơn Ahamove. Dùng **Giả lập đơn hàng** trong Ahamove Staging để gửi các mốc lấy hàng, giao thành công hoặc giao thất bại. Người mua xem các mốc này trong chi tiết đơn hàng.
+
+Vận đơn Staging gửi các điểm mẫu đã cấu hình và COD bằng 0. Giao bằng xe điện tiếp tục dùng trình mô phỏng nội bộ. Khi kết quả tạo vận đơn chưa rõ, dùng **Tra cứu vận đơn Ahamove**. Nếu đã có mã nhưng thiếu mốc trạng thái, có thể gửi lại callback từ nhật ký Ahamove.
  
 ---
  

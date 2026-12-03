@@ -2,11 +2,14 @@ import { Check, X } from 'lucide-react';
 import type {
   MasterOrder,
   OrderStatus,
+  OrderSummary,
   PaymentStatus,
   PaymentSummary,
   ShipmentEvent,
   ShipmentEventSource,
+  ShipmentProvider,
   ShipmentStatus,
+  ShipmentTracking,
 } from '../types';
 import { dateTime } from './checkout-summary';
 
@@ -75,7 +78,67 @@ const shipmentSourceLabels: Record<ShipmentEventSource, string> = {
   SELLER: 'Người bán xác nhận',
   SIMULATION: 'Mô phỏng vận chuyển',
   MANUAL: 'Điều phối cập nhật ngoại lệ',
+  AHAMOVE: 'Ahamove Staging',
 };
+
+type OrderForDisplay = Pick<OrderSummary, 'status' | 'payment' | 'subOrders'>;
+
+export function hasAhamoveShipment(order: Pick<OrderForDisplay, 'subOrders'>) {
+  return order.subOrders.some((item) => item.shipment?.provider === 'AHAMOVE_STAGING');
+}
+
+export function orderStatusLabel(order: OrderForDisplay) {
+  if (hasAhamoveShipment(order)) {
+    if (order.status === 'COMPLETED') return 'Hoàn tất giao hàng thử';
+    if (order.status === 'SHIPPING') return 'Đang giao thử';
+    if (order.status === 'DELIVERY_ISSUE') return 'Có đơn giao thử thất bại';
+  }
+  return order.status === 'COMPLETED' && order.payment.method === 'COD'
+    ? 'Đã giao đủ'
+    : orderLabels[order.status];
+}
+
+export function buyerOrderPaymentLabel(order: OrderForDisplay & { grandTotal: number | string }) {
+  const status = paymentDisplayStatus(order.payment, order.grandTotal);
+  if (
+    hasAhamoveShipment(order) &&
+    order.payment.method === 'COD' &&
+    (status === 'PENDING' || status === 'PENDING_MANUAL_RECONCILIATION')
+  ) {
+    return 'COD dự kiến cho đơn thử nghiệm';
+  }
+  return paymentStatusLabel(order.payment, order.grandTotal);
+}
+
+export function shipmentStatusLabel(status: ShipmentStatus, provider?: ShipmentProvider | null) {
+  return provider === 'AHAMOVE_STAGING'
+    ? (stagingShipmentLabels[status] ?? shipmentLabels[status])
+    : shipmentLabels[status];
+}
+
+const stagingShipmentLabels: Partial<Record<ShipmentStatus, string>> = {
+  IN_TRANSIT: 'Đang vận chuyển thử',
+  OUT_FOR_DELIVERY: 'Đang giao thử',
+  DELIVERED: 'Đã giao thử',
+  DELIVERY_FAILED: 'Giao thử thất bại',
+};
+
+const dispatchLabels = {
+  PENDING: 'Chờ tạo vận đơn thử',
+  CREATING: 'Đang tạo vận đơn thử',
+  CREATED: 'Đã tạo vận đơn thử',
+  FAILED: 'Tạo vận đơn thử thất bại',
+  UNKNOWN: 'Chưa xác minh được kết quả tạo vận đơn thử',
+};
+
+export function shipmentTrackingLabel(shipment: ShipmentTracking | null) {
+  if (shipment?.trackingCode) {
+    return shipment.provider === 'AHAMOVE_STAGING'
+      ? `Mã vận đơn Ahamove Staging ${shipment.trackingCode}`
+      : `Mã theo dõi ${shipment.trackingCode}`;
+  }
+  return shipment?.dispatchStatus ? dispatchLabels[shipment.dispatchStatus] : 'Chưa tạo vận đơn';
+}
 
 /** Màu badge theo Figma "01 – Design System": Pending · Processing · Shipped · Delivered · Cancelled. */
 export type BadgeTone = 'neutral' | 'green' | 'amber' | 'red' | 'blue' | 'purple';
@@ -138,9 +201,14 @@ export function ShipmentTimeline({ history }: { history: ShipmentEvent[] }) {
           />
           <div>
             <p className={index ? 'text-gray-700' : 'font-semibold'}>
-              {shipmentLabels[event.status]}
+              {shipmentStatusLabel(
+                event.status,
+                event.source === 'AHAMOVE' ? 'AHAMOVE_STAGING' : null,
+              )}
             </p>
-            {event.source && <p className="text-xs text-gray-600">{shipmentSourceLabels[event.source]}</p>}
+            {event.source && (
+              <p className="text-xs text-gray-600">{shipmentSourceLabels[event.source]}</p>
+            )}
             {event.note && <p className="text-gray-600">{event.note}</p>}
           </div>
           <time className="text-xs text-gray-600" dateTime={event.createdAt}>
@@ -177,21 +245,24 @@ export function buildOrderSteps(
   const paymentFailed = ['FAILED', 'EXPIRED', 'CANCELLED'].includes(payment.status);
   const displayPaymentStatus = paymentDisplayStatus(payment, order.grandTotal);
   const awaitingReconciliation = displayPaymentStatus === 'PENDING_MANUAL_RECONCILIATION';
+  const isStagingOrder = hasAhamoveShipment(order);
 
   const paymentStep: Step =
     payment.method === 'COD'
       ? {
-          title: 'Thanh toán khi nhận hàng',
+          title: isStagingOrder ? 'COD thử nghiệm' : 'Thanh toán khi nhận hàng',
           detail:
             displayPaymentStatus === 'SUCCEEDED'
               ? payment.codReconciledAt
                 ? `Đã đối soát COD · ${dateTime(payment.codReconciledAt)}`
                 : paymentStatusLabel(payment, order.grandTotal)
-              : awaitingReconciliation
-                ? 'Đã giao, chờ đối soát tiền thu hộ'
-                : cancelled
-                  ? 'Đơn đã hủy'
-                  : 'Thu tiền khi giao',
+              : isStagingOrder && !cancelled
+                ? 'COD dự kiến cho đơn thử nghiệm'
+                : awaitingReconciliation
+                  ? 'Đã giao, chờ đối soát tiền thu hộ'
+                  : cancelled
+                    ? 'Đơn đã hủy'
+                    : 'Thu tiền khi giao',
           state:
             displayPaymentStatus === 'SUCCEEDED'
               ? 'done'
@@ -225,8 +296,14 @@ export function buildOrderSteps(
     { title: 'Đã đặt hàng', detail: dateTime(order.createdAt), state: 'done' },
     paymentStep,
     {
-      title: blocked ? 'Không giao hàng' : 'Đang giao từng đơn con',
-      detail: blocked ? 'Đơn đã hủy' : `${delivered} / ${total} đơn con đã giao`,
+      title: blocked
+        ? 'Không giao hàng'
+        : isStagingOrder
+          ? 'Đang thử giao hàng'
+          : 'Đang giao từng đơn con',
+      detail: blocked
+        ? 'Đơn đã hủy'
+        : `${delivered} / ${total} đơn con đã giao${isStagingOrder ? ' thử' : ''}`,
       state: blocked
         ? 'failed'
         : delivered === total && total > 0
@@ -236,12 +313,18 @@ export function buildOrderSteps(
             : 'upcoming',
     },
     {
-      title: payment.method === 'COD' ? 'Hoàn tất giao hàng' : 'Hoàn tất toàn bộ',
+      title: isStagingOrder
+        ? 'Hoàn tất giao hàng thử'
+        : payment.method === 'COD'
+          ? 'Hoàn tất giao hàng'
+          : 'Hoàn tất toàn bộ',
       detail: blocked
         ? '—'
         : status === 'COMPLETED'
-          ? 'Tất cả đơn con đã giao'
-          : `Chờ ${total} đơn con giao xong`,
+          ? isStagingOrder
+            ? 'Đã hoàn thành thử nghiệm giao hàng'
+            : 'Tất cả đơn con đã giao'
+          : `Chờ ${total} đơn con ${isStagingOrder ? 'giao thử xong' : 'giao xong'}`,
       state: blocked ? 'failed' : status === 'COMPLETED' ? 'done' : 'upcoming',
     },
   ];

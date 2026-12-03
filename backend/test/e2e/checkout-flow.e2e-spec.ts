@@ -1,11 +1,17 @@
 import { randomUUID } from 'node:crypto';
+import { jest } from '@jest/globals';
 import type { INestApplication } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import type { App } from 'supertest/types';
 import { AppModule } from '../../src/app.module';
 import { setupApp } from '../../src/common/config/app-setup';
 import { hashPassword } from '../../src/common/utils/password.util';
+import {
+  AhamoveStagingAdapter,
+  AhamoveStagingError,
+} from '../../src/modules/shipment-carbon/shipments/providers/ahamove-staging.adapter';
 import { PrismaService } from '../../src/prisma/prisma.service';
 
 process.env.NODE_ENV = 'test';
@@ -13,6 +19,11 @@ process.env.NODE_ENV = 'test';
 describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
   let app: INestApplication<App>;
   let db: PrismaService;
+  const adapter = {
+    enabled: false,
+    createOrder: jest.fn<AhamoveStagingAdapter['createOrder']>(),
+    findOrderByTrackingNumber: jest.fn<AhamoveStagingAdapter['findOrderByTrackingNumber']>(),
+  };
   const run = randomUUID().slice(0, 12);
   const userIds: string[] = [];
   const shopIds: string[] = [];
@@ -74,7 +85,10 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
   }
 
   beforeAll(async () => {
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(AhamoveStagingAdapter)
+      .useValue(adapter)
+      .compile();
     app = moduleRef.createNestApplication();
     setupApp(app);
     await app.init();
@@ -470,5 +484,137 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
     });
     expect(await db.paymentEvent.count({ where: { paymentId: recorded.id, status: 'SUCCEEDED' } })).toBe(1);
     expect(await db.auditLog.count({ where: { entityId: recorded.id, action: 'COD_RECONCILIATION' } })).toBe(1);
+  });
+
+  describe('Ahamove Staging', () => {
+    const callbackPath = '/shipments/webhooks/ahamove';
+    const webhookToken = 'staging-test-webhook-token-0000000000';
+    const sendCallback = (payload: object) =>
+      api('post', callbackPath).set('X-Ahamove-Webhook-Token', webhookToken).send(payload);
+
+    beforeEach(() => {
+      adapter.enabled = true;
+      app.get(ConfigService).set('AHAMOVE_STAGING_ENABLED', true);
+      app.get(ConfigService).set('AHAMOVE_STAGING_WEBHOOK_TOKEN', webhookToken);
+    });
+
+    afterEach(() => {
+      adapter.enabled = false;
+      app.get(ConfigService).set('AHAMOVE_STAGING_ENABLED', false);
+      adapter.createOrder.mockReset();
+      adapter.findOrderByTrackingNumber.mockReset();
+    });
+
+    async function placeOrder() {
+      const buyer = await createUser('CUSTOMER');
+      await api('post', '/cart/items', buyer.token)
+        .send({ productId: primaryProduct, quantity: 1 })
+        .expect(201);
+      const placed = await api('post', '/checkout', buyer.token)
+        .send({ paymentMethod: 'COD', requestId: randomUUID(), expectedTotal: 519_999, address })
+        .expect(201);
+      const orderId = placed.body.data.id as string;
+      const subOrder = await db.subOrder.findFirstOrThrow({ where: { masterOrderId: orderId } });
+      return { buyer, orderId, subOrderId: subOrder.id };
+    }
+
+    it('tạo một vận đơn, nhận webhook báo tới trước phản hồi API và đồng bộ đến người mua', async () => {
+      const { buyer, orderId, subOrderId } = await placeOrder();
+      const carrierId = `AHA${run.replace(/-/g, '').toUpperCase()}`;
+      const now = Math.floor(Date.now() / 1000) - 60;
+      const pickup = { _id: carrierId, status: 'IN PROCESS', pickup_time: now + 10 };
+      const delivered = {
+        _id: `${carrierId}-1`, status: 'COMPLETED', complete_time: now + 30,
+        path: [{}, { status: 'COMPLETED', tracking_number: subOrderId }],
+      };
+      adapter.createOrder.mockImplementationOnce(async ({ partnerOrderId }) => {
+        await sendCallback({
+          ...pickup, path: [{}, { tracking_number: partnerOrderId }],
+        }).expect(200);
+        return { orderId: carrierId, trackingNumber: partnerOrderId, trackingUrl: null };
+      });
+      const result = await api('patch', `/shipments/${subOrderId}/status`, seller)
+        .send({ expectedStatus: 'PROCESSING', status: 'READY', source: 'SELLER' })
+        .expect(200);
+      expect(result.body.data).toMatchObject({
+        status: 'IN_TRANSIT',
+        shipment: { provider: 'AHAMOVE_STAGING', trackingCode: carrierId, dispatchStatus: 'CREATED' },
+      });
+      expect(adapter.createOrder).toHaveBeenCalledWith({ partnerOrderId: subOrderId });
+      await api('post', `/shipments/${subOrderId}/dispatch`, seller).expect(200);
+      expect(adapter.createOrder).toHaveBeenCalledTimes(1);
+      await api('patch', `/shipments/${subOrderId}/status`, staff)
+        .send({ expectedStatus: 'IN_TRANSIT', status: 'OUT_FOR_DELIVERY', source: 'SIMULATION' })
+        .expect(409);
+
+      await api('post', callbackPath).send(delivered).expect(401);
+      await sendCallback({ ...delivered, _id: 'OTHERORDER' }).expect(200);
+      await sendCallback({ ...delivered, complete_time: now + 5 }).expect(200);
+      expect((await db.subOrder.findUniqueOrThrow({ where: { id: subOrderId } })).status).toBe('IN_TRANSIT');
+      await sendCallback(delivered).expect(200);
+      await sendCallback(delivered).expect(200);
+      await sendCallback(pickup).expect(200);
+
+      const detail = await api('get', `/orders/${orderId}`, buyer.token).expect(200);
+      expect(detail.body.data).toMatchObject({
+        status: 'COMPLETED',
+        payment: { status: 'PENDING', codReconciledAt: null },
+        subOrders: [{ status: 'DELIVERED', shipment: { provider: 'AHAMOVE_STAGING', trackingCode: carrierId } }],
+      });
+      const history = await db.orderStatusEvent.findMany({
+        where: { subOrderId, source: 'AHAMOVE' }, orderBy: { id: 'asc' },
+      });
+      expect(history.map(({ status }) => status)).toEqual(['IN_TRANSIT', 'DELIVERED']);
+      const { body } = await api('get', '/payments/manage?status=PENDING', admin).expect(200);
+      expect(body.data.items).toContainEqual(expect.objectContaining({
+        masterOrderId: orderId, hasStagingShipment: true,
+      }));
+      await api('post', `/payments/${orderId}/reconcile-cod`, admin).expect(409);
+    });
+
+    it('sau kết quả tạo không rõ chỉ tra cứu theo mã đối chiếu, kể cả khi chưa tìm thấy', async () => {
+      const { subOrderId } = await placeOrder();
+      const carrierId = `AHB${run.replace(/-/g, '').toUpperCase()}`;
+      adapter.createOrder.mockRejectedValueOnce(new AhamoveStagingError('UNKNOWN', 'Hết thời gian chờ'));
+      adapter.findOrderByTrackingNumber.mockResolvedValueOnce(null).mockResolvedValueOnce({
+        orderId: carrierId, trackingNumber: subOrderId, trackingUrl: null,
+        event: { orderId: carrierId, callbackId: carrierId, status: 'OUT_FOR_DELIVERY' },
+      });
+
+      const ready = await api('patch', `/shipments/${subOrderId}/status`, seller)
+        .send({ expectedStatus: 'PROCESSING', status: 'READY' })
+        .expect(200);
+      expect(ready.body.data.shipment.dispatchStatus).toBe('UNKNOWN');
+      const retry = () => api('post', `/shipments/${subOrderId}/dispatch`, seller).expect(200);
+      await api('post', `/shipments/${subOrderId}/dispatch`, outsider).expect(404);
+      expect((await retry()).body.data.shipment.dispatchStatus).toBe('UNKNOWN');
+      expect((await retry()).body.data).toMatchObject({
+        status: 'OUT_FOR_DELIVERY',
+        shipment: { trackingCode: carrierId, dispatchStatus: 'CREATED' },
+      });
+      expect(adapter.createOrder).toHaveBeenCalledTimes(1);
+      expect(adapter.findOrderByTrackingNumber.mock.calls).toEqual([[subOrderId], [subOrderId]]);
+    });
+
+    it('sau khi hãng xác nhận từ chối tạo, chỉ một yêu cầu gửi lại tạo vận đơn', async () => {
+      const { subOrderId } = await placeOrder();
+      const carrierId = `AHC${run.replace(/-/g, '').toUpperCase()}`;
+      adapter.createOrder
+        .mockRejectedValueOnce(new AhamoveStagingError('NOT_CREATED', 'Vận đơn bị từ chối'))
+        .mockResolvedValueOnce({ orderId: carrierId, trackingNumber: subOrderId, trackingUrl: null });
+
+      const ready = await api('patch', `/shipments/${subOrderId}/status`, seller)
+        .send({ expectedStatus: 'PROCESSING', status: 'READY' })
+        .expect(200);
+      expect(ready.body.data.shipment.dispatchStatus).toBe('FAILED');
+      const retry = () => api('post', `/shipments/${subOrderId}/dispatch`, seller).expect(200);
+      await Promise.all([retry(), retry()]);
+
+      expect(adapter.createOrder).toHaveBeenCalledTimes(2);
+      expect(adapter.findOrderByTrackingNumber).not.toHaveBeenCalled();
+      expect(await db.shipment.findUniqueOrThrow({ where: { subOrderId } })).toMatchObject({
+        trackingCode: carrierId, dispatchStatus: 'CREATED',
+      });
+    });
   });
 });

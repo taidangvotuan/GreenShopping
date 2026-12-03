@@ -90,12 +90,19 @@ export function PaymentManagement() {
                     <p>{payment.masterOrder.recipientName}</p>
                     <p className="text-xs text-gray-600">{dateTime(payment.createdAt)}</p>
                   </td>
-                  <td className="p-3">{payment.method === 'COD' ? 'COD' : 'Online mô phỏng'}</td>
+                  <td className="p-3">
+                    {payment.method === 'COD' ? 'COD' : 'Online mô phỏng'}
+                    {payment.hasStagingShipment && <p className="text-xs text-gray-600">Ahamove Staging</p>}
+                  </td>
                   <td className="p-3 font-medium">{money(payment.amount)}</td>
                   <td className="p-3">
                     <StatusBadge
-                      label={paymentStatusLabel(payment, payment.amount)}
-                      tone={paymentTone[paymentDisplayStatus(payment, payment.amount)]}
+                      label={payment.method === 'COD' && payment.hasStagingShipment
+                        ? 'COD thử nghiệm'
+                        : paymentStatusLabel(payment, payment.amount)}
+                      tone={payment.method === 'COD' && payment.hasStagingShipment
+                        ? 'neutral'
+                        : paymentTone[paymentDisplayStatus(payment, payment.amount)]}
                     />
                     {payment.codReconciledAt && (
                       <p className="mt-1 text-xs text-gray-600">{dateTime(payment.codReconciledAt)}</p>
@@ -118,6 +125,7 @@ export function PaymentManagement() {
                   </td>
                   <td className="p-3">
                     {payment.method === 'COD' &&
+                      !payment.hasStagingShipment &&
                       payment.masterOrder.status === 'COMPLETED' &&
                       paymentDisplayStatus(payment, payment.amount) === 'PENDING_MANUAL_RECONCILIATION' &&
                       Number(payment.amount) > 0 &&

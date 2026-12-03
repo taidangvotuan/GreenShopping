@@ -129,13 +129,32 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
         take: 25,
         skip: (page - 1) * 25,
         include: {
-          masterOrder: { select: { id: true, recipientName: true, status: true } },
+          masterOrder: {
+            select: {
+              id: true,
+              recipientName: true,
+              status: true,
+              subOrders: {
+                where: { shipment: { provider: 'AHAMOVE_STAGING' } },
+                select: { id: true },
+                take: 1,
+              },
+            },
+          },
           events: { select: { id: true, status: true, createdAt: true }, orderBy: { id: 'asc' } },
         },
       }),
       this.db.payment.count({ where }),
     ]);
-    return { items, total, pageSize: 25 };
+    return {
+      items: items.map(({ masterOrder: { subOrders, ...masterOrder }, ...payment }) => ({
+        ...payment,
+        masterOrder,
+        hasStagingShipment: subOrders.length > 0,
+      })),
+      total,
+      pageSize: 25,
+    };
   }
 
   reconcileCod(orderId: string, actorUserId: string) {
@@ -148,7 +167,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
           select: {
             status: true,
             payment: true,
-            subOrders: { select: { status: true } },
+            subOrders: { select: { status: true, shipment: { select: { provider: true } } } },
           },
         });
         const payment = order?.payment;
@@ -159,7 +178,9 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
         if (
           order.status !== 'COMPLETED' ||
           !order.subOrders.length ||
-          order.subOrders.some((subOrder) => subOrder.status !== 'DELIVERED') ||
+          order.subOrders.some((subOrder) =>
+            subOrder.status !== 'DELIVERED' || subOrder.shipment?.provider === 'AHAMOVE_STAGING',
+          ) ||
           payment.amount.isZero() ||
           !['PENDING_MANUAL_RECONCILIATION', 'SUCCEEDED'].includes(payment.status)
         ) {

@@ -13,11 +13,18 @@ import {
   orderCode,
   ShipmentTimeline,
   shipmentLabels,
+  shipmentStatusLabel,
+  shipmentTrackingLabel,
   StatusBadge,
 } from '../../cart-order/components/order-status-timeline';
 import { ordersKey } from '../../cart-order/services/order-api';
 import { shippingMethodLabels } from '../../cart-order/shipping-methods';
-import type { ManagedShipment, ShipmentEventSource, ShipmentStatus } from '../../cart-order/types';
+import type {
+  ManagedShipment,
+  ShipmentEventSource,
+  ShipmentProvider,
+  ShipmentStatus,
+} from '../../cart-order/types';
 import { shipmentApi } from '../services/shipment-api';
 
 const transitions: Partial<Record<ShipmentStatus, ShipmentStatus[]>> = {
@@ -35,25 +42,35 @@ const filters: ShipmentStatus[] = [
   'DELIVERED',
   'DELIVERY_FAILED',
 ];
+type UpdateSource = Exclude<ShipmentEventSource, 'AHAMOVE'>;
+const lookupDelayMs = 60_000;
 
 export function ShipmentManagement({ view }: { view: 'seller' | 'operations' }) {
   const { user } = useCurrentUser();
   const canPrepare = view === 'seller' && !!user?.roles.includes('SELLER');
-  const canOperate = view === 'operations' && !!user?.roles.some((role) => role === 'STAFF' || role === 'ADMIN');
+  const canOperate =
+    view === 'operations' && !!user?.roles.some((role) => role === 'STAFF' || role === 'ADMIN');
   const [page, setPage] = useState(1);
   const [filter, setFilter] = useState<ShipmentStatus | ''>('');
   const query = useQuery({
     queryKey: ['manage-shipments', page, filter],
     queryFn: () => shipmentApi.manage(page, filter),
+    refetchInterval: ({ state }) =>
+      state.data?.carrierMode === 'AHAMOVE_STAGING' ? 10_000 : false,
   });
+  const mode = query.data?.carrierMode;
   return (
     <section className="mx-auto max-w-7xl space-y-5">
       <h1 className="text-3xl font-bold">Quản lý tiến độ giao hàng</h1>
-      <p className="rounded-xl bg-blue-50 p-4 text-sm text-blue-900">
-        {view === 'seller'
-          ? 'Xác nhận đơn đã sẵn sàng để tạo vận đơn mô phỏng. Tiến độ giao hàng sẽ xuất hiện bên dưới.'
-          : 'Dùng trình mô phỏng để thử các mốc giao hàng. Chọn cập nhật ngoại lệ nếu cần xử lý thủ công.'}
-      </p>
+      {mode && (
+        <p className="rounded-xl bg-blue-50 p-4 text-sm text-blue-900">
+          {mode === 'AHAMOVE_STAGING'
+            ? 'Đơn giao tiêu chuẩn được gửi thử qua Ahamove Staging. Hành trình cập nhật tự động từ Ahamove. Giao bằng xe điện dùng trình mô phỏng của GreenShopping.'
+            : view === 'seller'
+              ? 'Xác nhận đơn đã sẵn sàng để tạo vận đơn mô phỏng.'
+              : 'Dùng trình mô phỏng để thử các mốc giao hàng. Chọn cập nhật ngoại lệ nếu cần xử lý thủ công.'}
+        </p>
+      )}
       <label className="flex flex-wrap items-center gap-3 text-sm font-medium">
         Trạng thái
         <select
@@ -81,6 +98,8 @@ export function ShipmentManagement({ view }: { view: 'seller' | 'operations' }) 
           shipment={shipment}
           canPrepare={canPrepare}
           canOperate={canOperate}
+          mode={mode}
+          observedAt={query.dataUpdatedAt}
         />
       ))}
       {query.data && (
@@ -99,29 +118,63 @@ function ShipmentRow({
   shipment,
   canPrepare,
   canOperate,
+  mode,
+  observedAt,
 }: {
   shipment: ManagedShipment;
   canPrepare: boolean;
   canOperate: boolean;
+  mode?: ShipmentProvider;
+  observedAt: number;
 }) {
   const [manual, setManual] = useState(false);
   const cache = useQueryClient();
+  const refresh = () =>
+    Promise.all([
+      cache.invalidateQueries({ queryKey: ['manage-shipments'] }),
+      cache.invalidateQueries({ queryKey: ordersKey }),
+      cache.invalidateQueries({ queryKey: ['manage-payments'] }),
+    ]);
   const update = useMutation({
-    mutationFn: ({ status, source, note }: { status: ShipmentStatus; source: ShipmentEventSource; note: string }) =>
-      shipmentApi.update(shipment.id, shipment.status, status, source, note),
-    onSuccess: async () => {
-      setManual(false);
-      await Promise.all([
-        cache.invalidateQueries({ queryKey: ['manage-shipments'] }),
-        cache.invalidateQueries({ queryKey: ordersKey }),
-        cache.invalidateQueries({ queryKey: ['manage-payments'] }),
-      ]);
-    },
+    mutationFn: ({
+      status,
+      source,
+      note,
+    }: {
+      status: ShipmentStatus;
+      source: UpdateSource;
+      note: string;
+    }) => shipmentApi.update(shipment.id, shipment.status, status, source, note),
+    onSuccess: () => setManual(false),
+    onSettled: refresh,
+  });
+  const dispatch = useMutation({
+    mutationFn: () => shipmentApi.dispatch(shipment.id),
+    onMutate: () => update.reset(),
+    onSettled: refresh,
   });
   const processing = shipment.status === 'PROCESSING';
-  const possible = canOperate || (canPrepare && processing) ? transitions[shipment.status] ?? [] : [];
-  const source: ShipmentEventSource = canOperate
-    ? processing || manual ? 'MANUAL' : 'SIMULATION'
+  const tracking = shipment.shipment;
+  const isAhamove = tracking?.provider === 'AHAMOVE_STAGING';
+  const isLookup =
+    tracking?.dispatchStatus === 'UNKNOWN' ||
+    (tracking?.dispatchStatus === 'CREATING' &&
+      !!tracking.dispatchStartedAt &&
+      observedAt - Date.parse(tracking.dispatchStartedAt) >= lookupDelayMs);
+  const canDispatch =
+    isAhamove &&
+    mode === 'AHAMOVE_STAGING' &&
+    shipment.status === 'READY' &&
+    (canPrepare || canOperate) &&
+    (tracking.dispatchStatus === 'PENDING' || tracking.dispatchStatus === 'FAILED' || isLookup);
+  const possible =
+    !isAhamove && (canOperate || (canPrepare && processing))
+      ? (transitions[shipment.status] ?? [])
+      : [];
+  const source: UpdateSource = canOperate
+    ? processing || manual
+      ? 'MANUAL'
+      : 'SIMULATION'
     : 'SELLER';
   const { masterOrder } = shipment;
   const isGreenShipping = shipment.shippingMethod === 'GREEN';
@@ -142,7 +195,7 @@ function ShipmentRow({
             {shipment.shopName} · {orderCode(masterOrder.id)}
           </strong>
           <StatusBadge
-            label={shipmentLabels[shipment.status]}
+            label={shipmentStatusLabel(shipment.status, tracking?.provider)}
             tone={
               shipment.status === 'DELIVERY_FAILED'
                 ? 'red'
@@ -160,11 +213,8 @@ function ShipmentRow({
       </summary>
       <div className="mt-4 grid gap-5 border-t border-gray-100 pt-4 lg:grid-cols-2">
         <div className="space-y-3 text-sm">
-          <p>
-            {shipment.shipment
-              ? `Mã theo dõi ${shipment.shipment.trackingCode}`
-              : 'Chưa tạo vận đơn'}
-          </p>
+          {isAhamove && <StatusBadge label="Ahamove Staging" tone="blue" />}
+          <p className="break-words">{shipmentTrackingLabel(tracking)}</p>
           <p>
             Người nhận {masterOrder.recipientName} · {masterOrder.phone}
           </p>
@@ -175,10 +225,30 @@ function ShipmentRow({
           {shipment.ecoPackaging && <p className="text-primary-900">Yêu cầu đóng gói xanh</p>}
           {masterOrder.payment.method === 'COD' && (
             <p>
-              {codShipmentLabel(shipment.status, shipment.grandTotal, masterOrder.payment.codReconciledAt)} ·{' '}
-              {money(shipment.grandTotal)}
+              {isAhamove
+                ? 'COD dự kiến cho đơn thử nghiệm'
+                : codShipmentLabel(
+                    shipment.status,
+                    shipment.grandTotal,
+                    masterOrder.payment.codReconciledAt,
+                  )}{' '}
+              · {money(shipment.grandTotal)}
             </p>
           )}
+          {canDispatch && (
+            <Button
+              onClick={() => dispatch.mutate()}
+              isLoading={dispatch.isPending}
+              disabled={update.isPending}
+            >
+              {isLookup
+                ? 'Tra cứu vận đơn Ahamove'
+                : tracking.dispatchStatus === 'FAILED'
+                  ? 'Thử tạo lại vận đơn Ahamove'
+                  : 'Gửi vận đơn đến Ahamove'}
+            </Button>
+          )}
+          <ErrorMessage error={dispatch.error ?? update.error} />
           <ShipmentTimeline history={shipment.history} />
         </div>
         {possible.length > 0 && (
@@ -223,7 +293,11 @@ function ShipmentRow({
               </>
             )}
             <Input
-              label={source === 'MANUAL' ? 'Lý do ngoại lệ hiển thị cho người mua' : 'Ghi chú cho người mua'}
+              label={
+                source === 'MANUAL'
+                  ? 'Lý do ngoại lệ hiển thị cho người mua'
+                  : 'Ghi chú cho người mua'
+              }
               name="note"
               maxLength={500}
               required={source === 'MANUAL'}
@@ -235,7 +309,6 @@ function ShipmentRow({
                   ? 'Lưu cập nhật ngoại lệ'
                   : 'Mô phỏng mốc giao hàng'}
             </Button>
-            <ErrorMessage error={update.error} />
           </form>
         )}
       </div>

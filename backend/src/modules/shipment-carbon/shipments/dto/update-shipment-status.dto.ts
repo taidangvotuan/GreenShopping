@@ -1,8 +1,10 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsEnum, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsEnum, IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 import { ShipmentEventSource, SubOrderStatus } from '../../../../generated/prisma/client';
 import { trimString } from '../../../cart-order/checkout/dto/checkout.dto';
+
+const allowedSources = [ShipmentEventSource.SELLER, ShipmentEventSource.SIMULATION, ShipmentEventSource.MANUAL];
 
 export class UpdateShipmentStatusDto {
   @IsEnum(SubOrderStatus)
@@ -11,9 +13,9 @@ export class UpdateShipmentStatusDto {
   @IsEnum(SubOrderStatus)
   status!: SubOrderStatus;
 
-  @ApiPropertyOptional({ enum: ShipmentEventSource })
+  @ApiPropertyOptional({ enum: allowedSources })
   @IsOptional()
-  @IsEnum(ShipmentEventSource)
+  @IsIn(allowedSources)
   source?: ShipmentEventSource;
 
   @IsOptional()

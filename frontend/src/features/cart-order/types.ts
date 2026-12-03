@@ -146,11 +146,21 @@ export interface OrderSummary {
     shopName: string;
     status: ShipmentStatus;
     shippingMethod: ShippingMethod;
+    shipment?: Pick<ShipmentTracking, 'provider'> | null;
     items: { productName: string; quantity: number }[];
   }[];
 }
 
-export type ShipmentEventSource = 'SELLER' | 'SIMULATION' | 'MANUAL';
+export type ShipmentEventSource = 'SELLER' | 'SIMULATION' | 'MANUAL' | 'AHAMOVE';
+export type ShipmentProvider = 'SIMULATION' | 'AHAMOVE_STAGING';
+export type DispatchStatus = 'PENDING' | 'CREATING' | 'CREATED' | 'FAILED' | 'UNKNOWN';
+
+export interface ShipmentTracking {
+  trackingCode: string | null;
+  provider: ShipmentProvider | null;
+  dispatchStatus: DispatchStatus | null;
+  dispatchStartedAt: string | null;
+}
 
 export interface ShipmentEvent {
   id: number;
@@ -167,7 +177,7 @@ export interface SubOrder extends Totals {
   status: ShipmentStatus;
   ecoPackaging: boolean;
   shippingMethod: ShippingMethod;
-  shipment: { trackingCode: string } | null;
+  shipment: ShipmentTracking | null;
   history: ShipmentEvent[];
   items: {
     id: string;
@@ -199,6 +209,7 @@ export interface ManagedPayment extends PaymentSummary {
   id: string;
   amount: string;
   createdAt: string;
+  hasStagingShipment: boolean;
   masterOrder: { id: string; recipientName: string; status: OrderStatus };
   events: { id: number; status: PaymentStatus; createdAt: string }[];
 }

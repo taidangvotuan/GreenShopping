@@ -1,5 +1,6 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import type { AuthenticatedUser } from '../../src/common/interfaces/authenticated-request.interface';
+import type { AhamoveDispatchService } from '../../src/modules/shipment-carbon/shipments/ahamove-dispatch.service';
 import { ShipmentsService } from '../../src/modules/shipment-carbon/shipments/shipments.service';
 import type { PrismaService } from '../../src/prisma/prisma.service';
 
@@ -45,7 +46,10 @@ function setup(options: {
     payment: { update: jest.fn() },
   };
   Object.assign(db, { $transaction: jest.fn((fn: (client: typeof db) => unknown) => fn(db)) });
-  const service = new ShipmentsService(db as unknown as PrismaService);
+  const service = new ShipmentsService(
+    db as unknown as PrismaService,
+    { enabled: false } as AhamoveDispatchService,
+  );
   return { service, db };
 }
 
