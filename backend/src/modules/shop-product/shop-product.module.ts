@@ -1,13 +1,21 @@
 import { Module } from '@nestjs/common';
+import { CertificationModerationService } from './certifications/certification-moderation.service';
+import { CertificationsController } from './certifications/certifications.controller';
+import { CertificationsService } from './certifications/certifications.service';
 import { ProductSearchService } from './products/product-search.service';
 import { ProductsController } from './products/products.controller';
 import { ProductsService } from './products/products.service';
 import { ShopsController } from './shops/shops.controller';
 import { ShopsService } from './shops/shops.service';
 
-/** Miền Shop & Product — hiện có danh mục sản phẩm công khai (UC-04) và thả tim. */
 @Module({
-  controllers: [ProductsController, ShopsController],
-  providers: [ProductsService, ProductSearchService, ShopsService],
+  controllers: [ProductsController, ShopsController, CertificationsController],
+  providers: [
+    ProductsService,
+    ProductSearchService,
+    ShopsService,
+    CertificationsService,
+    CertificationModerationService,
+  ],
 })
 export class ShopProductModule {}

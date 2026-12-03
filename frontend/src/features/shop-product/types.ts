@@ -36,6 +36,40 @@ export interface Certification {
   expiresAt: string;
 }
 
+export interface CertificationType {
+  id: string;
+  name: string;
+  issuer: string;
+}
+
+export type CertificationStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'EXPIRED';
+
+export interface CertificationRecord {
+  id: string;
+  productId: string;
+  productName: string;
+  shopName: string;
+  certificationId: string;
+  name: string;
+  issuer: string;
+  certificateNumber: string;
+  issuedAt: string;
+  expiresAt: string;
+  documentType: 'PDF' | 'URL';
+  documentUrl: string | null;
+  verificationStatus: CertificationStatus;
+  reviewNote: string | null;
+  versionNo: number;
+  submittedAt: string;
+  verifiedAt: string | null;
+}
+
+export interface SellerCertificationData {
+  products: { id: string; name: string; shopName: string }[];
+  types: CertificationType[];
+  certificates: CertificationRecord[];
+}
+
 export interface ProductShopSummary {
   id: string;
   name: string;

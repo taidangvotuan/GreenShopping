@@ -363,10 +363,16 @@ async function seedCatalog() {
       where: { productId: product.id, sortOrder: { gte: product.images.length } },
     });
 
-    const declared: string[] = [];
+    const existingCertifications = await prisma.productCertification.findMany({
+      where: { productId: product.id },
+      select: { certificationId: true },
+      distinct: ['certificationId'],
+    });
+    const existingTypes = new Set(existingCertifications.map(({ certificationId }) => certificationId));
     for (const certification of product.certifications) {
       const certificationId = lookup(certificationIds, certification.code, 'chứng nhận');
-      declared.push(certificationId);
+      // Chỉ tạo chứng nhận mẫu còn thiếu. Chạy seed lại không thay hồ sơ đã nộp hoặc đã duyệt.
+      if (existingTypes.has(certificationId)) continue;
       const issuedAt = dateOnly(certification.issuedAt);
       const reviewed = certification.status === 'APPROVED' || certification.status === 'REJECTED';
       const certificationData = {
@@ -385,12 +391,9 @@ async function seedCatalog() {
           productId_certificationId_versionNo: { productId: product.id, certificationId, versionNo: 1 },
         },
         create: { productId: product.id, certificationId, versionNo: 1, ...certificationData },
-        update: certificationData,
+        update: {},
       });
     }
-    await prisma.productCertification.deleteMany({
-      where: { productId: product.id, certificationId: { notIn: declared } },
-    });
   }
 
   // 5) Yêu thích của tài khoản mẫu (khóa chính user_id + product_id)

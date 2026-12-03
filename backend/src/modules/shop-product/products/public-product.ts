@@ -3,7 +3,7 @@ import type { GreenEvaluationStatus, Prisma } from '../../../generated/prisma/cl
 /**
  * Quy tắc hiển thị công khai — dùng chung cho danh sách, chi tiết và thả tim:
  *  - UC-04 / Bảng 3.3 bước 2: chỉ sản phẩm ACTIVE của shop ACTIVE (ẩn DRAFT, PENDING_REVIEW, HIDDEN, SUSPENDED).
- *  - FR-04: chỉ chứng nhận APPROVED và expires_at > thời điểm truy vấn được hiển thị là nhãn xanh.
+ *  - FR-04: chỉ chứng nhận hiện hành, APPROVED và còn hạn được hiển thị là nhãn xanh.
  */
 export const PUBLIC_PRODUCT_WHERE = {
   status: 'ACTIVE',
@@ -12,6 +12,7 @@ export const PUBLIC_PRODUCT_WHERE = {
 
 export const validCertificationWhere = (now: Date) =>
   ({
+    currentVersion: true,
     verificationStatus: 'APPROVED',
     expiresAt: { gt: now },
   }) satisfies Prisma.ProductCertificationWhereInput;
