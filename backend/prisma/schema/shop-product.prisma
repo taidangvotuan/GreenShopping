@@ -1,7 +1,8 @@
 // =====================================================================
 // Miền Shop & Product + chứng nhận xanh — bám từ điển dữ liệu Chương 3.4.3
 // (Bảng 3.38 Shop, 3.39 Category, 3.40 Product, 3.41 ProductImage,
-//  3.45 Certification, 3.46 ProductCertification).
+//  3.42 GreenEvaluation, 3.43 GreenCriterion, 3.44 ProductGreenEvidence,
+//  3.45 Certification, 3.46 ProductCertification, 3.69 GreenEvaluationDetail, 3.70 GreenClaim).
 // Trạng thái dùng enum Prisma → cột ENUM của MySQL (base.prisma), tương đương
 // CHECK (status IN (...)) của ERD. CHECK còn lại khai báo trong migration SQL.
 // Lệch có chủ đích so với ERD (giữ tương thích luồng giỏ hàng/đặt hàng hiện có):
@@ -46,6 +47,36 @@ enum CertificationVerificationStatus {
   EXPIRED
 }
 
+/// Trạng thái xác minh minh chứng theo tiêu chí (cùng vòng đời với ProductCertification).
+enum EvidenceVerificationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+}
+
+enum GreenClaimType {
+  RECYCLED
+  ORGANIC
+  LOW_CARBON
+}
+
+/// NEEDS_INFO: Staff yêu cầu bổ sung · WITHDRAWN: Seller tự rút tuyên bố.
+enum GreenClaimStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  NEEDS_INFO
+  WITHDRAWN
+}
+
+/// Kết quả chấm một tiêu chí trong một lần đánh giá (GreenEvaluationDetail.result).
+enum GreenCriterionResult {
+  PASS
+  FAIL
+  PARTIAL
+}
+
 model Shop {
   id          String     @id @default(uuid()) @map("shop_id") @db.Char(36)
   ownerId     String     @map("owner_user_id") @db.Char(36)
@@ -58,6 +89,8 @@ model Shop {
   rating      Decimal    @default(0) @db.Decimal(3, 2)
   verifiedAt  DateTime?  @map("verified_at") @db.Timestamp(0)
   rejectionReason String? @map("rejection_reason") @db.Text
+  /// Mở rộng ngoài ERD (UC-15): lý do Staff từ chối hồ sơ mở shop, Seller xem để sửa và gửi lại.
+  reviewNote  String?    @map("review_note") @db.Text
   shippingFee Decimal    @default(0) @map("shipping_fee") @db.Decimal(12, 0)
   createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamp(0)
 
@@ -103,13 +136,16 @@ model Product {
   favoriteCount         Int                    @default(0) @map("favorite_count")
   createdAt             DateTime               @default(now()) @map("created_at") @db.Timestamp(0)
 
-  shop           Shop                   @relation(fields: [shopId], references: [id], onDelete: Restrict)
-  category       Category?              @relation(fields: [categoryId], references: [id], onDelete: Restrict)
-  images         ProductImage[]
-  certifications ProductCertification[]
-  favorites      ProductFavorite[]
-  cartItems      CartItem[]
-  orderItems     OrderItem[]
+  shop             Shop                   @relation(fields: [shopId], references: [id], onDelete: Restrict)
+  category         Category?              @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  images           ProductImage[]
+  certifications   ProductCertification[]
+  greenEvidences   ProductGreenEvidence[]
+  greenClaims      GreenClaim[]
+  greenEvaluations GreenEvaluation[]
+  favorites        ProductFavorite[]
+  cartItems        CartItem[]
+  orderItems       OrderItem[]
 
   @@index([shopId])
   @@index([categoryId])
@@ -130,13 +166,16 @@ model ProductImage {
   @@map("product_image")
 }
 
-/// Loại chứng nhận (FSC, GRS, Organic, ISO 14001...).
+/// Loại chứng nhận (FSC, GRS, Organic, ISO 14001...). UC-20: thêm/sửa/ngưng sử dụng (is_active);
+/// không xóa loại đang được sản phẩm tham chiếu (FK RESTRICT); tên và mã chuẩn không trùng.
 model Certification {
   id           String  @id @default(uuid()) @map("certification_id") @db.Char(36)
-  name         String  @db.VarChar(150)
+  name         String  @unique @db.VarChar(150)
   issuer       String  @db.VarChar(200)
-  standardCode String? @map("standard_code") @db.VarChar(100)
+  standardCode String? @unique @map("standard_code") @db.VarChar(100)
   description  String? @db.Text
+  /// Mở rộng ngoài ERD (UC-20 "ngưng sử dụng"): false → Seller không khai báo mới, bản ghi cũ giữ nguyên.
+  isActive     Boolean @default(true) @map("is_active")
 
   products ProductCertification[]
 
@@ -183,4 +222,135 @@ model ProductFavorite {
   @@id([userId, productId])
   @@index([productId])
   @@map("product_favorite")
+}
+
+// ---------------------------------------------------------------------
+// Kiểm duyệt & tiêu chí xanh (UC-09, UC-11, UC-20) — Bảng 3.42–3.44, 3.69, 3.70
+// ---------------------------------------------------------------------
+
+/// Tiêu chí xanh theo PHIÊN BẢN bộ tiêu chí (rule_version). Admin đổi bộ tiêu chí → đóng toàn bộ dòng đang áp dụng
+/// (is_active = false, effective_to = now) và tạo bộ dòng mới rule_version + 1; KHÔNG sửa dòng cũ nên
+/// GreenEvaluationDetail lịch sử vẫn trỏ đúng tiêu chí/trọng số đã dùng. Tổng weight các dòng is_active = 100
+/// (kiểm tra ở tầng ứng dụng vì là ràng buộc nhiều dòng).
+model GreenCriterion {
+  id            String    @id @default(uuid()) @map("criterion_id") @db.Char(36)
+  /// Mở rộng ngoài ERD: mã ổn định giữa các phiên bản (vd. RECYCLED_MATERIAL). Minh chứng khớp tiêu chí theo mã
+  /// này nên không cần nộp lại khi Admin chỉ đổi trọng số.
+  code          String    @db.VarChar(50)
+  name          String    @db.VarChar(150)
+  description   String?   @db.Text
+  weight        Decimal   @db.Decimal(5, 2)
+  /// Quy tắc chấm, hiện hỗ trợ { "type": "BINARY_EVIDENCE" } (có minh chứng APPROVED còn hạn → đạt đủ trọng số).
+  scoringRule   Json      @map("scoring_rule")
+  /// Thiếu tiêu chí bắt buộc → GreenEvaluation INCOMPLETE, không công bố Green Score (UC-09, UC-20).
+  isRequired    Boolean   @default(false) @map("is_required")
+  isActive      Boolean   @default(true) @map("is_active")
+  ruleVersion   Int       @default(1) @map("rule_version")
+  updatedById   String?   @map("updated_by") @db.Char(36)
+  effectiveFrom DateTime  @map("effective_from") @db.Timestamp(0)
+  effectiveTo   DateTime? @map("effective_to") @db.Timestamp(0)
+
+  updatedBy         User?                   @relation("GreenCriterionUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  evidences         ProductGreenEvidence[]
+  evaluationDetails GreenEvaluationDetail[]
+
+  @@unique([ruleVersion, code])
+  @@index([isActive])
+  @@index([updatedById])
+  @@map("green_criterion")
+}
+
+/// Minh chứng cho từng tiêu chí của sản phẩm (FR-13). Chỉ APPROVED, valid_from <= hiện tại < valid_to mới được tính
+/// điểm và hiển thị; tác vụ định kỳ chuyển APPROVED quá hạn sang EXPIRED (FR-25).
+model ProductGreenEvidence {
+  id                 String                     @id @default(uuid()) @map("evidence_id") @db.Char(36)
+  productId          String                     @map("product_id") @db.Char(36)
+  criterionId        String                     @map("criterion_id") @db.Char(36)
+  documentUrl        String                     @map("document_url") @db.Text
+  description        String?                    @db.Text
+  source             String?                    @db.VarChar(255)
+  verificationStatus EvidenceVerificationStatus @default(PENDING) @map("verification_status")
+  submittedAt        DateTime                   @default(now()) @map("submitted_at") @db.Timestamp(0)
+  validFrom          DateTime                   @map("valid_from") @db.Date
+  validTo            DateTime                   @map("valid_to") @db.Date
+  reviewedById       String?                    @map("reviewed_by") @db.Char(36)
+  reviewedAt         DateTime?                  @map("reviewed_at") @db.Timestamp(0)
+  reviewNote         String?                    @map("review_note") @db.Text
+
+  product           Product                 @relation(fields: [productId], references: [id], onDelete: Cascade)
+  criterion         GreenCriterion          @relation(fields: [criterionId], references: [id], onDelete: Restrict)
+  reviewedBy        User?                   @relation("GreenEvidenceReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
+  evaluationDetails GreenEvaluationDetail[]
+
+  @@index([productId, verificationStatus, validTo])
+  @@index([criterionId])
+  @@index([reviewedById])
+  @@map("product_green_evidence")
+}
+
+/// Tuyên bố xanh của sản phẩm do Seller gửi; chỉ APPROVED mới hiển thị công khai (chống greenwashing).
+model GreenClaim {
+  id            String           @id @default(uuid()) @map("claim_id") @db.Char(36)
+  productId     String           @map("product_id") @db.Char(36)
+  submittedById String           @map("submitted_by") @db.Char(36)
+  claimType     GreenClaimType   @map("claim_type")
+  claimTitle    String           @map("claim_title") @db.VarChar(200)
+  claimContent  String           @map("claim_content") @db.Text
+  evidenceUrl   String?          @map("evidence_url") @db.Text
+  status        GreenClaimStatus @default(PENDING)
+  reviewedById  String?          @map("reviewed_by") @db.Char(36)
+  reviewNote    String?          @map("review_note") @db.Text
+  submittedAt   DateTime         @default(now()) @map("submitted_at") @db.Timestamp(0)
+  reviewedAt    DateTime?        @map("reviewed_at") @db.Timestamp(0)
+
+  product     Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  submittedBy User    @relation("GreenClaimSubmittedBy", fields: [submittedById], references: [id], onDelete: Restrict)
+  reviewedBy  User?   @relation("GreenClaimReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([productId, status])
+  @@index([submittedById])
+  @@index([reviewedById])
+  @@map("green_claim")
+}
+
+/// Một lần tính Green Score của sản phẩm; version tăng dần theo sản phẩm. Lần mới nhất là PUBLISHED hoặc INCOMPLETE,
+/// các lần trước chuyển SUPERSEDED. score NULL khi INCOMPLETE (thiếu tiêu chí bắt buộc → không công bố).
+/// evaluated_by NULL khi do tác vụ định kỳ (hết hạn hồ sơ) tạo ra.
+model GreenEvaluation {
+  id            String                @id @default(uuid()) @map("evaluation_id") @db.Char(36)
+  productId     String                @map("product_id") @db.Char(36)
+  evaluatedById String?               @map("evaluated_by") @db.Char(36)
+  version       Int
+  score         Decimal?              @db.Decimal(5, 2)
+  status        GreenEvaluationStatus
+  explanation   String                @db.Text
+  evaluatedAt   DateTime              @default(now()) @map("evaluated_at") @db.Timestamp(0)
+
+  product     Product                 @relation(fields: [productId], references: [id], onDelete: Cascade)
+  evaluatedBy User?                   @relation("GreenEvaluationEvaluatedBy", fields: [evaluatedById], references: [id], onDelete: SetNull)
+  details     GreenEvaluationDetail[]
+
+  @@unique([productId, version])
+  @@index([evaluatedById])
+  @@map("green_evaluation")
+}
+
+/// Kết quả từng tiêu chí trong một lần đánh giá; weight_snapshot chụp trọng số tại thời điểm chấm.
+model GreenEvaluationDetail {
+  evaluationId   String               @map("evaluation_id") @db.Char(36)
+  criterionId    String               @map("criterion_id") @db.Char(36)
+  score          Decimal              @db.Decimal(5, 2)
+  weightSnapshot Decimal              @map("weight_snapshot") @db.Decimal(5, 2)
+  result         GreenCriterionResult
+  explanation    String?              @db.Text
+  evidenceId     String?              @map("evidence_id") @db.Char(36)
+
+  evaluation GreenEvaluation       @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
+  criterion  GreenCriterion        @relation(fields: [criterionId], references: [id], onDelete: Restrict)
+  evidence   ProductGreenEvidence? @relation(fields: [evidenceId], references: [id], onDelete: SetNull)
+
+  @@id([evaluationId, criterionId])
+  @@index([criterionId])
+  @@index([evidenceId])
+  @@map("green_evaluation_detail")
 }

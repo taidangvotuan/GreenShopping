@@ -28,8 +28,8 @@ export function AdminSidebar() {
         <Link
           key={href}
           href={href}
-          aria-current={pathname === href ? 'page' : undefined}
-          className={`rounded-lg px-3 py-2 text-sm hover:bg-primary-50 ${pathname === href ? 'bg-primary-100 font-semibold text-primary-900' : 'text-gray-700'}`}
+          aria-current={pathname === href || pathname.startsWith(`${href}/`) ? 'page' : undefined}
+          className={`rounded-lg px-3 py-2 text-sm hover:bg-primary-50 ${pathname === href || pathname.startsWith(`${href}/`) ? 'bg-primary-100 font-semibold text-primary-900' : 'text-gray-700'}`}
         >
           {label}
         </Link>

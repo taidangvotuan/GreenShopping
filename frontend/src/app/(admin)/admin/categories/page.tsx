@@ -1,1 +1,5 @@
-export { notFound as default } from 'next/navigation';
+import { CategoryManager } from '../../../../features/shop-product/components/category-tree';
+
+export default function AdminCategoriesPage() {
+  return <CategoryManager />;
+}

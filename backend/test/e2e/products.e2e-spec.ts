@@ -144,6 +144,8 @@ describe('Danh sách sản phẩm, bộ lọc và thả tim (e2e)', () => {
           shopId: data.shopId,
           categoryId: data.categoryId,
           status: data.status ?? 'ACTIVE',
+          // CHECK chk_product_suspended_reason_required: SUSPENDED bắt buộc có lý do (UC-22)
+          suspendedReason: data.status === 'SUSPENDED' ? 'E2E: vi phạm mô phỏng' : undefined,
           price: data.price ?? 10_000,
           stock: 10,
           favoriteCount: data.favoriteCount ?? 0,
