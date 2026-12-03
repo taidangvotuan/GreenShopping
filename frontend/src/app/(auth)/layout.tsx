@@ -35,7 +35,7 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
             <ShopIcon name="brand" /> green shopping
           </Link>
           <Link href="/" className="text-sm text-primary-900 hover:underline">
-            ← Về cửa hàng
+            ← Về trang chủ
           </Link>
         </div>
       </header>

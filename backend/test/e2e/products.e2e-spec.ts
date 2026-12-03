@@ -48,7 +48,7 @@ describe('Danh sách sản phẩm, bộ lọc và thả tim (e2e)', () => {
   let otherBuyer: string;
   let seller: string;
 
-  function api(method: 'get' | 'post' | 'patch', path: string, token?: string) {
+  function api(method: 'get' | 'post' | 'patch' | 'delete', path: string, token?: string) {
     const call = request(app.getHttpServer())[method](`/api${path}`);
     return token ? call.set('Authorization', `Bearer ${token}`) : call;
   }
@@ -144,6 +144,8 @@ describe('Danh sách sản phẩm, bộ lọc và thả tim (e2e)', () => {
           shopId: data.shopId,
           categoryId: data.categoryId,
           status: data.status ?? 'ACTIVE',
+          // CHECK chk_product_suspended_reason_required: SUSPENDED bắt buộc có lý do (UC-22)
+          suspendedReason: data.status === 'SUSPENDED' ? 'E2E: vi phạm mô phỏng' : undefined,
           price: data.price ?? 10_000,
           stock: 10,
           favoriteCount: data.favoriteCount ?? 0,
@@ -193,7 +195,7 @@ describe('Danh sách sản phẩm, bộ lọc và thả tim (e2e)', () => {
     const shop = { name: '  Gian   hàng kiểm thử ', description: 'Sản phẩm gia dụng' };
 
     await api('post', '/shops').send(shop).expect(401);
-    await api('post', '/shops', buyer).send(shop).expect(403);
+    await api('post', '/shops', buyer).send({ description: shop.description }).expect(400);
     await api('post', '/shops', admin).send(shop).expect(403);
     await api('post', '/shops', seller).send({ ...shop, status: 'ACTIVE' }).expect(400);
 
@@ -424,7 +426,7 @@ describe('Danh sách sản phẩm, bộ lọc và thả tim (e2e)', () => {
     const documentUrl = 'https://example.com/certificate.pdf';
 
     function submit(productId: string, token: string, certificateNumber = 'E2E-CERT-NEW') {
-      return api('post', `/certifications/products/${productId}`, token).field({
+      return api('post', `/seller/products/${productId}/certifications`, token).field({
         certificationId,
         certificateNumber,
         issuedAt: new Date(Date.now() - DAY).toISOString().slice(0, 10),
@@ -435,7 +437,7 @@ describe('Danh sách sản phẩm, bộ lọc và thả tim (e2e)', () => {
     it('chặn dữ liệu thiếu, hai nguồn cùng lúc, sai định dạng, quá 5 MiB và nộp chéo shop', async () => {
       const outsider = (await createUser('SELLER')).token;
       await submit(ids.P2, buyer).field('documentUrl', documentUrl).expect(403);
-      await submit(ids.P2, outsider).field('documentUrl', documentUrl).expect(404);
+      await submit(ids.P2, outsider).field('documentUrl', documentUrl).expect(403);
       await submit(ids.P2, seller).expect(400);
       await submit(ids.P2, seller)
         .field('documentUrl', documentUrl)
@@ -487,9 +489,11 @@ describe('Danh sách sản phẩm, bộ lọc và thả tim (e2e)', () => {
           .expect(200);
         expect(file.body).toEqual(pdf);
       }
-      const inbox = await api('get', '/certifications/review', staff).expect(200);
-      expect(inbox.body.data).toContainEqual(expect.objectContaining({ id: record.id, documentType: 'PDF' }));
-      const approve = () => api('patch', `/certifications/${record.id as string}/review`, staff).send({ status: 'APPROVED' });
+      const dossierPath = `/green-moderation/products/${ids.P1}`;
+      const dossier = await api('get', dossierPath, staff).expect(200);
+      expect(dossier.body.data.certifications).toContainEqual(expect.objectContaining({ id: record.id, documentType: 'PDF' }));
+      const approve = () => api('patch', `/green-moderation/certifications/${record.id as string}`, staff)
+        .send({ decision: 'APPROVED' });
       await approve().expect(200);
       const published = (await api('get', productPath).expect(200)).body.data.approvedCertifications;
       expect(published).toEqual([expect.objectContaining({ id: record.id })]);
@@ -499,10 +503,7 @@ describe('Danh sách sản phẩm, bộ lọc và thả tim (e2e)', () => {
       const replacement = await submit(ids.P1, seller).field('documentUrl', documentUrl).expect(201);
       expect(replacement.body.data).toMatchObject({ documentType: 'URL', documentUrl, versionNo: 3 });
       await approve().expect(409);
-      await api('get', pdfPath, seller).expect(404);
-      const mine = await api('get', '/certifications/seller', seller).expect(200);
-      expect(mine.body.data.certificates.filter((entry: { productId: string }) => entry.productId === ids.P1))
-        .toEqual([expect.objectContaining({ id: replacement.body.data.id })]);
+      await api('get', pdfPath, seller).expect(200);
       const versions = await db.productCertification.findMany({
         where: { productId: ids.P1, certificationId }, orderBy: { versionNo: 'asc' },
         select: { id: true, currentVersion: true, documentUrl: true },
@@ -512,20 +513,22 @@ describe('Danh sách sản phẩm, bộ lọc và thả tim (e2e)', () => {
         { id: record.id, currentVersion: null, documentUrl: null },
         { id: replacement.body.data.id, currentVersion: true, documentUrl },
       ]);
+      await api('delete', `/seller/products/${ids.P1}/certifications/${replacement.body.data.id}`, seller).expect(200);
+      const restored = (await api('get', productPath).expect(200)).body.data.approvedCertifications;
+      expect(restored).toEqual([expect.objectContaining({ id: record.id })]);
     });
 
     it('hai yêu cầu cùng loại chạy song song vẫn chỉ có một bản hiện hành', async () => {
       const requests = ['CERT-A', 'CERT-B'].map((number) =>
-        submit(ids.P2, seller, number).field('documentUrl', documentUrl).expect(201),
+        submit(ids.P2, seller, number).field('documentUrl', documentUrl),
       );
-      await Promise.all(requests);
+      const responses = await Promise.all(requests);
+      expect(responses.map((response) => response.status).sort()).toEqual([201, 409]);
       const versions = await db.productCertification.findMany({
         where: { productId: ids.P2, certificationId }, orderBy: { versionNo: 'asc' },
         select: { versionNo: true, currentVersion: true },
       });
-      expect(versions).toEqual([
-        { versionNo: 1, currentVersion: null }, { versionNo: 2, currentVersion: true },
-      ]);
+      expect(versions).toEqual([{ versionNo: 1, currentVersion: true }]);
     });
   });
 });

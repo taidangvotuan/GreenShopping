@@ -1,0 +1,527 @@
+import { randomInt, randomUUID } from 'node:crypto';
+import type { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
+import type { App } from 'supertest/types';
+import { AppModule } from '../../src/app.module';
+import { setupApp } from '../../src/common/config/app-setup';
+import { hashPassword } from '../../src/common/utils/password.util';
+import { PrismaService } from '../../src/prisma/prisma.service';
+
+process.env.NODE_ENV = 'test';
+
+type Method = 'get' | 'post' | 'patch' | 'put' | 'delete';
+const DAY = 86_400_000;
+const dateOnly = (offsetDays: number) => new Date(Date.now() + offsetDays * DAY).toISOString().slice(0, 10);
+
+/**
+ * Luồng khép kín Phase 1 (UC-10 → UC-20 → UC-15 → UC-11 → UC-09 → UC-22) chạy HOÀN TOÀN qua API trên DB test,
+ * không dùng dữ liệu seed: danh mục, loại chứng nhận, bộ tiêu chí, shop, sản phẩm, hồ sơ xanh đều do test tạo.
+ * Chỉ tài khoản ADMIN/STAFF được tạo trực tiếp trong CSDL (không có API công khai cấp các vai trò này).
+ */
+describe('Kiểm duyệt xanh & quản lý danh mục — luồng khép kín (e2e)', () => {
+  let app: INestApplication<App>;
+  let db: PrismaService;
+  const run = `gm${randomUUID().replace(/-/g, '').slice(0, 8)}`;
+  const RUN = run.toUpperCase();
+  const password = 'GreenShop@2026';
+  const userIds: string[] = [];
+  const shopIds: string[] = [];
+  const categoryIds: string[] = [];
+  const createdRuleVersions: number[] = [];
+  let previousActiveCriteria: string[] = [];
+  let certificationTypeId = '';
+
+  let admin = '';
+  let staff = '';
+  let seller = '';
+  let sellerId = '';
+  let otherSeller = '';
+  let customer = '';
+  let shopId = '';
+  let parentCategoryId = '';
+  let childCategoryId = '';
+  let productId = '';
+  const criterion: Record<'MATERIAL' | 'PACKAGING' | 'DURABILITY', string> = { MATERIAL: '', PACKAGING: '', DURABILITY: '' };
+  const item: Record<string, string> = {};
+
+  function api(method: Method, path: string, token?: string) {
+    const call = request(app.getHttpServer())[method](`/api${path}`);
+    return token ? call.set('Authorization', `Bearer ${token}`) : call;
+  }
+
+  async function login(identifier: string) {
+    const res = await api('post', '/auth/login').send({ identifier, password }).expect(200);
+    return res.body.data.access_token as string;
+  }
+
+  async function fixtureUser(role: 'ADMIN' | 'STAFF' | 'SELLER' | 'CUSTOMER') {
+    const entry = await db.role.findUniqueOrThrow({ where: { name: role } });
+    const email = `green.${run}.${userIds.length}@test.greenshopping.vn`;
+    const user = await db.user.create({
+      data: {
+        email,
+        fullName: `E2E ${role}`,
+        passwordHash: await hashPassword(password),
+        roles: { create: { roleId: entry.id } },
+      },
+    });
+    userIds.push(user.id);
+    return { id: user.id, token: await login(email) };
+  }
+
+  const criteriaSet = (weights: { MATERIAL: number; PACKAGING: number; DURABILITY: number }) => ({
+    criteria: [
+      { code: `E2E_${RUN}_MATERIAL`, name: `Vật liệu tái chế ${run}`, weight: weights.MATERIAL, isRequired: true },
+      { code: `E2E_${RUN}_PACKAGING`, name: `Bao bì xanh ${run}`, weight: weights.PACKAGING, isRequired: false },
+      { code: `E2E_${RUN}_DURABILITY`, name: `Độ bền và khả năng sửa chữa ${run}`, weight: weights.DURABILITY, isRequired: false },
+    ],
+  });
+
+  async function publishCriteria(weights: { MATERIAL: number; PACKAGING: number; DURABILITY: number }) {
+    const res = await api('put', '/green-criteria', admin).send(criteriaSet(weights)).expect(200);
+    const set = res.body.data as {
+      ruleVersion: number;
+      criteria: { id: string; code: string; weight: number }[];
+    };
+    createdRuleVersions.push(set.ruleVersion);
+    for (const row of set.criteria) {
+      const key = row.code.replace(`E2E_${RUN}_`, '') as keyof typeof criterion;
+      criterion[key] = row.id;
+    }
+    return set;
+  }
+
+  const dossier = async (token = seller) =>
+    (await api('get', `/seller/products/${productId}`, token).expect(200)).body.data;
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = moduleRef.createNestApplication();
+    setupApp(app);
+    await app.init();
+    db = app.get(PrismaService);
+
+    // Bảng role là dữ liệu lõi (seed core luôn chạy ở mọi môi trường) — DB test trống thì tạo bổ sung
+    for (const name of ['CUSTOMER', 'SELLER', 'STAFF', 'ADMIN']) {
+      await db.role.upsert({ where: { name }, update: {}, create: { name } });
+    }
+    admin = (await fixtureUser('ADMIN')).token;
+    staff = (await fixtureUser('STAFF')).token;
+    otherSeller = (await fixtureUser('SELLER')).token;
+    customer = (await fixtureUser('CUSTOMER')).token;
+    previousActiveCriteria = (
+      await db.greenCriterion.findMany({ where: { isActive: true }, select: { id: true } })
+    ).map((row) => row.id);
+  });
+
+  afterAll(async () => {
+    try {
+      if (!db) return;
+      // product → (cascade) ảnh, chứng nhận, minh chứng, tuyên bố, GreenEvaluation (+ detail)
+      await db.product.deleteMany({ where: { shopId: { in: shopIds } } });
+      await db.shop.deleteMany({ where: { id: { in: shopIds } } });
+      for (const id of [...categoryIds].reverse()) await db.category.deleteMany({ where: { id } });
+      if (certificationTypeId) await db.certification.deleteMany({ where: { id: certificationTypeId } });
+      if (createdRuleVersions.length) {
+        await db.greenCriterion.deleteMany({ where: { ruleVersion: { in: createdRuleVersions } } });
+      }
+      // Trả lại bộ tiêu chí đang áp dụng trước khi chạy suite (nếu có)
+      if (previousActiveCriteria.length) {
+        await db.greenCriterion.updateMany({
+          where: { id: { in: previousActiveCriteria } },
+          data: { isActive: true, effectiveTo: null },
+        });
+      }
+      await db.auditLog.deleteMany({ where: { actorUserId: { in: userIds } } });
+      await db.auditLog.deleteMany({ where: { entityId: { in: [...userIds, ...shopIds, productId].filter(Boolean) } } });
+      await db.user.deleteMany({ where: { id: { in: userIds } } });
+    } finally {
+      await app?.close();
+    }
+  });
+
+  // ------------------------------------------------------------------ UC-10
+  describe('UC-10 — danh mục 2 cấp', () => {
+    it('Staff/Admin tạo danh mục cha + con; không cho cấp 3; Customer không có quyền', async () => {
+      await api('post', '/categories', customer).send({ name: `Cha ${run}` }).expect(403);
+      const parent = await api('post', '/categories', admin).send({ name: `Nhà bếp ${run}` }).expect(201);
+      parentCategoryId = parent.body.data.id;
+      categoryIds.push(parentCategoryId);
+      expect(parent.body.data.slug).toBe(`nha-bep-${run}`);
+
+      const child = await api('post', '/categories', staff)
+        .send({ name: `Bình nước ${run}`, parentId: parentCategoryId })
+        .expect(201);
+      childCategoryId = child.body.data.id;
+      categoryIds.push(childCategoryId);
+
+      const grandchild = await api('post', '/categories', admin)
+        .send({ name: `Cấp ba ${run}`, parentId: childCategoryId })
+        .expect(400);
+      expect(grandchild.body.message).toContain('2 cấp');
+      await api('post', '/categories', admin).send({ name: `Bình nước ${run}`, parentId: parentCategoryId }).expect(409);
+
+      const tree = (await api('get', '/categories').expect(200)).body.data as { id: string; children: { id: string }[] }[];
+      expect(tree.find((node) => node.id === parentCategoryId)?.children.map((c) => c.id)).toEqual([childCategoryId]);
+    });
+  });
+
+  // ------------------------------------------------------------------ UC-20
+  describe('UC-20 — loại chứng nhận & bộ tiêu chí xanh', () => {
+    it('Staff thêm loại chứng nhận; trùng mã → 409', async () => {
+      const res = await api('post', '/certifications', staff)
+        .send({ name: `FSC ${run}`, issuer: 'Forest Stewardship Council', standardCode: `FSC-${RUN}` })
+        .expect(201);
+      certificationTypeId = res.body.data.id;
+      await api('post', '/certifications', staff)
+        .send({ name: `FSC khác ${run}`, issuer: 'X', standardCode: `FSC-${RUN}` })
+        .expect(409);
+      const publicList = (await api('get', '/certifications').expect(200)).body.data as { id: string }[];
+      expect(publicList.some((row) => row.id === certificationTypeId)).toBe(true);
+    });
+
+    it('Chỉ ADMIN công bố bộ tiêu chí; tổng trọng số khác 100 → 400', async () => {
+      await api('put', '/green-criteria', staff).send(criteriaSet({ MATERIAL: 50, PACKAGING: 30, DURABILITY: 20 })).expect(403);
+      const invalid = await api('put', '/green-criteria', admin)
+        .send(criteriaSet({ MATERIAL: 50, PACKAGING: 30, DURABILITY: 10 }))
+        .expect(400);
+      expect(invalid.body.message).toContain('100');
+
+      const set = await publishCriteria({ MATERIAL: 50, PACKAGING: 30, DURABILITY: 20 });
+      expect(set.criteria).toHaveLength(3);
+      const active = (await api('get', '/green-criteria').expect(200)).body.data;
+      expect(active.ruleVersion).toBe(set.ruleVersion);
+      expect(active.totalWeight).toBe(100);
+    });
+  });
+
+  // ------------------------------------------------------------------ UC-15
+  describe('UC-15 — đăng ký và duyệt shop', () => {
+    it('Customer đăng ký tài khoản và gửi hồ sơ mở shop (PENDING); một hồ sơ chờ duyệt', async () => {
+      const email = `seller.${run}@test.greenshopping.vn`;
+      const registered = await api('post', '/auth/register')
+        .send({
+          fullName: 'Người bán E2E',
+          dateOfBirth: '1995-05-20',
+          phone: `09${randomInt(10_000_000, 99_999_999)}`,
+          address: '1 Đường Xanh, TP.HCM',
+          email,
+          password,
+          confirmPassword: password,
+        })
+        .expect(201);
+      sellerId = registered.body.data.userId;
+      userIds.push(sellerId);
+      seller = await login(email);
+
+      await api('post', '/shops', seller).send({ name: `Shop ${run}`, brandColor: 'xanh' }).expect(400);
+      const shop = await api('post', '/shops', seller)
+        .send({ name: `Shop Xanh ${run}`, description: 'Gian hàng sản phẩm xanh.' })
+        .expect(201);
+      shopId = shop.body.data.id;
+      shopIds.push(shopId);
+      expect(shop.body.data).toMatchObject({ status: 'PENDING', brandColor: null, slug: `shop-xanh-${run}` });
+      await api('post', '/shops', seller).send({ name: `Shop thứ hai ${run}` }).expect(409);
+
+      // Chưa có vai trò SELLER → chưa vào được kênh người bán
+      await api('get', `/seller/shops/${shopId}/products`, seller).expect(403);
+    });
+
+    it('Staff từ chối phải có lý do; duyệt → ACTIVE + verified_at + cấp vai trò SELLER (giữ CUSTOMER) + audit', async () => {
+      const queue = (await api('get', '/shop-approvals', staff).expect(200)).body.data;
+      expect(queue.items.some((row: { id: string }) => row.id === shopId)).toBe(true);
+      await api('post', `/shop-approvals/${shopId}/reject`, staff).send({ reason: '' }).expect(400);
+
+      const approved = await api('post', `/shop-approvals/${shopId}/approve`, staff).expect(200);
+      expect(approved.body.data.grantedSellerRole).toBe(true);
+      expect(approved.body.data.shop.status).toBe('ACTIVE');
+      expect(approved.body.data.shop.verifiedAt).toBeTruthy();
+      await api('post', `/shop-approvals/${shopId}/approve`, staff).expect(409);
+
+      const roles = await db.userRole.findMany({ where: { userId: sellerId }, select: { role: { select: { name: true } } } });
+      expect(roles.map((row) => row.role.name).sort()).toEqual(['CUSTOMER', 'SELLER']);
+      expect(await db.auditLog.count({ where: { action: 'SHOP_APPROVE', entityId: shopId } })).toBe(1);
+
+      // JwtStrategy đọc vai trò từ CSDL mỗi request → token cũ có quyền SELLER ngay
+      const mine = (await api('get', '/shops/mine', seller).expect(200)).body.data;
+      expect(mine[0]).toMatchObject({ id: shopId, status: 'ACTIVE' });
+    });
+  });
+
+  // ------------------------------------------------------------------ UC-11
+  describe('UC-11 — sản phẩm và hồ sơ xanh của Seller', () => {
+    it('tạo sản phẩm DRAFT; Seller khác bị chặn (ShopOwnershipGuard → 403); DRAFT không ẩn/hiện được', async () => {
+      const res = await api('post', `/seller/shops/${shopId}/products`, seller)
+        .send({
+          name: `Bình thủy tinh tái chế ${run}`,
+          description: 'Bình nước 500ml làm từ thủy tinh tái chế.',
+          price: 189000,
+          stock: 25,
+          categoryId: childCategoryId,
+          images: ['/shopping/bottle.png', 'https://example.com/bottle-2.png'],
+        })
+        .expect(201);
+      productId = res.body.data.id;
+      expect(res.body.data).toMatchObject({ status: 'DRAFT', price: '189000', imageUrl: '/shopping/bottle.png' });
+
+      await api('get', `/seller/products/${productId}`, otherSeller).expect(403);
+      await api('patch', `/seller/products/${productId}`, otherSeller).send({ price: 1 }).expect(403);
+      await api('post', `/seller/shops/${shopId}/products`, otherSeller)
+        .send({ name: 'X', description: 'X', price: 1, stock: 1, images: ['/a.png'] })
+        .expect(403);
+      await api('patch', `/seller/products/${productId}/visibility`, seller).send({ visible: true }).expect(409);
+    });
+
+    it('gửi duyệt khi thiếu minh chứng tiêu chí bắt buộc → 400', async () => {
+      const res = await api('post', `/seller/products/${productId}/submit`, seller).expect(400);
+      expect(res.body.message).toContain('Vật liệu tái chế');
+    });
+
+    it('khai báo chứng nhận, minh chứng, tuyên bố; Green Score dự kiến; gửi duyệt → PENDING_REVIEW', async () => {
+      const cert = await api('post', `/seller/products/${productId}/certifications`, seller)
+        .send({
+          certificationId: certificationTypeId,
+          certificateNumber: `FSC-${RUN}-1`,
+          issuedAt: dateOnly(-30),
+          expiresAt: dateOnly(365),
+          documentUrl: 'https://example.com/fsc.pdf',
+        })
+        .expect(201);
+      item.cert = cert.body.data.id;
+      expect(cert.body.data).toMatchObject({ verificationStatus: 'PENDING', versionNo: 1 });
+
+      const evidence = (key: keyof typeof criterion) =>
+        api('post', `/seller/products/${productId}/evidences`, seller).send({
+          criterionId: criterion[key],
+          documentUrl: `https://example.com/${key.toLowerCase()}.pdf`,
+          source: 'SGS Việt Nam',
+          validFrom: dateOnly(-10),
+          validTo: dateOnly(200),
+        });
+      item.material = (await evidence('MATERIAL').expect(201)).body.data.id;
+      item.packaging = (await evidence('PACKAGING').expect(201)).body.data.id;
+      item.durability = (await evidence('DURABILITY').expect(201)).body.data.id;
+      await evidence('PACKAGING').expect(409); // mỗi tiêu chí một hồ sơ chờ duyệt
+
+      const claim = await api('post', `/seller/products/${productId}/claims`, seller)
+        .send({
+          claimType: 'RECYCLED',
+          claimTitle: 'Thân bình 100% thủy tinh tái chế',
+          claimContent: 'Toàn bộ thân bình được nấu lại từ thủy tinh thu gom sau tiêu dùng.',
+        })
+        .expect(201);
+      item.claim = claim.body.data.id;
+
+      const preview = (await api('get', `/seller/products/${productId}/green-score-preview`, seller).expect(200)).body.data;
+      expect(preview.projected).toMatchObject({ status: 'PUBLISHED', weightedScore: 100 });
+      expect(preview.current).toMatchObject({ status: 'INCOMPLETE', score: null });
+
+      const submitted = await api('post', `/seller/products/${productId}/submit`, seller).expect(200);
+      expect(submitted.body.data.product.status).toBe('PENDING_REVIEW');
+      await api('patch', `/seller/products/${productId}`, seller).send({ stock: 30 }).expect(409);
+      await api('get', `/products/${productId}`).expect(404); // chưa duyệt → không công khai
+    });
+  });
+
+  // ------------------------------------------------------------------ UC-09
+  describe('UC-09 — kiểm duyệt từng hồ sơ, tính Green Score, tác vụ hết hạn', () => {
+    it('hàng đợi có sản phẩm; từ chối thiếu lý do → 400; lượt duyệt tự hoàn tất khi hết hồ sơ chờ', async () => {
+      const queue = (await api('get', '/green-moderation/queue', staff).expect(200)).body.data;
+      expect(queue.items.find((row: { id: string }) => row.id === productId)?.pending).toEqual({
+        certifications: 1,
+        evidences: 3,
+        claims: 1,
+      });
+      await api('get', '/green-moderation/queue', seller).expect(403);
+
+      await api('patch', `/green-moderation/evidences/${item.packaging}`, staff).send({ decision: 'REJECTED' }).expect(400);
+      const rejected = await api('patch', `/green-moderation/evidences/${item.packaging}`, staff)
+        .send({ decision: 'REJECTED', reviewNote: 'Tài liệu không thể hiện vật liệu bao bì.' })
+        .expect(200);
+      expect(rejected.body.data.round).toMatchObject({ completed: false, remaining: 4 });
+
+      await api('patch', `/green-moderation/certifications/${item.cert}`, staff).send({ decision: 'APPROVED' }).expect(200);
+      await api('patch', `/green-moderation/claims/${item.claim}`, staff).send({ decision: 'APPROVED' }).expect(200);
+      const durabilityPath = `/green-moderation/evidences/${item.durability}`;
+      await api('patch', durabilityPath, seller).send({ decision: 'APPROVED', score: 85 }).expect(403);
+      for (const score of [-1, 101, 84.5, '85', null]) {
+        await api('patch', durabilityPath, staff).send({ decision: 'APPROVED', score }).expect(400);
+      }
+      await api('patch', durabilityPath, staff).send({ decision: 'APPROVED', score: 85 }).expect(200);
+      const last = await api('patch', `/green-moderation/evidences/${item.material}`, staff)
+        .send({ decision: 'APPROVED', score: 90 })
+        .expect(200);
+      expect(last.body.data.round).toMatchObject({
+        completed: true,
+        productStatus: 'ACTIVE',
+        evaluation: { version: 1, status: 'PUBLISHED', score: 62 },
+      });
+      await api('patch', `/green-moderation/evidences/${item.material}`, staff).send({ decision: 'REJECTED', reviewNote: 'Đổi ý sau khi đã duyệt' }).expect(409);
+    });
+
+    it('Storefront hiển thị Green Score, chứng nhận, minh chứng, tuyên bố đã duyệt còn hiệu lực', async () => {
+      const detail = (await api('get', `/products/${productId}`).expect(200)).body.data;
+      expect(detail.greenScore).toBe(62);
+      expect(detail.approvedCertifications).toEqual([expect.objectContaining({ certificateNumber: `FSC-${RUN}-1` })]);
+      expect(detail.greenClaims).toEqual([expect.objectContaining({ type: 'RECYCLED' })]);
+      expect(detail.greenEvidences.map((row: { criterionCode: string }) => row.criterionCode).sort()).toEqual([
+        `E2E_${RUN}_DURABILITY`, `E2E_${RUN}_MATERIAL`,
+      ]);
+      expect(detail.greenBreakdown.criteria).toHaveLength(3);
+      expect(detail.greenBreakdown.criteria).toEqual(expect.arrayContaining([
+        expect.objectContaining({ code: `E2E_${RUN}_DURABILITY`, score: 85, weight: 20, weightedScore: 17 }),
+        expect.objectContaining({ code: `E2E_${RUN}_MATERIAL`, score: 90, weight: 50, weightedScore: 45 }),
+        expect.objectContaining({ code: `E2E_${RUN}_PACKAGING`, score: 0, weight: 30, weightedScore: 0 }),
+      ]));
+      const listed = (await api('get', `/products?search=${run}`).expect(200)).body.data;
+      expect(listed.items.map((row: { id: string }) => row.id)).toEqual([productId]);
+
+      const own = await dossier();
+      expect(own.evidences.find((row: { id: string }) => row.id === item.packaging)).toMatchObject({
+        verificationStatus: 'REJECTED',
+        reviewNote: 'Tài liệu không thể hiện vật liệu bao bì.',
+      });
+    });
+
+    it('nộp lại minh chứng khi đang bán → duyệt → GreenEvaluation version 2, version 1 SUPERSEDED', async () => {
+      const again = await api('post', `/seller/products/${productId}/evidences`, seller)
+        .send({
+          criterionId: criterion.PACKAGING,
+          documentUrl: 'https://example.com/packaging-v2.pdf',
+          validFrom: dateOnly(-1),
+          validTo: dateOnly(300),
+        })
+        .expect(201);
+      const queue = (await api('get', '/green-moderation/queue', staff).expect(200)).body.data;
+      expect(queue.items.some((row: { id: string; status: string }) => row.id === productId && row.status === 'ACTIVE')).toBe(true);
+
+      const reviewed = await api('patch', `/green-moderation/evidences/${again.body.data.id}`, staff)
+        .send({ decision: 'APPROVED' })
+        .expect(200);
+      expect(reviewed.body.data.round.evaluation).toMatchObject({ version: 2, score: 92, status: 'PUBLISHED' });
+
+      const own = await dossier();
+      expect(own.evaluations.map((row: { version: number; status: string }) => [row.version, row.status])).toEqual([
+        [2, 'PUBLISHED'],
+        [1, 'SUPERSEDED'],
+      ]);
+    });
+
+    it('đổi bộ tiêu chí → rule_version mới, phiên bản cũ đóng; đánh giá lịch sử giữ trọng số cũ', async () => {
+      const before = createdRuleVersions[0];
+      const next = await publishCriteria({ MATERIAL: 40, PACKAGING: 40, DURABILITY: 20 });
+      expect(next.ruleVersion).toBe(before + 1);
+      const old = await db.greenCriterion.findMany({ where: { ruleVersion: before } });
+      expect(old.every((row) => !row.isActive && row.effectiveTo !== null)).toBe(true);
+
+      const recomputed = await api('post', `/green-moderation/products/${productId}/complete`, staff).expect(200);
+      expect(recomputed.body.data.evaluation).toMatchObject({ version: 3, score: 93 }); // 36 + 40 + 17 theo bộ mới
+
+      const own = await dossier();
+      const v2 = own.evaluations.find((row: { version: number }) => row.version === 2);
+      expect(
+        v2.details.map((row: { code: string; weight: number; ruleVersion: number }) => [row.code.replace(`E2E_${RUN}_`, ''), row.weight, row.ruleVersion]),
+      ).toEqual([
+        ['DURABILITY', 20, before],
+        ['MATERIAL', 50, before],
+        ['PACKAGING', 30, before],
+      ]);
+    });
+
+    it('tác vụ định kỳ: minh chứng bắt buộc quá hạn → EXPIRED, đánh giá mới INCOMPLETE (evaluated_by NULL), ẩn điểm', async () => {
+      await db.productGreenEvidence.update({
+        where: { id: item.material },
+        data: { validFrom: new Date(Date.now() - 400 * DAY), validTo: new Date(Date.now() - DAY) },
+      });
+      const sweep = (await api('post', '/green-moderation/expiry-sweep', staff).expect(200)).body.data;
+      expect(sweep.expiredEvidences).toBeGreaterThanOrEqual(1);
+
+      const own = await dossier();
+      expect(own.evidences.find((row: { id: string }) => row.id === item.material).verificationStatus).toBe('EXPIRED');
+      expect(own.evaluations[0]).toMatchObject({ version: 4, status: 'INCOMPLETE', score: null, evaluatedBy: null });
+      expect(own.product).toMatchObject({ greenScore: null, greenEvaluationStatus: 'INCOMPLETE' });
+
+      const detail = (await api('get', `/products/${productId}`).expect(200)).body.data;
+      expect(detail.greenScore).toBeNull();
+      expect(detail.greenBreakdown).toBeNull();
+      const alerts = (await api('get', '/seller/green-alerts', seller).expect(200)).body.data;
+      expect(alerts).toEqual(expect.arrayContaining([expect.objectContaining({ itemId: item.material, type: 'EXPIRED' })]));
+    });
+  });
+
+  // ------------------------------------------------------------------ UC-22
+  describe('UC-22 — tạm gỡ và khôi phục sản phẩm vi phạm', () => {
+    it('Staff tạm gỡ (lý do bắt buộc) → ẩn khỏi tìm kiếm/giỏ; Staff không khôi phục được; Admin khôi phục', async () => {
+      await api('post', `/green-moderation/products/${productId}/suspend`, staff).send({}).expect(400);
+      const suspended = await api('post', `/green-moderation/products/${productId}/suspend`, staff)
+        .send({ reason: 'Ảnh sản phẩm dùng nhãn chưa được cấp.' })
+        .expect(200);
+      expect(suspended.body.data).toMatchObject({ status: 'SUSPENDED', suspendedReason: 'Ảnh sản phẩm dùng nhãn chưa được cấp.' });
+
+      await api('get', `/products/${productId}`).expect(404);
+      expect((await api('get', `/products?search=${run}`).expect(200)).body.data.meta.total).toBe(0);
+      await api('post', '/cart/items', customer).send({ productId, quantity: 1 }).expect(404);
+      await api('patch', `/seller/products/${productId}/visibility`, seller).send({ visible: true }).expect(409);
+
+      await api('post', `/green-moderation/products/${productId}/restore`, staff).send({}).expect(403);
+      const restored = await api('post', `/green-moderation/products/${productId}/restore`, admin)
+        .send({ note: 'Đã kiểm tra lại' })
+        .expect(200);
+      expect(restored.body.data).toMatchObject({ status: 'ACTIVE', suspendedReason: null });
+      expect(await db.auditLog.count({ where: { entityId: productId, action: { in: ['PRODUCT_SUSPEND', 'PRODUCT_RESTORE'] } } })).toBe(2);
+    });
+
+    it('Seller sửa sản phẩm bị gỡ và gửi duyệt lại → PENDING_REVIEW → Staff duyệt → ACTIVE, xóa lý do', async () => {
+      await api('post', `/green-moderation/products/${productId}/suspend`, staff)
+        .send({ reason: 'Mô tả sai về chất liệu.' })
+        .expect(200);
+      await api('patch', `/seller/products/${productId}`, seller)
+        .send({ description: 'Bình nước 500ml, thân thủy tinh tái chế, nắp tre.' })
+        .expect(200);
+      // Minh chứng bắt buộc đã EXPIRED → phải nộp lại trước khi gửi duyệt
+      await api('post', `/seller/products/${productId}/submit`, seller).expect(400);
+      const renewed = await api('post', `/seller/products/${productId}/evidences`, seller)
+        .send({ criterionId: criterion.MATERIAL, documentUrl: 'https://example.com/material-v2.pdf', validFrom: dateOnly(-1), validTo: dateOnly(400) })
+        .expect(201);
+      expect((await api('post', `/seller/products/${productId}/submit`, seller).expect(200)).body.data.product.status).toBe(
+        'PENDING_REVIEW',
+      );
+
+      const done = await api('patch', `/green-moderation/evidences/${renewed.body.data.id}`, staff)
+        .send({ decision: 'APPROVED' })
+        .expect(200);
+      expect(done.body.data.round).toMatchObject({ completed: true, productStatus: 'ACTIVE', evaluation: { score: 97 } });
+      const detail = (await api('get', `/products/${productId}`).expect(200)).body.data;
+      expect(detail.greenScore).toBe(97);
+      expect((await dossier()).product.suspendedReason).toBeNull();
+    });
+
+    it('Seller ẩn/hiện sản phẩm ACTIVE ⇄ HIDDEN', async () => {
+      expect((await api('patch', `/seller/products/${productId}/visibility`, seller).send({ visible: false }).expect(200)).body.data.status).toBe('HIDDEN');
+      await api('get', `/products/${productId}`).expect(404);
+      expect((await api('patch', `/seller/products/${productId}/visibility`, seller).send({ visible: true }).expect(200)).body.data.status).toBe('ACTIVE');
+    });
+  });
+
+  // ------------------------------------------------------------------ Ràng buộc tham chiếu
+  describe('Ràng buộc tham chiếu (UC-10, UC-20)', () => {
+    it('không xóa danh mục đang có sản phẩm / còn danh mục con; không xóa loại chứng nhận đang dùng', async () => {
+      const blocked = await api('delete', `/categories/${childCategoryId}`, admin).expect(409);
+      expect(blocked.body.message).toContain('sản phẩm');
+      await api('delete', `/categories/${parentCategoryId}`, admin).expect(409);
+      await api('delete', `/certifications/${certificationTypeId}`, staff).expect(409);
+
+      await api('patch', `/certifications/${certificationTypeId}`, staff).send({ isActive: false }).expect(200);
+      await api('post', `/seller/products/${productId}/certifications`, seller)
+        .send({
+          certificationId: certificationTypeId,
+          certificateNumber: `FSC-${RUN}-2`,
+          issuedAt: dateOnly(-1),
+          expiresAt: dateOnly(365),
+          documentUrl: 'https://example.com/fsc-2.pdf',
+        })
+        .expect(400);
+    });
+  });
+});

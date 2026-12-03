@@ -19,8 +19,92 @@ import {
 import { cartApi, cartKey } from '../../cart-order/services/cart-api';
 import { useProductDetail } from '../hooks/use-product-detail';
 import type { ProductDetail as ProductDetailData } from '../types';
+import { formatDateOnly } from '../../../shared/utils/date.util';
 import { FavoriteButton } from './favorite-button';
 import { CertificationList, GreenLabels } from './green-label';
+import { claimTypeLabels } from './green-status';
+
+/**
+ * UC-04 + UC-09: chỉ thông tin xanh đã được Staff duyệt (và còn hiệu lực) — tuyên bố xanh, minh chứng theo tiêu chí,
+ * cách tính Green Score đã công bố. Backend đã lọc; không có dữ liệu thì không hiển thị khối tương ứng.
+ */
+function GreenInformation({ product }: { product: ProductDetailData }) {
+  const { greenClaims, greenEvidences, greenBreakdown } = product;
+  if (!greenClaims.length && !greenEvidences.length && !greenBreakdown) return null;
+  return (
+    <div className="space-y-3 border-t border-gray-200 pt-4 text-sm">
+      {greenClaims.length > 0 && (
+        <section aria-labelledby="green-claims-title" className="space-y-2">
+          <h2 id="green-claims-title" className="font-semibold">
+            Tuyên bố xanh đã kiểm duyệt
+          </h2>
+          <ul className="space-y-2">
+            {greenClaims.map((claim) => (
+              <li key={claim.id} className="rounded-lg bg-primary-50 p-3">
+                <p className="font-semibold text-primary-900">
+                  {claimTypeLabels[claim.type]} · {claim.title}
+                </p>
+                <p className="text-gray-700">{claim.content}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {greenEvidences.length > 0 && (
+        <section aria-labelledby="green-evidences-title" className="space-y-2">
+          <h2 id="green-evidences-title" className="font-semibold">
+            Minh chứng theo tiêu chí xanh
+          </h2>
+          <ul className="space-y-1">
+            {greenEvidences.map((evidence) => (
+              <li key={evidence.id} className="text-gray-700">
+                <b className="text-primary-900">{evidence.criterionName}</b>
+                {evidence.source && ` · ${evidence.source}`} · hiệu lực đến {formatDateOnly(evidence.validTo)}
+                {evidence.description && <span className="block text-xs text-gray-600">{evidence.description}</span>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {greenBreakdown && (
+        <details className="rounded-lg border border-gray-200 p-3">
+          <summary className="cursor-pointer font-semibold">Cách tính Green Score</summary>
+          {greenEvidences.some((evidence) => evidence.source === 'Dữ liệu minh họa') && (
+            <p className="mt-2 text-xs font-medium text-amber-800">Dữ liệu minh họa</p>
+          )}
+          <p className="mt-2 text-xs text-gray-600">
+            Green Score bằng tổng điểm đóng góp của từng tiêu chí
+            {greenBreakdown.ruleVersion ? ` · bộ tiêu chí phiên bản ${greenBreakdown.ruleVersion}` : ''}
+          </p>
+          <div className="mt-2 overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="text-gray-600">
+                <tr>
+                  <th scope="col" className="py-2 pr-3">Tiêu chí</th>
+                  <th scope="col" className="p-2 text-right">Điểm</th>
+                  <th scope="col" className="p-2 text-right">Trọng số</th>
+                  <th scope="col" className="py-2 pl-2 text-right">Đóng góp</th>
+                </tr>
+              </thead>
+              <tbody>
+                {greenBreakdown.criteria.map((criterion) => (
+                  <tr key={criterion.code} className="border-t border-gray-200">
+                    <th scope="row" className="py-2 pr-3 font-medium">{criterion.name}</th>
+                    <td className="p-2 text-right tabular-nums">{criterion.score.toLocaleString('vi-VN')}/100</td>
+                    <td className="p-2 text-right tabular-nums">{criterion.weight.toLocaleString('vi-VN')}%</td>
+                    <td className="py-2 pl-2 text-right tabular-nums">
+                      {criterion.weightedScore.toLocaleString('vi-VN', { maximumFractionDigits: 2 })} điểm
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      )}
+    </div>
+  );
+}
 
 export function ProductDetail({ id }: { id: string }) {
   const product = useProductDetail(id);
@@ -131,6 +215,7 @@ function ProductPurchase({ product }: { product: ProductDetailData }) {
               </p>
             )}
           </div>
+          <GreenInformation product={product} />
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 pt-4">
             <span className="text-sm">Số lượng · Còn {product.stock} sản phẩm</span>
             <QuantityPicker

@@ -4,18 +4,9 @@ import { useMutation } from '@tanstack/react-query';
 import { Download, ExternalLink } from 'lucide-react';
 import { ErrorMessage } from '../../../shared/components/feedback/error-message';
 import { Button } from '../../../shared/components/ui/button';
+import { certificationDocumentLink } from '../schemas';
 import { certificationApi } from '../services/certification-api';
 import type { CertificationRecord } from '../types';
-
-export function documentLink(value: string | null) {
-  if (!value || !/^https?:\/\/[^\s\\]+$/i.test(value)) return null;
-  try {
-    const url = new URL(value);
-    return url.username || url.password ? null : url.href;
-  } catch {
-    return null;
-  }
-}
 
 export function CertificationDocument({
   record,
@@ -52,7 +43,7 @@ export function CertificationDocument({
     );
   }
 
-  const href = documentLink(record.documentUrl);
+  const href = certificationDocumentLink(record.documentUrl);
   return href ? (
     <a
       href={href}

@@ -4,18 +4,22 @@ import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { Public } from '../../../common/decorators/public.decorator';
 import { Roles } from '../../../common/decorators/roles.decorator';
 import { ReviewShopDto } from '../shop-approval/dto/review-shop.dto';
+import { ShopApprovalService } from '../shop-approval/shop-approval.service';
 import { CreateShopDto } from './dto/create-shop.dto';
-import { OwnShopResponseDto, ShopResponseDto } from './dto/shop-response.dto';
+import { OwnShopResponseDto, ShopOwnerResponseDto, ShopResponseDto } from './dto/shop-response.dto';
 import { UpdateShopDto } from './dto/update-shop.dto';
 import { ShopsService } from './shops.service';
 
 @ApiTags('Shops')
 @Controller('shops')
 export class ShopsController {
-  constructor(private readonly shops: ShopsService) {}
+  constructor(
+    private readonly shops: ShopsService,
+    private readonly approvals: ShopApprovalService,
+  ) {}
 
   @Get('mine')
-  @Roles('SELLER')
+  @Roles('CUSTOMER', 'SELLER')
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Danh sách cửa hàng của người bán đang đăng nhập' })
   @ApiOkResponse({ type: [OwnShopResponseDto] })
@@ -41,19 +45,19 @@ export class ShopsController {
   }
 
   @Post()
-  @Roles('SELLER')
+  @Roles('CUSTOMER', 'SELLER')
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Gửi hồ sơ cửa hàng mới để chờ duyệt' })
-  @ApiCreatedResponse({ type: ShopResponseDto })
+  @ApiCreatedResponse({ type: ShopOwnerResponseDto })
   create(@CurrentUser('userId') ownerId: string, @Body() dto: CreateShopDto) {
     return this.shops.create(ownerId, dto);
   }
 
   @Patch(':shopId')
-  @Roles('SELLER')
+  @Roles('CUSTOMER', 'SELLER')
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Cập nhật cửa hàng của mình. Lưu lại hồ sơ bị từ chối sẽ gửi duyệt lại.' })
-  @ApiOkResponse({ type: ShopResponseDto })
+  @ApiOkResponse({ type: ShopOwnerResponseDto })
   update(
     @CurrentUser('userId') ownerId: string,
     @Param('shopId', ParseUUIDPipe) id: string,
@@ -66,12 +70,13 @@ export class ShopsController {
   @Roles('ADMIN', 'STAFF')
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Duyệt hoặc từ chối hồ sơ cửa hàng' })
-  @ApiOkResponse({ type: ShopResponseDto })
-  review(
+  @ApiOkResponse({ type: ShopOwnerResponseDto })
+  async review(
     @CurrentUser('userId') actorUserId: string,
     @Param('shopId', ParseUUIDPipe) id: string,
     @Body() dto: ReviewShopDto,
   ) {
-    return this.shops.review(actorUserId, id, dto);
+    const result = await this.approvals.reviewLegacy(actorUserId, id, dto);
+    return result.shop;
   }
 }

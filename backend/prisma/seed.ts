@@ -12,6 +12,7 @@
  * - Không in mật khẩu ra stdout (mật khẩu demo ghi trong README.md, chỉ dùng cho máy phát triển).
  */
 import 'dotenv/config';
+import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PrismaMariaDb } from '@prisma/adapter-mariadb';
@@ -23,6 +24,8 @@ import {
   ProductStatus,
 } from '../src/generated/prisma/client';
 import { hashPassword } from '../src/common/utils/password.util';
+import { lockProduct } from '../src/modules/shop-product/green-evaluation/green-evaluation.service';
+import { computeGreenScore } from '../src/modules/shop-product/green-evaluation/green-score';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -195,6 +198,129 @@ async function main(): Promise<void> {
   await seedDemoAccounts(roleIds);
   await seedCatalog();
   await seedPromotions();
+  await seedGreenCriteria();
+  await seedGreenScoreExample();
+}
+
+/**
+ * Bộ tiêu chí xanh mẫu (UC-20) — CHỈ tạo khi CSDL chưa có tiêu chí nào (không ghi đè phiên bản Admin đã công bố).
+ * Tổng trọng số = 100; thay đổi sau này qua PUT /green-criteria (tạo rule_version mới).
+ * Luồng nghiệp vụ và E2E KHÔNG phụ thuộc bộ mẫu này: thiếu bộ tiêu chí → GreenEvaluation INCOMPLETE kèm giải thích.
+ */
+const DEMO_GREEN_CRITERIA = [
+  { code: 'RECYCLED_MATERIAL', name: 'Nguyên liệu tái chế / tái tạo', weight: 35, isRequired: true,
+    description: 'Tỷ lệ nguyên liệu tái chế hoặc có nguồn gốc tái tạo được chứng minh bằng tài liệu kiểm định.' },
+  { code: 'ECO_PACKAGING', name: 'Bao bì giảm nhựa, tái chế được', weight: 25, isRequired: false,
+    description: 'Bao bì không dùng nhựa một lần hoặc có thể tái chế / phân hủy sinh học.' },
+  { code: 'LOW_CARBON_PRODUCTION', name: 'Sản xuất phát thải thấp', weight: 20, isRequired: false,
+    description: 'Báo cáo phát thải hoặc chứng nhận quy trình sản xuất tiết kiệm năng lượng.' },
+  { code: 'DURABILITY_REPAIR', name: 'Độ bền và khả năng sửa chữa', weight: 20, isRequired: false,
+    description: 'Bảo hành, linh kiện thay thế hoặc hướng dẫn sửa chữa kéo dài vòng đời sản phẩm.' },
+];
+
+async function seedGreenCriteria() {
+  if (await prisma.greenCriterion.count()) {
+    console.log('• Bộ tiêu chí xanh đã tồn tại, giữ nguyên');
+    return;
+  }
+  const admin = await prisma.user.findUnique({ where: { email: 'admin@greenshopping.vn' }, select: { id: true } });
+  const now = new Date();
+  await prisma.greenCriterion.createMany({
+    data: DEMO_GREEN_CRITERIA.map((criterion) => ({
+      ...criterion,
+      scoringRule: { type: 'BINARY_EVIDENCE' },
+      ruleVersion: 1,
+      isActive: true,
+      effectiveFrom: now,
+      updatedById: admin?.id ?? null,
+    })),
+  });
+  console.log(`✔ Bộ tiêu chí xanh v1 (${DEMO_GREEN_CRITERIA.length} tiêu chí, tổng trọng số 100)`);
+}
+
+async function seedGreenScoreExample() {
+  const productId = '1f6cf027-8a54-498a-89e9-f0fdc6e4b236'; // Bình giữ nhiệt inox 500ml
+  const points: Record<string, number> = {
+    RECYCLED_MATERIAL: 90,
+    ECO_PACKAGING: 90,
+    LOW_CARBON_PRODUCTION: 75,
+    DURABILITY_REPAIR: 85,
+  };
+  const now = new Date();
+  await prisma.$transaction(async (tx) => {
+    await lockProduct(tx, productId);
+    const product = await tx.product.findFirst({
+      where: {
+        id: productId,
+        greenScore: 86,
+        greenEvaluationStatus: 'PUBLISHED',
+        greenEvaluations: { none: {} },
+        greenEvidences: { none: {} },
+      },
+      select: {
+        certifications: {
+          where: { currentVersion: true },
+          select: { certificateNumber: true, expiresAt: true, verificationStatus: true },
+        },
+      },
+    });
+    const certificate = product?.certifications[0];
+    if (product?.certifications.length !== 1 || certificate?.certificateNumber !== 'DEMO-ISO14001-0001' ||
+        certificate.verificationStatus !== 'APPROVED' || certificate.expiresAt <= now) return;
+
+    const active = await tx.greenCriterion.findMany({ where: { isActive: true } });
+    if (active.length !== DEMO_GREEN_CRITERIA.length || DEMO_GREEN_CRITERIA.some((expected) =>
+      !active.some((row) => row.ruleVersion === 1 && row.code === expected.code &&
+        Number(row.weight) === expected.weight && row.isRequired === expected.isRequired))) return;
+
+    const criteria = active.map((item) => ({ ...item, weight: Number(item.weight) }));
+    const validFrom = dateOnly(now.toISOString().slice(0, 10));
+    const evidences = criteria.map((item) => ({
+      id: randomUUID(),
+      criterionCode: item.code,
+      status: 'APPROVED' as const,
+      verifiedScore: points[item.code],
+      validFrom,
+      validTo: certificate.expiresAt,
+    }));
+    const result = computeGreenScore(criteria, evidences, now);
+    await tx.productGreenEvidence.createMany({
+      data: criteria.map((item, index) => ({
+        id: evidences[index].id,
+        productId,
+        criterionId: item.id,
+        documentUrl: `https://example.com/demo/green-score/${item.code.toLowerCase()}`,
+        source: 'Dữ liệu minh họa',
+        description: 'Ví dụ tính điểm cho sản phẩm mẫu.',
+        verificationStatus: 'APPROVED',
+        verifiedScore: evidences[index].verifiedScore,
+        validFrom,
+        validTo: certificate.expiresAt,
+        reviewedAt: now,
+      })),
+    });
+    await tx.greenEvaluation.create({
+      data: {
+        productId,
+        version: 1,
+        score: result.score,
+        status: result.status,
+        explanation: `Dữ liệu minh họa. ${result.explanation}`,
+        details: { create: result.details.map((detail) => ({
+          criterionId: detail.criterionId,
+          score: detail.score,
+          weightSnapshot: detail.weight,
+          result: detail.result,
+          evidenceId: detail.evidenceId,
+          explanation: detail.explanation,
+        })) },
+      },
+    });
+    await tx.product.update({ where: { id: productId }, data: {
+      greenScore: result.score,
+      greenEvaluationStatus: result.status,
+    } });
+  });
 }
 
 /** 4) Tài khoản mẫu + UserRole + GreenPointAccount — chỉ TẠO MỚI, không ghi đè tài khoản đã có. */
@@ -341,14 +467,18 @@ async function seedCatalog() {
       description: product.description,
       price: product.price,
       status: product.status,
-      greenScore: product.greenScore,
-      greenEvaluationStatus: product.greenEvaluationStatus,
       createdAt: new Date(product.createdAt),
     };
-    // Tồn kho do luồng đặt hàng trừ/hoàn → chỉ đặt khi tạo mới, chạy lại seed không ghi đè
+    // Tồn kho và điểm đã kiểm duyệt được giữ khi chạy lại seed.
     await prisma.product.upsert({
       where: { id: product.id },
-      create: { id: product.id, ...data, stock: product.stock },
+      create: {
+        id: product.id,
+        ...data,
+        stock: product.stock,
+        greenScore: product.greenScore,
+        greenEvaluationStatus: product.greenEvaluationStatus,
+      },
       update: data,
     });
 

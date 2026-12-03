@@ -1,177 +1,184 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { isAxiosError } from 'axios';
-import { useId, useState, type FormEvent } from 'react';
-import { toast } from 'sonner';
+import Link from 'next/link';
+import { useState } from 'react';
 import { EmptyState } from '../../../shared/components/feedback/empty-state';
 import { ErrorMessage } from '../../../shared/components/feedback/error-message';
 import { Button } from '../../../shared/components/ui/button';
-import { useCurrentUser } from '../../auth-user';
-import { productKeys } from '../hooks/use-products';
-import { certificationApi, certificationKeys } from '../services/certification-api';
-import type { CertificationRecord } from '../types';
-import { CertificationDocument } from './certification-document';
+import { Pagination } from '../../../shared/components/ui/pagination';
+import { formatVnd } from '../../../shared/utils/currency.util';
+import { dateTime, panel } from '../../cart-order/components/checkout-summary';
+import {
+  useCompleteReview,
+  useModerationDossier,
+  useModerationQueue,
+  useProductModeration,
+  useReviewGreenItem,
+} from '../hooks/use-moderation';
+import { CertificationRecords, ClaimRecords, EvidenceRecords, type DossierActions } from './certification-list';
+import { MetaBadge, productStatusMeta } from './green-status';
+import { EvaluationHistory, GreenScorePreviewCard } from './green-score-preview';
+import { ReasonForm } from './reason-form';
 
-const dateFormatter = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeZone: 'UTC' });
-
-export function GreenModerationPanel() {
-  const { user } = useCurrentUser();
-  const viewerId = user?.userId ?? '';
-  const reviewKey = certificationKeys.review(viewerId);
-  const pending = useQuery({
-    queryKey: reviewKey,
-    queryFn: certificationApi.listReview,
-    enabled: !!user?.roles.some((role) => role === 'ADMIN' || role === 'STAFF'),
-  });
-
+/** /admin/green-moderation — UC-09: hàng đợi kiểm duyệt (sản phẩm chờ duyệt hoặc có hồ sơ xanh bổ sung). */
+export function GreenModerationQueue() {
+  const [page, setPage] = useState(1);
+  const query = useModerationQueue(page);
+  const { sweep } = useProductModeration();
   return (
-    <section className="mx-auto max-w-4xl space-y-5">
-      <h1 className="text-2xl font-bold sm:text-3xl">Duyệt chứng nhận xanh</h1>
-      {pending.isPending ? (
-        <p role="status" className="text-sm text-gray-600">
-          Đang tải chứng nhận chờ duyệt…
-        </p>
-      ) : pending.isError ? (
-        <div className="space-y-3">
-          <ErrorMessage error={pending.error} />
-          <Button variant="outline" onClick={() => void pending.refetch()}>
-            Thử lại
-          </Button>
+    <section className="mx-auto max-w-6xl space-y-5">
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-3xl font-bold">Kiểm duyệt thông tin xanh</h1>
+          <p className="mt-1 text-sm text-gray-600">
+            Chấm điểm từng tiêu chí khi duyệt minh chứng xanh. Hệ thống tính Green Score theo trọng số khi các hồ sơ đã
+            được xử lý.
+          </p>
         </div>
-      ) : pending.data.length === 0 ? (
-        <EmptyState title="Không có chứng nhận chờ duyệt" />
-      ) : (
-        <ul className="space-y-3">
-          {pending.data.map((record) => (
-            <li key={record.id}>
-              <CertificationReview record={record} reviewKey={reviewKey} />
-            </li>
-          ))}
+        <Button variant="outline" isLoading={sweep.isPending} onClick={() => sweep.mutate()}>
+          Quét hồ sơ hết hạn ngay
+        </Button>
+      </header>
+      <ErrorMessage error={query.error ?? sweep.error} />
+      {query.isPending && <p role="status">Đang tải hàng đợi…</p>}
+      {query.data?.items.length === 0 && <EmptyState title="Hàng đợi trống" description="Không có hồ sơ xanh nào chờ duyệt." />}
+      {!!query.data?.items.length && (
+        <ul className="space-y-2">
+          {query.data.items.map((item) => {
+            const pending = item.pending.certifications + item.pending.evidences + item.pending.claims;
+            return (
+              <li key={item.id} className={`${panel} flex flex-wrap items-center gap-4`}>
+                {item.imageUrl && <img src={item.imageUrl} alt="" className="size-14 rounded object-cover" />}
+                <div className="min-w-0 flex-1">
+                  <p className="flex flex-wrap items-center gap-2 font-semibold">
+                    {item.name} <MetaBadge meta={productStatusMeta[item.status]} />
+                  </p>
+                  <p className="text-sm text-gray-600">
+                    {item.shop.name} · {item.pending.certifications} chứng nhận, {item.pending.evidences} minh chứng,{' '}
+                    {item.pending.claims} tuyên bố chờ duyệt · tạo {dateTime(item.createdAt)}
+                  </p>
+                  {item.suspendedReason && <p className="text-sm text-red-800">Từng bị tạm gỡ: {item.suspendedReason}</p>}
+                </div>
+                <Link
+                  href={`/admin/green-moderation/${item.id}`}
+                  className="inline-flex min-h-10 items-center rounded-lg bg-primary-900 px-4 text-sm font-semibold text-white hover:bg-primary-800"
+                >
+                  {pending ? `Duyệt ${pending} hồ sơ` : 'Hoàn tất duyệt'}
+                </Link>
+              </li>
+            );
+          })}
         </ul>
+      )}
+      {query.data && (
+        <Pagination page={page} pageSize={query.data.meta.limit} total={query.data.meta.total} onChange={setPage} />
       )}
     </section>
   );
 }
 
-function CertificationReview({
-  record,
-  reviewKey,
-}: {
-  record: CertificationRecord;
-  reviewKey: ReturnType<typeof certificationKeys.review>;
-}) {
-  const noteId = useId();
-  const queryClient = useQueryClient();
-  const [note, setNote] = useState('');
-  const [rejecting, setRejecting] = useState(false);
-  const review = useMutation({
-    mutationFn: (decision: Parameters<typeof certificationApi.review>[1]) =>
-      certificationApi.review(record.id, decision),
-    onError: (error) => {
-      if (!isAxiosError(error) || ![404, 409].includes(error.response?.status ?? 0)) return;
-      toast.error('Chứng nhận đã thay đổi. Đang tải lại danh sách.');
-      void queryClient.invalidateQueries({ queryKey: reviewKey, exact: true });
-    },
-    onSuccess: async (_result, decision) => {
-      await queryClient.cancelQueries({ queryKey: reviewKey, exact: true });
-      queryClient.setQueryData<CertificationRecord[]>(reviewKey, (records) =>
-        records?.filter((item) => item.id !== record.id),
-      );
-      void queryClient.invalidateQueries({ queryKey: certificationKeys.all });
-      void queryClient.invalidateQueries({ queryKey: productKeys.all });
-      toast.success(decision.status === 'APPROVED' ? 'Đã duyệt chứng nhận.' : 'Đã từ chối chứng nhận.');
-    },
-  });
+/** /admin/green-moderation/[productId] — UC-09: hồ sơ xanh đầy đủ, duyệt từng mục, hoàn tất lượt, tạm gỡ (UC-22). */
+export function GreenModerationDossier({ productId }: { productId: string }) {
+  const query = useModerationDossier(productId);
+  const review = useReviewGreenItem();
+  const complete = useCompleteReview();
+  const { suspend } = useProductModeration();
+  const [suspending, setSuspending] = useState(false);
 
-  function reject(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const reason = note.trim();
-    if (reason && !review.isPending) review.mutate({ status: 'REJECTED', note: reason });
-  }
+  if (query.isPending) return <p role="status">Đang tải hồ sơ…</p>;
+  if (query.isError) return <ErrorMessage error={query.error} />;
+  const { product, shop, pending } = query.data;
+  const reviewable = ['PENDING_REVIEW', 'ACTIVE', 'HIDDEN'].includes(product.status);
+  const actions: DossierActions = {
+    mode: reviewable ? 'staff' : 'readonly',
+    pendingId: review.isPending ? review.variables?.id : null,
+    onReview: (target, id, decision, reviewNote, score) => review.mutate({ target, id, decision, reviewNote, score }),
+  };
 
   return (
-    <article className="space-y-4 rounded-xl border border-gray-200 bg-white p-4 sm:p-6">
-      <div>
-        <h2 className="break-words text-lg font-semibold">{record.name}</h2>
-        <p className="break-words text-sm text-gray-600">{record.productName} · {record.shopName}</p>
-      </div>
-      <dl className="grid gap-3 text-sm sm:grid-cols-2">
-        <div>
-          <dt className="text-gray-600">Đơn vị cấp</dt>
-          <dd className="break-words font-medium">{record.issuer}</dd>
-        </div>
-        <div>
-          <dt className="text-gray-600">Số chứng nhận</dt>
-          <dd className="break-words font-medium">{record.certificateNumber}</dd>
-        </div>
-        <div>
-          <dt className="text-gray-600">Ngày cấp</dt>
-          <dd className="font-medium">
-            <time dateTime={record.issuedAt}>{dateFormatter.format(new Date(record.issuedAt))}</time>
-          </dd>
-        </div>
-        <div>
-          <dt className="text-gray-600">Ngày hết hạn</dt>
-          <dd className="font-medium">
-            <time dateTime={record.expiresAt}>{dateFormatter.format(new Date(record.expiresAt))}</time>
-          </dd>
-        </div>
-      </dl>
-      <CertificationDocument record={record} />
-      <ErrorMessage error={review.error} />
-      {rejecting ? (
-        <form onSubmit={reject} className="space-y-3">
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor={noteId} className="text-sm font-semibold text-gray-900">
-              Lý do từ chối
-            </label>
-            <textarea
-              id={noteId}
-              name="note"
-              rows={3}
-              required
-              maxLength={1000}
-              value={note}
-              onChange={(event) => setNote(event.target.value)}
-              disabled={review.isPending}
-              className="w-full resize-y rounded-lg border border-gray-300 bg-white p-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-100"
-            />
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button type="submit" variant="danger" disabled={!note.trim()} isLoading={review.isPending}>
-              Xác nhận từ chối
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => {
-                setRejecting(false);
-                setNote('');
-                review.reset();
-              }}
-              disabled={review.isPending}
-            >
-              Hủy
-            </Button>
-          </div>
-        </form>
-      ) : (
-        <div className="flex flex-wrap gap-2">
-          <Button onClick={() => review.mutate({ status: 'APPROVED' })} isLoading={review.isPending}>
-            Duyệt chứng nhận
-          </Button>
-          <Button
-            variant="outline"
-            onClick={() => {
-              setRejecting(true);
-              review.reset();
-            }}
-            disabled={review.isPending}
-          >
-            Từ chối
-          </Button>
-        </div>
+    <section className="mx-auto max-w-7xl space-y-5">
+      <header className="space-y-1">
+        <Link href="/admin/green-moderation" className="text-sm text-primary-900 hover:underline">
+          ← Hàng đợi kiểm duyệt
+        </Link>
+        <h1 className="flex flex-wrap items-center gap-2 text-3xl font-bold">
+          {product.name} <MetaBadge meta={productStatusMeta[product.status]} />
+        </h1>
+        <p className="text-sm text-gray-600">
+          {shop.name} · Chủ shop {shop.owner.fullName} ({shop.owner.email}) · {formatVnd(product.price)} ·{' '}
+          {product.category?.name ?? 'Chưa phân loại'}
+        </p>
+      </header>
+      {product.suspendedReason && (
+        <p role="note" className="rounded-lg bg-red-50 p-3 text-sm text-red-900">
+          {product.status === 'SUSPENDED' ? 'Đang bị tạm gỡ: ' : 'Lý do tạm gỡ trước đó (Seller đã gửi duyệt lại): '}
+          {product.suspendedReason}
+        </p>
       )}
-    </article>
+      {!reviewable && (
+        <p className="rounded-lg bg-gray-100 p-3 text-sm text-gray-700">
+          Sản phẩm {productStatusMeta[product.status].label.toLowerCase()} — chưa thể kiểm duyệt hồ sơ cho tới khi Seller
+          gửi duyệt.
+        </p>
+      )}
+      <ErrorMessage error={review.error ?? complete.error ?? suspend.error} />
+
+      <div className="grid gap-5 lg:grid-cols-[1.4fr_1fr]">
+        <div className="space-y-5">
+          <section className={`${panel} space-y-3`}>
+            <h2 className="text-lg font-semibold">Chứng nhận ({query.data.certifications.length})</h2>
+            <CertificationRecords items={query.data.certifications} actions={actions} />
+          </section>
+          <section className={`${panel} space-y-3`}>
+            <h2 className="text-lg font-semibold">Minh chứng theo tiêu chí ({query.data.evidences.length})</h2>
+            <EvidenceRecords
+              items={query.data.evidences}
+              actions={actions}
+              weights={new Map(query.data.preview.current.details.map(({ code, weight }) => [code, weight]))}
+            />
+          </section>
+          <section className={`${panel} space-y-3`}>
+            <h2 className="text-lg font-semibold">Tuyên bố xanh ({query.data.claims.length})</h2>
+            <ClaimRecords items={query.data.claims} actions={actions} />
+          </section>
+        </div>
+        <div className="space-y-5">
+          <section className={`${panel} space-y-3`}>
+            <h2 className="text-lg font-semibold">Lượt duyệt</h2>
+            <p className="text-sm text-gray-700">
+              {pending.total
+                ? `Còn ${pending.total} hồ sơ chờ duyệt. Lượt duyệt tự hoàn tất khi duyệt xong hồ sơ cuối cùng.`
+                : 'Không còn hồ sơ chờ duyệt.'}
+            </p>
+            {reviewable && pending.total === 0 && (
+              <Button isLoading={complete.isPending} onClick={() => complete.mutate(productId)}>
+                {product.status === 'PENDING_REVIEW' ? 'Hoàn tất duyệt và mở bán' : 'Tính lại Green Score'}
+              </Button>
+            )}
+            {product.status !== 'SUSPENDED' && product.status !== 'DRAFT' && (
+              <div className="border-t border-gray-100 pt-3">
+                {suspending ? (
+                  <ReasonForm
+                    label="Lý do tạm gỡ (Seller sẽ thấy)"
+                    submitLabel="Tạm gỡ sản phẩm"
+                    isPending={suspend.isPending}
+                    onCancel={() => setSuspending(false)}
+                    onSubmit={(reason) =>
+                      suspend.mutate({ productId, reason }, { onSuccess: () => setSuspending(false) })
+                    }
+                  />
+                ) : (
+                  <Button variant="danger" onClick={() => setSuspending(true)}>
+                    Tạm gỡ sản phẩm vi phạm
+                  </Button>
+                )}
+              </div>
+            )}
+          </section>
+          <GreenScorePreviewCard preview={query.data.preview} />
+          <EvaluationHistory evaluations={query.data.evaluations} />
+        </div>
+      </div>
+    </section>
   );
 }

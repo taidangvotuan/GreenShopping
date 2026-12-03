@@ -1,34 +1,16 @@
 import { apiClient, apiRequest } from '../../../shared/lib/api-client';
-import type { ApiSuccessResponse } from '../../../shared/types/api-response.types';
-import type { CertificationRecord, SellerCertificationData } from '../types';
+import type { CertificationType, CertificationTypeInput, ManagedCertificationType } from '../types';
 
-type ReviewDecision = { status: 'APPROVED' } | { status: 'REJECTED'; note: string };
-
-export const certificationKeys = {
-  all: ['certifications'] as const,
-  seller: (viewerId: string) => ['certifications', 'seller', viewerId] as const,
-  review: (viewerId: string) => ['certifications', 'review', viewerId] as const,
-};
-
+/** UC-20 — loại chứng nhận. GET /certifications công khai (chỉ loại đang sử dụng). */
 export const certificationApi = {
-  listSeller: () => apiRequest<SellerCertificationData>('get', '/certifications/seller'),
-  submit: async (productId: string, fields: FormData) => {
-    const response = await apiClient.post<ApiSuccessResponse<CertificationRecord>>(
-      `/certifications/products/${productId}`,
-      fields,
-      {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      },
-    );
-    return response.data.data;
-  },
-  listReview: () => apiRequest<CertificationRecord[]>('get', '/certifications/review'),
-  review: (id: string, decision: ReviewDecision) =>
-    apiRequest<CertificationRecord>('patch', `/certifications/${id}/review`, decision),
+  list: () => apiRequest<CertificationType[]>('get', '/certifications'),
+  manage: () => apiRequest<ManagedCertificationType[]>('get', '/certifications/manage'),
+  create: (input: CertificationTypeInput) => apiRequest<CertificationType>('post', '/certifications', input),
+  update: (id: string, input: CertificationTypeInput) =>
+    apiRequest<CertificationType>('patch', `/certifications/${id}`, input),
+  remove: (id: string) => apiRequest<{ id: string }>('delete', `/certifications/${id}`),
   readPdf: async (id: string) => {
-    const response = await apiClient.get<Blob>(`/certifications/${id}/document`, {
-      responseType: 'blob',
-    });
+    const response = await apiClient.get<Blob>(`/certifications/${id}/document`, { responseType: 'blob' });
     return response.data;
   },
 };

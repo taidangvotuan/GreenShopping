@@ -1,130 +1,79 @@
-import {
-  Body,
-  Controller,
-  Get,
-  Param,
-  ParseUUIDPipe,
-  Patch,
-  Post,
-  Res,
-  UploadedFile,
-  UseInterceptors,
-} from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
-import {
-  ApiBearerAuth,
-  ApiBody,
-  ApiConsumes,
-  ApiProduces,
-  ApiTags,
-} from '@nestjs/swagger';
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Res } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiProduces, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
+import { Public } from '../../../common/decorators/public.decorator';
+import { ResponseMessage } from '../../../common/decorators/response-message.decorator';
 import { Roles } from '../../../common/decorators/roles.decorator';
 import type { AuthenticatedUser } from '../../../common/interfaces/authenticated-request.interface';
-import { CertificationModerationService } from './certification-moderation.service';
+import { CertificationsService } from './certifications.service';
 import {
-  CertificationsService,
-  MAX_CERTIFICATION_PDF_BYTES,
-  type CertificationPdfUpload,
-} from './certifications.service';
-import { ReviewCertificationDto } from './dto/review-certification.dto';
-import { SubmitCertificationDto } from './dto/submit-certification.dto';
+  CreateCertificationTypeDto,
+  UpdateCertificationTypeDto,
+} from './dto/certification-type.dto';
 
+/** UC-20: danh mục loại chứng nhận (FSC, GRS, Organic...). */
 @ApiTags('Certifications')
 @ApiBearerAuth()
 @Controller('certifications')
 export class CertificationsController {
-  constructor(
-    private readonly certifications: CertificationsService,
-    private readonly moderation: CertificationModerationService,
-  ) {}
+  constructor(private readonly service: CertificationsService) {}
 
-  @Get('seller')
-  @Roles('SELLER')
-  seller(@CurrentUser('userId') ownerId: string) {
-    return this.certifications.seller(ownerId);
+  @Public()
+  @Get()
+  @ApiOperation({ summary: 'Loại chứng nhận đang sử dụng (công khai)' })
+  listActive() {
+    return this.service.listActive();
   }
 
-  @Post('products/:productId')
-  @Roles('SELLER')
-  @ApiConsumes('multipart/form-data')
-  @ApiBody({
-    schema: {
-      type: 'object',
-      required: [
-        'certificationId',
-        'certificateNumber',
-        'issuedAt',
-        'expiresAt',
-      ],
-      oneOf: [{ required: ['document'] }, { required: ['documentUrl'] }],
-      properties: {
-        certificationId: { type: 'string', format: 'uuid' },
-        certificateNumber: { type: 'string', maxLength: 150 },
-        issuedAt: { type: 'string', format: 'date' },
-        expiresAt: { type: 'string', format: 'date' },
-        documentUrl: { type: 'string', format: 'uri', maxLength: 2048 },
-        document: {
-          type: 'string',
-          format: 'binary',
-          description: 'Một tệp PDF tối đa 5 MiB',
-        },
-      },
-    },
-  })
-  @UseInterceptors(
-    FileInterceptor('document', {
-      limits: {
-        files: 1,
-        fields: 5,
-        parts: 7,
-        fieldSize: 8192,
-        fileSize: MAX_CERTIFICATION_PDF_BYTES + 1,
-      },
-    }),
-  )
-  submit(
-    @CurrentUser('userId') ownerId: string,
-    @Param('productId', ParseUUIDPipe) productId: string,
-    @Body() dto: SubmitCertificationDto,
-    @UploadedFile() file?: CertificationPdfUpload,
-  ) {
-    return this.certifications.submit(ownerId, productId, dto, file);
+  @Roles('STAFF', 'ADMIN')
+  @Get('manage')
+  @ApiOperation({ summary: 'Mọi loại chứng nhận kèm số hồ sơ đang tham chiếu (STAFF, ADMIN)' })
+  listManaged() {
+    return this.service.listManaged();
   }
 
-  @Get('review')
-  @Roles('ADMIN', 'STAFF')
-  pending() {
-    return this.moderation.pending();
-  }
-
-  @Patch(':id/review')
-  @Roles('ADMIN', 'STAFF')
-  review(
-    @CurrentUser('userId') actorUserId: string,
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: ReviewCertificationDto,
-  ) {
-    return this.moderation.review(actorUserId, id, dto);
-  }
-
+  @Roles('SELLER', 'STAFF', 'ADMIN')
   @Get(':id/document')
-  @Roles('SELLER', 'ADMIN', 'STAFF')
   @ApiProduces('application/pdf')
+  @ApiOperation({ summary: 'Tải tệp PDF chứng nhận (chủ shop hoặc nhân viên kiểm duyệt)' })
   async download(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
     @Res() response: Response,
   ): Promise<void> {
-    const pdf = await this.certifications.download(user, id);
+    const pdf = await this.service.download(user, id);
     response.setHeader('Content-Type', 'application/pdf');
-    response.setHeader(
-      'Content-Disposition',
-      'attachment; filename="chung-nhan.pdf"',
-    );
+    response.setHeader('Content-Disposition', 'attachment; filename="chung-nhan.pdf"');
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('Cache-Control', 'private, no-store');
     response.send(Buffer.from(pdf));
+  }
+
+  @Roles('STAFF', 'ADMIN')
+  @Post()
+  @ResponseMessage('Đã thêm loại chứng nhận')
+  @ApiResponse({ status: 409, description: 'Tên hoặc mã tiêu chuẩn đã tồn tại' })
+  create(@CurrentUser() user: AuthenticatedUser, @Body() dto: CreateCertificationTypeDto) {
+    return this.service.create(user, dto);
+  }
+
+  @Roles('STAFF', 'ADMIN')
+  @Patch(':id')
+  @ResponseMessage('Đã cập nhật loại chứng nhận')
+  update(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateCertificationTypeDto,
+  ) {
+    return this.service.update(user, id, dto);
+  }
+
+  @Roles('STAFF', 'ADMIN')
+  @Delete(':id')
+  @ResponseMessage('Đã xóa loại chứng nhận')
+  @ApiResponse({ status: 409, description: 'Đang được sản phẩm tham chiếu — chỉ có thể ngưng sử dụng' })
+  remove(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.service.remove(user, id);
   }
 }

@@ -1,292 +1,228 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import Link from 'next/link';
-import { useId, useState, type FormEvent } from 'react';
-import { toast } from 'sonner';
-import { EmptyState } from '../../../shared/components/feedback/empty-state';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useState } from 'react';
+import { useForm } from 'react-hook-form';
 import { ErrorMessage } from '../../../shared/components/feedback/error-message';
 import { Button } from '../../../shared/components/ui/button';
 import { Input } from '../../../shared/components/ui/input';
-import { useCurrentUser } from '../../auth-user';
-import { productKeys } from '../hooks/use-products';
-import { certificationApi, certificationKeys } from '../services/certification-api';
-import type { SellerCertificationData } from '../types';
-import { documentLink } from './certification-document';
-import { SellerCertificationList } from './certification-list';
+import { Select } from '../../../shared/components/ui/select';
+import { Textarea } from '../../../shared/components/ui/textarea';
+import { useCertificationTypes, useGreenCriteria } from '../hooks/use-certifications';
+import {
+  blankToUndefined,
+  certificationSubmitSchema,
+  claimSubmitSchema,
+  evidenceSubmitSchema,
+  type CertificationSubmitInput,
+  type ClaimSubmitInput,
+  type ClaimSubmitValues,
+  type EvidenceSubmitInput,
+} from '../schemas';
+import type {
+  CertificationSubmission,
+  ClaimRecord,
+  ClaimSubmission,
+  EvidenceSubmission,
+} from '../types';
+import { claimTypeLabels } from './green-status';
 
-const maxPdfBytes = 5 * 1024 * 1024;
-const selectClass =
-  'h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-900 focus:border-primary-900 focus:outline-none focus:ring-2 focus:ring-primary-100';
-
-export function SellerCertificationLink() {
-  const { user } = useCurrentUser();
-  return user?.roles.includes('SELLER') ? (
-    <Link href="/seller/certifications">Chứng nhận</Link>
-  ) : null;
+interface FormProps<T> {
+  isPending?: boolean;
+  error?: unknown;
+  onSubmit: (input: T, reset: () => void) => void;
 }
 
-export function SellerCertifications() {
-  const { user } = useCurrentUser();
-  const sellerKey = certificationKeys.seller(user?.userId ?? '');
-  const records = useQuery({
-    queryKey: sellerKey,
-    queryFn: certificationApi.listSeller,
-    enabled: !!user?.roles.includes('SELLER'),
+/** UC-11 <<extend>>: khai báo ProductCertification (loại, số hiệu, ngày cấp/hết hạn, tài liệu). */
+export function CertificationSubmitForm({ isPending, error, onSubmit }: FormProps<CertificationSubmission>) {
+  const types = useCertificationTypes();
+  const [documentType, setDocumentType] = useState<'URL' | 'PDF'>('URL');
+  const {
+    register,
+    handleSubmit,
+    reset,
+    setValue,
+    clearErrors,
+    formState: { errors },
+  } = useForm<CertificationSubmitInput>({
+    resolver: zodResolver(certificationSubmitSchema),
+    defaultValues: { certificationId: '', certificateNumber: '', issuedAt: '', expiresAt: '', documentUrl: '' },
   });
-
-  return (
-    <section className="mx-auto max-w-4xl space-y-6">
-      <h1 className="text-2xl font-bold sm:text-3xl">Chứng nhận sản phẩm</h1>
-      {records.isPending ? (
-        <p role="status" className="text-sm text-gray-600">
-          Đang tải chứng nhận…
-        </p>
-      ) : !records.data ? (
-        <div className="space-y-3">
-          <ErrorMessage error={records.error} />
-          <Button variant="outline" onClick={() => void records.refetch()}>
-            Thử lại
-          </Button>
-        </div>
-      ) : (
-        <>
-          {records.data.products.length === 0 || records.data.types.length === 0 ? (
-            <EmptyState
-              title={
-                records.data.products.length === 0
-                  ? 'Shop chưa có sản phẩm để nộp chứng nhận'
-                  : 'Chưa có loại chứng nhận để chọn'
-              }
-            />
-          ) : (
-            <CertificationSubmitForm data={records.data} sellerKey={sellerKey} />
-          )}
-          <section aria-labelledby="current-certifications" className="space-y-3">
-            <h2 id="current-certifications" className="text-lg font-semibold">
-              Chứng nhận hiện hành
-            </h2>
-            <SellerCertificationList records={records.data.certificates} />
-          </section>
-        </>
-      )}
-    </section>
-  );
-}
-
-function CertificationSubmitForm({
-  data,
-  sellerKey,
-}: {
-  data: SellerCertificationData;
-  sellerKey: ReturnType<typeof certificationKeys.seller>;
-}) {
-  const productSelectId = useId();
-  const certificationSelectId = useId();
-  const queryClient = useQueryClient();
-  const [productId, setProductId] = useState('');
-  const [certificationId, setCertificationId] = useState('');
-  const [source, setSource] = useState<'URL' | 'PDF'>('URL');
-  const [problem, setProblem] = useState<string>();
-  const replacing = data.certificates.some(
-    (item) => item.productId === productId && item.certificationId === certificationId,
-  );
-  const submission = useMutation({
-    mutationFn: ({ product, fields }: { product: string; fields: FormData }) =>
-      certificationApi.submit(product, fields),
-    onSuccess: async (record) => {
-      await queryClient.cancelQueries({ queryKey: sellerKey, exact: true });
-      queryClient.setQueryData<SellerCertificationData>(
-        sellerKey,
-        (current) =>
-          current && {
-            ...current,
-            certificates: [
-              record,
-              ...current.certificates.filter(
-                (item) =>
-                  item.productId !== record.productId ||
-                  item.certificationId !== record.certificationId,
-              ),
-            ],
-          },
-      );
-      toast.success('Đã gửi tài liệu chứng nhận để duyệt.');
-      void queryClient.invalidateQueries({ queryKey: certificationKeys.all });
-      void queryClient.invalidateQueries({ queryKey: productKeys.all });
-    },
-  });
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!productId || !certificationId || submission.isPending) return;
-
-    const form = event.currentTarget;
-    const fields = new FormData(form);
-    fields.delete('documentType');
-    const issuedAt = String(fields.get('issuedAt') ?? '');
-    const expiresAt = String(fields.get('expiresAt') ?? '');
-    if (!issuedAt || !expiresAt || expiresAt <= issuedAt) {
-      setProblem('Ngày hết hạn phải sau ngày cấp.');
-      return;
-    }
-
-    if (source === 'PDF') {
-      const file = fields.get('document');
-      if (
-        !(file instanceof File) ||
-        !/\.pdf$/i.test(file.name) ||
-        file.size === 0 ||
-        file.size > maxPdfBytes
-      ) {
-        setProblem('Chọn một tệp PDF có dung lượng tối đa 5 MiB.');
-        return;
-      }
-    } else {
-      const url = String(fields.get('documentUrl') ?? '').trim();
-      if (!documentLink(url)) {
-        setProblem('Nhập URL tài liệu bắt đầu bằng https:// hoặc http://.');
-        return;
-      }
-      fields.set('documentUrl', url);
-    }
-
-    fields.set('certificateNumber', String(fields.get('certificateNumber') ?? '').trim());
-    setProblem(undefined);
-    submission.mutate(
-      { product: productId, fields },
-      {
-        onSuccess: () => {
-          form.reset();
-          setProductId('');
-          setCertificationId('');
-          setSource('URL');
-        },
-      },
-    );
+  function changeDocumentType(type: 'URL' | 'PDF') {
+    setDocumentType(type);
+    setValue('documentUrl', '');
+    setValue('document', undefined);
+    clearErrors(['documentUrl', 'document']);
   }
 
   return (
     <form
-      onSubmit={submit}
-      className="space-y-4 rounded-xl border border-gray-200 bg-white p-4 sm:p-6"
+      noValidate
+      className="grid gap-3 sm:grid-cols-2"
+      onSubmit={handleSubmit((values) => onSubmit(values, () => {
+        reset();
+        setDocumentType('URL');
+      }))}
     >
-      <h2 className="text-lg font-semibold">Nộp tài liệu chứng nhận</h2>
-      <fieldset disabled={submission.isPending} className="space-y-4">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor={productSelectId} className="text-sm font-semibold">
-              Sản phẩm
-            </label>
-            <select
-              id={productSelectId}
-              value={productId}
-              required
-              className={selectClass}
-              onChange={(event) => setProductId(event.target.value)}
-            >
-              <option value="">Chọn sản phẩm</option>
-              {data.products.map((product) => (
-                <option key={product.id} value={product.id}>
-                  {product.name} · {product.shopName}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor={certificationSelectId} className="text-sm font-semibold">
-              Loại chứng nhận
-            </label>
-            <select
-              id={certificationSelectId}
-              name="certificationId"
-              value={certificationId}
-              required
-              className={selectClass}
-              onChange={(event) => setCertificationId(event.target.value)}
-            >
-              <option value="">Chọn loại chứng nhận</option>
-              {data.types.map((certification) => (
-                <option key={certification.id} value={certification.id}>
-                  {certification.name} · {certification.issuer}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-        <Input name="certificateNumber" label="Số chứng nhận" maxLength={150} required />
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Input name="issuedAt" label="Ngày cấp" type="date" required />
-          <Input name="expiresAt" label="Ngày hết hạn" type="date" required />
-        </div>
-        <fieldset className="space-y-3">
-          <legend className="text-sm font-semibold">Cách nộp tài liệu</legend>
-          <div className="flex flex-wrap gap-4 text-sm">
-            <label className="flex cursor-pointer items-center gap-2">
+      <Select label="Loại chứng nhận" required error={errors.certificationId?.message} {...register('certificationId')}>
+        <option value="">— Chọn loại —</option>
+        {types.data?.map((type) => (
+          <option key={type.id} value={type.id}>
+            {type.name}
+            {type.standardCode ? ` (${type.standardCode})` : ''}
+          </option>
+        ))}
+      </Select>
+      <Input label="Số hiệu chứng nhận" required error={errors.certificateNumber?.message} {...register('certificateNumber')} />
+      <Input label="Ngày cấp" type="date" required error={errors.issuedAt?.message} {...register('issuedAt')} />
+      <Input label="Ngày hết hạn" type="date" required error={errors.expiresAt?.message} {...register('expiresAt')} />
+      <fieldset className="space-y-2 sm:col-span-2" disabled={isPending}>
+        <legend className="text-sm font-semibold">Tài liệu chứng nhận</legend>
+        <p className="text-xs text-gray-600">Mỗi loại chứng nhận có một tài liệu hiện hành.</p>
+        <div className="flex gap-4 text-sm">
+          {(['URL', 'PDF'] as const).map((type) => (
+            <label key={type} className="flex items-center gap-2">
               <input
                 type="radio"
                 name="documentType"
-                value="URL"
-                checked={source === 'URL'}
-                onChange={() => {
-                  setSource('URL');
-                  setProblem(undefined);
-                }}
-              />{' '}
-              URL tài liệu
+                value={type}
+                checked={documentType === type}
+                onChange={() => changeDocumentType(type)}
+              />
+              {type === 'URL' ? 'Nhập URL' : 'Tải tệp PDF'}
             </label>
-            <label className="flex cursor-pointer items-center gap-2">
-              <input
-                type="radio"
-                name="documentType"
-                value="PDF"
-                checked={source === 'PDF'}
-                onChange={() => {
-                  setSource('PDF');
-                  setProblem(undefined);
-                }}
-              />{' '}
-              Tệp PDF
-            </label>
-          </div>
-          {source === 'PDF' ? (
-            <Input
-              key="PDF"
-              name="document"
-              label="Tệp chứng nhận PDF"
-              type="file"
-              accept=".pdf,application/pdf"
-              hint="Tối đa 5 MiB."
-              required
-              className="h-auto py-2"
-            />
-          ) : (
-            <Input
-              key="URL"
-              name="documentUrl"
-              label="URL tài liệu"
-              type="url"
-              placeholder="https://…"
-              maxLength={2048}
-              required
-            />
-          )}
-        </fieldset>
-        {replacing && (
-          <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900" role="status">
-            Tài liệu này sẽ thay thế chứng nhận hiện hành của sản phẩm và được gửi duyệt lại.
-          </p>
+          ))}
+        </div>
+        {documentType === 'URL' ? (
+          <Input
+            label="URL tài liệu"
+            required
+            placeholder="https://…/chung-nhan.pdf"
+            error={errors.documentUrl?.message}
+            {...register('documentUrl')}
+          />
+        ) : (
+          <Input
+            label="Tệp PDF"
+            type="file"
+            accept="application/pdf,.pdf"
+            required
+            className="py-2"
+            hint="Chọn một tệp PDF, tối đa 5 MiB."
+            error={errors.document?.message ?? errors.documentUrl?.message}
+            onChange={(event) => {
+              clearErrors('documentUrl');
+              setValue('document', event.currentTarget.files?.[0], { shouldValidate: true });
+            }}
+          />
         )}
       </fieldset>
-      {problem && (
-        <p role="alert" className="text-sm text-red-800">
-          {problem}
-        </p>
-      )}
-      <ErrorMessage error={submission.error} />
-      <Button type="submit" isLoading={submission.isPending}>
-        {replacing ? 'Thay tài liệu và gửi duyệt' : 'Gửi duyệt'}
-      </Button>
+      <div className="space-y-2 sm:col-span-2">
+        <ErrorMessage error={error} />
+        <Button type="submit" size="sm" isLoading={isPending}>
+          Khai báo chứng nhận
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/** UC-11 <<extend>>: minh chứng cho một tiêu chí thuộc bộ đang áp dụng (mỗi tiêu chí một hồ sơ chờ duyệt). */
+export function EvidenceSubmitForm({ isPending, error, onSubmit }: FormProps<EvidenceSubmission>) {
+  const criteria = useGreenCriteria();
+  const {
+    register,
+    handleSubmit,
+    reset,
+    formState: { errors },
+  } = useForm<EvidenceSubmitInput>({
+    resolver: zodResolver(evidenceSubmitSchema),
+    defaultValues: { criterionId: '', documentUrl: '', description: '', source: '', validFrom: '', validTo: '' },
+  });
+  if (criteria.data && criteria.data.criteria.length === 0) {
+    return <p className="text-sm text-gray-600">Chưa có bộ tiêu chí xanh đang áp dụng. Vui lòng quay lại sau.</p>;
+  }
+  return (
+    <form
+      noValidate
+      className="grid gap-3 sm:grid-cols-2"
+      onSubmit={handleSubmit((values) => onSubmit(blankToUndefined(values), () => reset()))}
+    >
+      <Select label="Tiêu chí" required error={errors.criterionId?.message} {...register('criterionId')}>
+        <option value="">— Chọn tiêu chí —</option>
+        {criteria.data?.criteria.map((criterion) => (
+          <option key={criterion.id} value={criterion.id}>
+            {criterion.name} · {criterion.weight}%{criterion.isRequired ? ' · bắt buộc' : ''}
+          </option>
+        ))}
+      </Select>
+      <Input label="Nguồn phát hành" placeholder="Vd. SGS Việt Nam" error={errors.source?.message} {...register('source')} />
+      <Input label="Hiệu lực từ" type="date" required error={errors.validFrom?.message} {...register('validFrom')} />
+      <Input label="Hiệu lực đến" type="date" required error={errors.validTo?.message} {...register('validTo')} />
+      <div className="sm:col-span-2">
+        <Input label="Tài liệu minh chứng (URL)" required error={errors.documentUrl?.message} {...register('documentUrl')} />
+      </div>
+      <div className="sm:col-span-2">
+        <Textarea label="Mô tả minh chứng" rows={2} error={errors.description?.message} {...register('description')} />
+      </div>
+      <div className="space-y-2 sm:col-span-2">
+        <ErrorMessage error={error} />
+        <Button type="submit" size="sm" isLoading={isPending}>
+          Khai báo minh chứng
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/** UC-11 <<extend>>: tuyên bố xanh (chỉ hiển thị công khai sau khi Staff duyệt). Dùng lại để sửa tuyên bố NEEDS_INFO. */
+export function ClaimSubmitForm({
+  claim,
+  isPending,
+  error,
+  onSubmit,
+  submitLabel = 'Gửi tuyên bố xanh',
+}: FormProps<ClaimSubmission> & { claim?: ClaimRecord; submitLabel?: string }) {
+  const {
+    register,
+    handleSubmit,
+    reset,
+    formState: { errors },
+  } = useForm<ClaimSubmitInput, unknown, ClaimSubmitValues>({
+    resolver: zodResolver(claimSubmitSchema),
+    defaultValues: {
+      claimType: claim?.claimType ?? 'RECYCLED',
+      claimTitle: claim?.claimTitle ?? '',
+      claimContent: claim?.claimContent ?? '',
+      evidenceUrl: claim?.evidenceUrl ?? '',
+    },
+  });
+  return (
+    <form
+      noValidate
+      className="grid gap-3 sm:grid-cols-2"
+      onSubmit={handleSubmit((values) => onSubmit(blankToUndefined(values), () => reset()))}
+    >
+      <Select label="Loại tuyên bố" required error={errors.claimType?.message} {...register('claimType')}>
+        {Object.entries(claimTypeLabels).map(([value, label]) => (
+          <option key={value} value={value}>
+            {label}
+          </option>
+        ))}
+      </Select>
+      <Input label="Tiêu đề" required error={errors.claimTitle?.message} {...register('claimTitle')} />
+      <div className="sm:col-span-2">
+        <Textarea label="Nội dung tuyên bố" required rows={3} error={errors.claimContent?.message} {...register('claimContent')} />
+      </div>
+      <div className="sm:col-span-2">
+        <Input label="Tài liệu minh chứng chính (URL, không bắt buộc)" error={errors.evidenceUrl?.message} {...register('evidenceUrl')} />
+      </div>
+      <div className="space-y-2 sm:col-span-2">
+        <ErrorMessage error={error} />
+        <Button type="submit" size="sm" isLoading={isPending}>
+          {submitLabel}
+        </Button>
+      </div>
     </form>
   );
 }

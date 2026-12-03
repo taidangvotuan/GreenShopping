@@ -1,8 +1,5 @@
-import type { Metadata } from 'next';
-import { GreenModerationPanel } from '../../../../features/shop-product';
+import { GreenModerationQueue } from '../../../../features/shop-product/components/green-moderation-panel';
 
-export const metadata: Metadata = { title: 'Duyệt chứng nhận xanh' };
-
-export default function GreenModerationPage() {
-  return <GreenModerationPanel />;
+export default function AdminGreenModerationPage() {
+  return <GreenModerationQueue />;
 }

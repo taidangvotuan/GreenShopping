@@ -1,4 +1,5 @@
 import type { GreenEvaluationStatus, Prisma } from '../../../generated/prisma/client';
+import { criterionWeightedScore } from '../green-evaluation/green-score';
 
 /**
  * Quy tắc hiển thị công khai — dùng chung cho danh sách, chi tiết và thả tim:
@@ -45,11 +46,53 @@ export const productCardSelect = (now: Date) =>
     },
   }) satisfies Prisma.ProductSelect;
 
+/** Minh chứng công khai: APPROVED và đang trong thời hạn hiệu lực (valid_from <= now < valid_to). */
+export const validEvidenceWhere = (now: Date) =>
+  ({
+    verificationStatus: 'APPROVED',
+    validFrom: { lte: now },
+    validTo: { gt: now },
+  }) satisfies Prisma.ProductGreenEvidenceWhereInput;
+
 export const productDetailSelect = (now: Date) =>
   ({
     ...productCardSelect(now),
     description: true,
     images: { select: { id: true, imageUrl: true, sortOrder: true }, orderBy: { sortOrder: 'asc' } },
+    // UC-04/UC-09: chỉ thông tin xanh đã được Staff duyệt (và còn hiệu lực) mới rời CSDL
+    greenClaims: {
+      where: { status: 'APPROVED' },
+      orderBy: [{ reviewedAt: 'desc' }, { id: 'asc' }],
+      select: { id: true, claimType: true, claimTitle: true, claimContent: true },
+    },
+    greenEvidences: {
+      where: validEvidenceWhere(now),
+      orderBy: [{ validTo: 'desc' }, { id: 'asc' }],
+      select: {
+        id: true,
+        source: true,
+        description: true,
+        validTo: true,
+        criterion: { select: { code: true, name: true } },
+      },
+    },
+    greenEvaluations: {
+      where: { status: 'PUBLISHED' },
+      orderBy: { version: 'desc' },
+      take: 1,
+      select: {
+        version: true,
+        evaluatedAt: true,
+        details: {
+          select: {
+            score: true,
+            weightSnapshot: true,
+            result: true,
+            criterion: { select: { code: true, name: true, ruleVersion: true } },
+          },
+        },
+      },
+    },
   }) satisfies Prisma.ProductSelect;
 
 type CardRow = Prisma.ProductGetPayload<{ select: ReturnType<typeof productCardSelect> }>;
@@ -85,15 +128,51 @@ export interface PublicProductCard {
   createdAt: Date;
 }
 
+export interface PublicGreenClaim {
+  id: string;
+  type: 'RECYCLED' | 'ORGANIC' | 'LOW_CARBON';
+  title: string;
+  content: string;
+}
+
+export interface PublicGreenEvidence {
+  id: string;
+  criterionCode: string;
+  criterionName: string;
+  source: string | null;
+  description: string | null;
+  /** YYYY-MM-DD */
+  validTo: string;
+}
+
+/** Cách tính Green Score đã công bố (lần đánh giá PUBLISHED mới nhất) — chỉ có khi greenScore được công khai. */
+export interface PublicGreenBreakdown {
+  version: number;
+  ruleVersion: number | null;
+  evaluatedAt: Date;
+  criteria: {
+    code: string;
+    name: string;
+    weight: number;
+    score: number;
+    weightedScore: number;
+    result: 'PASS' | 'FAIL' | 'PARTIAL';
+  }[];
+}
+
 export interface PublicProductDetail extends PublicProductCard {
   description: string;
   images: { id: string; imageUrl: string; sortOrder: number }[];
+  greenClaims: PublicGreenClaim[];
+  greenEvidences: PublicGreenEvidence[];
+  greenBreakdown: PublicGreenBreakdown | null;
 }
 
 /**
  * Green Score chỉ công bố khi đã PUBLISHED (UC-09: "thiếu tiêu chí is_required thì không công bố") VÀ sản phẩm
- * còn ít nhất một chứng nhận hợp lệ. Chưa có tác vụ định kỳ tính lại điểm khi chứng nhận hết hạn → không để
- * điểm cũ tiếp tục hiển thị như nhãn xanh. Không bao giờ suy ra 0 khi thiếu dữ liệu: trả null.
+ * còn ít nhất một chứng nhận hợp lệ (quy tắc chủ dự án chốt 2026-11-28). Tác vụ định kỳ GreenExpiryScheduler
+ * tính lại điểm khi hồ sơ hết hạn; điều kiện chứng nhận hợp lệ ở đây vẫn giữ để điểm không hiển thị trong khoảng
+ * giữa hai lượt quét. Không bao giờ suy ra 0 khi thiếu dữ liệu: trả null.
  */
 export function publicGreenScore(
   score: Prisma.Decimal | null,
@@ -133,5 +212,44 @@ export function toPublicProductCard(row: CardSource, isFavorited: boolean): Publ
 }
 
 export function toPublicProductDetail(row: DetailRow, isFavorited: boolean): PublicProductDetail {
-  return { ...toPublicProductCard(row, isFavorited), description: row.description, images: row.images };
+  const card = toPublicProductCard(row, isFavorited);
+  const evaluation = row.greenEvaluations[0];
+  return {
+    ...card,
+    description: row.description,
+    images: row.images,
+    greenClaims: row.greenClaims.map((claim) => ({
+      id: claim.id,
+      type: claim.claimType,
+      title: claim.claimTitle,
+      content: claim.claimContent,
+    })),
+    greenEvidences: row.greenEvidences.map((evidence) => ({
+      id: evidence.id,
+      criterionCode: evidence.criterion.code,
+      criterionName: evidence.criterion.name,
+      source: evidence.source,
+      description: evidence.description,
+      validTo: evidence.validTo.toISOString().slice(0, 10),
+    })),
+    // Cùng quy tắc với greenScore: không có điểm công khai → không có bảng điểm
+    greenBreakdown:
+      card.greenScore !== null && evaluation
+        ? {
+            version: evaluation.version,
+            ruleVersion: evaluation.details[0]?.criterion.ruleVersion ?? null,
+            evaluatedAt: evaluation.evaluatedAt,
+            criteria: evaluation.details
+              .map((detail) => ({
+                code: detail.criterion.code,
+                name: detail.criterion.name,
+                weight: Number(detail.weightSnapshot),
+                score: Number(detail.score),
+                weightedScore: criterionWeightedScore(Number(detail.score), Number(detail.weightSnapshot)),
+                result: detail.result,
+              }))
+              .sort((a, b) => a.code.localeCompare(b.code)),
+          }
+        : null,
+  };
 }
