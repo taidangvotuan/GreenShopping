@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { Prisma } from '../../../generated/prisma/client';
+import { Prisma, ShippingMethod } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import {
   evaluatePromotion,
@@ -23,6 +23,7 @@ export interface QuoteLine {
 type ShopGroup = {
   shopId: string;
   shopName: string;
+  shippingMethod: ShippingMethod;
   shippingFee: number;
   subtotal: number;
   items: QuoteLine[];
@@ -55,6 +56,9 @@ export class CheckoutValidationService {
     }
     if (!rows.length) throw new BadRequestException('Vui lòng chọn sản phẩm để thanh toán.');
 
+    const shippingSelections = new Map(
+      input.shippingSelections?.map(({ shopId, method }) => [shopId, method]),
+    );
     const groups = new Map<string, ShopGroup>();
     for (const row of rows) {
       const product = row.product;
@@ -65,6 +69,7 @@ export class CheckoutValidationService {
         group = {
           shopId: shop.id,
           shopName: shop.name,
+          shippingMethod: shippingSelections.get(shop.id) ?? ShippingMethod.STANDARD,
           subtotal: 0,
           shippingFee: Number(shop.shippingFee),
           items: [],
@@ -83,6 +88,12 @@ export class CheckoutValidationService {
         quantity: row.quantity,
         unitPrice,
       });
+    }
+
+    for (const shopId of shippingSelections.keys()) {
+      if (!groups.has(shopId)) {
+        throw new BadRequestException('Lựa chọn giao hàng không khớp với cửa hàng trong đơn.');
+      }
     }
 
     const shops = [...groups.values()];
@@ -117,9 +128,16 @@ export class CheckoutValidationService {
         : null;
     const pointsUsed = pointsError ? 0 : requestedPoints;
     const pointDiscount = pointsUsed * POINT_VALUE;
+    const pricedShops = splitDiscounts(shops, subtotal, promo.discount, pointDiscount);
 
     return {
-      shops: splitDiscounts(shops, subtotal, promo.discount, pointDiscount),
+      shops: pricedShops.map((shop) => ({
+        ...shop,
+        shippingOptions: Object.values(ShippingMethod).map((method) => ({
+          method,
+          shippingFee: shop.shippingFee,
+        })),
+      })),
       subtotal,
       shippingFee,
       voucherCode: promo.code,

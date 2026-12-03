@@ -5,7 +5,7 @@ import {
   ForbiddenException,
   Injectable,
 } from '@nestjs/common';
-import { Prisma } from '../../../generated/prisma/client';
+import { PaymentMethod, Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import {
   PAYMENT_WINDOW_MS,
@@ -24,20 +24,28 @@ export class CheckoutService {
     private readonly payments: PaymentsService,
   ) {}
 
+  private get paymentMethods(): PaymentMethod[] {
+    return this.payments.mockEnabled ? [PaymentMethod.MOCK, PaymentMethod.COD] : [PaymentMethod.COD];
+  }
+
   async quote(userId: string, input: QuoteDto) {
     await this.payments.expirePending(userId);
-    return this.validation.quote(userId, input);
+    const quote = await this.validation.quote(userId, input);
+    return { ...quote, paymentMethods: this.paymentMethods };
   }
 
   async place(userId: string, input: CheckoutDto) {
     const { requestId, address, paymentMethod } = input;
     // SECURITY (NV-01): không tạo giao dịch MOCK khi cổng mô phỏng bị tắt — đơn sẽ không thể thanh toán
-    if (paymentMethod === 'MOCK' && !this.payments.mockEnabled) {
+    if (!this.paymentMethods.includes(paymentMethod)) {
       throw new ForbiddenException(
         'Thanh toán online mô phỏng đang tắt trong môi trường này. Vui lòng chọn thanh toán khi nhận hàng (COD).',
       );
     }
     await this.payments.expirePending(userId);
+    const shippingSelections = input.shippingSelections
+      ?.toSorted((left, right) => left.shopId.localeCompare(right.shopId))
+      .map(({ shopId, method }) => [shopId, method]);
     const requestHash = createHash('sha256')
       .update(
         JSON.stringify([
@@ -50,6 +58,8 @@ export class CheckoutService {
           input.voucherCode?.toUpperCase(),
           input.points ?? 0,
           input.ecoShopIds?.toSorted() ?? [],
+          // Keep the original request hash for earlier orders without an explicit selection.
+          ...(shippingSelections?.length ? [shippingSelections] : []),
         ]),
       )
       .digest('hex');
@@ -146,13 +156,20 @@ export class CheckoutService {
               },
             },
             subOrders: {
-              create: quote.shops.map(({ items, ...shop }) => ({
-                ...shop,
+              create: quote.shops.map((shop) => ({
+                shopId: shop.shopId,
+                shopName: shop.shopName,
+                shippingMethod: shop.shippingMethod,
+                subtotal: shop.subtotal,
+                shippingFee: shop.shippingFee,
+                voucherDiscount: shop.voucherDiscount,
+                pointDiscount: shop.pointDiscount,
+                grandTotal: shop.grandTotal,
                 status,
                 ecoPackaging: ecoShops.has(shop.shopId),
                 history: { create: { status } },
                 items: {
-                  create: items.map((item) => ({
+                  create: shop.items.map((item) => ({
                     productId: item.productId,
                     productName: item.name,
                     imageUrl: item.imageUrl,

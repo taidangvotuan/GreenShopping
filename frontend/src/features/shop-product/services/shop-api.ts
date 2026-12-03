@@ -1,23 +1,25 @@
 import { apiRequest } from '../../../shared/lib/api-client';
-import type {
-  OwnedShop,
-  Paged,
-  Shop,
-  ShopApprovalItem,
-  ShopInput,
-  ShopReviewResult,
-  ShopStatus,
-} from '../types';
-import { query } from './green-evaluation-api';
+import type { Shop, ShopFields } from '../types';
 
-/** UC-15 — đăng ký/cập nhật shop (chủ shop) và duyệt shop (STAFF, ADMIN). */
+export const shopKeys = {
+  detail: (id: string) => ['shops', 'detail', id] as const,
+  owned: ['shops', 'mine'] as const,
+  mine: (viewerId: string) => [...shopKeys.owned, viewerId] as const,
+  pending: (viewerId: string) => ['shops', 'pending', viewerId] as const,
+};
+
 export const shopApi = {
-  register: (input: ShopInput) => apiRequest<Shop>('post', '/shops', input),
-  mine: () => apiRequest<OwnedShop[]>('get', '/shops/mine'),
-  update: (shopId: string, input: ShopInput) => apiRequest<Shop>('patch', `/shops/${shopId}`, input),
-  approvals: (status: ShopStatus, page: number) =>
-    apiRequest<Paged<ShopApprovalItem>>('get', `/shop-approvals${query({ status, page })}`),
-  approve: (shopId: string) => apiRequest<ShopReviewResult>('post', `/shop-approvals/${shopId}/approve`),
-  reject: (shopId: string, reason: string) =>
-    apiRequest<ShopReviewResult>('post', `/shop-approvals/${shopId}/reject`, { reason }),
+  get: (id: string) => apiRequest<Shop>('get', `/shops/${encodeURIComponent(id)}`),
+  mine: () => apiRequest<Shop[]>('get', '/shops/mine'),
+  create: (fields: ShopFields) => apiRequest<Shop>('post', '/shops', fields),
+  update: (id: string, fields: ShopFields) =>
+    apiRequest<Shop>('patch', `/shops/${encodeURIComponent(id)}`, fields),
+  pending: () => apiRequest<Shop[]>('get', '/shops/pending'),
+  review: (id: string, input: {
+    status: 'ACTIVE' | 'REJECTED';
+    expectedName: string;
+    expectedDescription: string | null;
+    note?: string;
+  }) =>
+    apiRequest<Shop>('patch', `/shops/${encodeURIComponent(id)}/review`, input),
 };

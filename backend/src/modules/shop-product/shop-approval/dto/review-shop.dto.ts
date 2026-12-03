@@ -1,26 +1,30 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsIn, IsNotEmpty, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
-import { PaginationQueryDto } from '../../../../common/utils/pagination.util';
-import type { ShopStatus } from '../../../../generated/prisma/client';
-import { trimText } from '../../shop-product.shared';
+import { IsIn, IsNotEmpty, IsString, MaxLength, ValidateIf } from 'class-validator';
+import { trimValue } from '../../../auth-user/auth/auth.constants';
 
-export const SHOP_STATUSES = ['PENDING', 'ACTIVE', 'SUSPENDED', 'REJECTED'] as const satisfies readonly ShopStatus[];
+const reviewStatuses = ['ACTIVE', 'REJECTED'] as const;
 
-/** POST /shop-approvals/:shopId/reject — lý do bắt buộc, Seller nhìn thấy để sửa hồ sơ. */
-export class RejectShopDto {
-  @ApiProperty({ example: 'Logo và mô tả chưa thể hiện sản phẩm xanh, vui lòng bổ sung.' })
-  @Transform(trimText)
+export class ReviewShopDto {
+  @ApiProperty({ enum: reviewStatuses })
+  @IsIn(reviewStatuses, { message: 'Chọn duyệt hoặc từ chối cửa hàng' })
+  status!: (typeof reviewStatuses)[number];
+
+  @ApiProperty({ description: 'Tên cửa hàng tại thời điểm mở hồ sơ', maxLength: 150 })
   @IsString()
-  @IsNotEmpty({ message: 'Vui lòng nhập lý do từ chối' })
-  @MinLength(5, { message: 'Lý do từ chối tối thiểu 5 ký tự' })
-  @MaxLength(1000)
-  reason: string;
-}
+  @MaxLength(150)
+  expectedName!: string;
 
-export class ShopApprovalFilterDto extends PaginationQueryDto {
-  @ApiPropertyOptional({ enum: SHOP_STATUSES, default: 'PENDING' })
-  @IsOptional()
-  @IsIn(SHOP_STATUSES, { message: `status chỉ nhận ${SHOP_STATUSES.join(', ')}` })
-  status?: ShopStatus;
+  @ApiProperty({ description: 'Giới thiệu cửa hàng tại thời điểm mở hồ sơ', type: String, nullable: true })
+  @ValidateIf((_review, value: unknown) => value !== null)
+  @IsString()
+  expectedDescription!: string | null;
+
+  @ApiPropertyOptional({ description: 'Bắt buộc khi từ chối', maxLength: 1000 })
+  @Transform(trimValue)
+  @ValidateIf((review: ReviewShopDto, value: unknown) => review.status === 'REJECTED' || value !== undefined)
+  @IsString({ message: 'Lý do phải là chuỗi' })
+  @IsNotEmpty({ message: 'Vui lòng nhập lý do từ chối' })
+  @MaxLength(1000, { message: 'Lý do tối đa 1.000 ký tự' })
+  note?: string;
 }

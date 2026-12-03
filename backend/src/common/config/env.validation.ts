@@ -9,6 +9,8 @@ export const DEFAULT_ACCESS_TOKEN_TTL = '30m';
 
 /** Cú pháp thời hạn token được chấp nhận: số nguyên dương + s | m | h | d (vd. 15m, 1h). */
 const TOKEN_TTL_REGEX = /^[1-9]\d*[smhd]$/;
+const STAGING_MOBILE_REGEX = /^(?:0|\+?84)\d{9}$/;
+const STAGING_SERVICE_REGEX = /^[A-Z0-9]+(?:-[A-Z0-9]+)+$/;
 
 /**
  * Giá trị mẫu/dễ đoán bị cấm ở production (so sánh không phân biệt hoa thường),
@@ -86,10 +88,22 @@ const envSchema = z
       .enum(['true', 'false'], { message: 'PAYMENT_MOCK_ENABLED chỉ nhận "true" hoặc "false"' })
       .optional()
       .transform((value) => value === 'true'),
+
+    AHAMOVE_STAGING_ENABLED: z
+      .enum(['true', 'false'], { message: 'AHAMOVE_STAGING_ENABLED chỉ nhận "true" hoặc "false"' })
+      .optional()
+      .transform((value) => value === 'true'),
+    AHAMOVE_STAGING_API_KEY: z.string().trim().optional(),
+    AHAMOVE_STAGING_ACCOUNT_MOBILE: z.string().trim().optional(),
+    AHAMOVE_STAGING_SERVICE_ID: z.string().trim().default('SGN-BIKE'),
+    AHAMOVE_STAGING_PICKUP_ADDRESS: z.string().trim().optional(),
+    AHAMOVE_STAGING_PICKUP_MOBILE: z.string().trim().optional(),
+    AHAMOVE_STAGING_DROPOFF_ADDRESS: z.string().trim().optional(),
+    AHAMOVE_STAGING_DROPOFF_MOBILE: z.string().trim().optional(),
+    AHAMOVE_STAGING_WEBHOOK_TOKEN: z.string().trim().optional(),
   })
   .superRefine((env, ctx) => {
-    if (env.NODE_ENV !== 'production') return;
-    const reasons = weakJwtSecretReasons(env.JWT_ACCESS_SECRET);
+    const reasons = env.NODE_ENV === 'production' ? weakJwtSecretReasons(env.JWT_ACCESS_SECRET) : [];
     if (reasons.length) {
       ctx.addIssue({
         code: 'custom',
@@ -97,6 +111,46 @@ const envSchema = z
         message: `không được dùng ở production: ${reasons.join(', ')}. Sinh khóa ngẫu nhiên ≥ ${MIN_PRODUCTION_JWT_SECRET_LENGTH} ký tự.`,
       });
     }
+
+    if (!env.AHAMOVE_STAGING_ENABLED) return;
+    if (env.NODE_ENV === 'production') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['AHAMOVE_STAGING_ENABLED'],
+        message: 'chỉ hỗ trợ development và test',
+      });
+      return;
+    }
+
+    const check = (key: keyof typeof env, valid: boolean, message: string) => {
+      if (!valid) ctx.addIssue({ code: 'custom', path: [key], message });
+    };
+    check(
+      'AHAMOVE_STAGING_API_KEY',
+      /^sk_test_[!-~]+$/.test(env.AHAMOVE_STAGING_API_KEY ?? ''),
+      'cần khóa Staging bắt đầu bằng sk_test_',
+    );
+    check(
+      'AHAMOVE_STAGING_SERVICE_ID',
+      env.AHAMOVE_STAGING_SERVICE_ID.length <= 80 && STAGING_SERVICE_REGEX.test(env.AHAMOVE_STAGING_SERVICE_ID),
+      'cần mã dịch vụ hợp lệ, ví dụ SGN-BIKE',
+    );
+    for (const key of [
+      'AHAMOVE_STAGING_ACCOUNT_MOBILE',
+      'AHAMOVE_STAGING_PICKUP_MOBILE',
+      'AHAMOVE_STAGING_DROPOFF_MOBILE',
+    ] as const) {
+      check(key, STAGING_MOBILE_REGEX.test(env[key] ?? ''), 'cần số điện thoại Staging dạng 0 hoặc 84');
+    }
+    for (const key of ['AHAMOVE_STAGING_PICKUP_ADDRESS', 'AHAMOVE_STAGING_DROPOFF_ADDRESS'] as const) {
+      const address = env[key];
+      check(key, !!address && address.length <= 500, 'cần địa chỉ thử nghiệm tối đa 500 ký tự');
+    }
+    check(
+      'AHAMOVE_STAGING_WEBHOOK_TOKEN',
+      /^[!-~]{32,256}$/.test(env.AHAMOVE_STAGING_WEBHOOK_TOKEN ?? ''),
+      'cần mã bí mật riêng từ 32 đến 256 ký tự ASCII hiển thị',
+    );
   });
 
 export type EnvConfig = z.infer<typeof envSchema>;

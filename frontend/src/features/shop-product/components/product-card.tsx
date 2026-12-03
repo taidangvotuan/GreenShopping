@@ -36,7 +36,12 @@ export function ProductCard({ product }: { product: Product }) {
         />
       </div>
       <div className="flex flex-1 flex-col gap-1 p-3 sm:p-4">
-        <p className="truncate text-xs text-gray-500">{product.shop.name}</p>
+        <Link
+          href={`/shops/${product.shop.id}`}
+          className="w-fit max-w-full truncate text-xs text-gray-600 hover:text-primary-800 hover:underline focus-visible:underline"
+        >
+          {product.shop.name}
+        </Link>
         <h2 className="line-clamp-2 min-h-10 text-sm font-semibold leading-5 text-gray-900 sm:text-base sm:leading-6 sm:min-h-12">
           <Link href={href} className="hover:text-primary-800 focus-visible:underline focus-visible:outline-none">
             {product.name}

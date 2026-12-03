@@ -17,12 +17,15 @@ import {
 } from '../../cart-order/components/checkout-summary';
 import {
   orderCode,
+  paymentDisplayStatus,
   paymentLabels,
+  paymentStatusLabel,
   StatusBadge,
 } from '../../cart-order/components/order-status-timeline';
 import { cartKey } from '../../cart-order/services/cart-api';
 import { quoteKey } from '../../cart-order/services/checkout-api';
 import { orderApi, ordersKey } from '../../cart-order/services/order-api';
+import { shippingMethodLabels } from '../../cart-order/shipping-methods';
 import type { MasterOrder, MockOutcome } from '../../cart-order/types';
 import { paymentApi } from '../services/payment-api';
 
@@ -63,6 +66,7 @@ export function PaymentResult({ id }: { id: string }) {
   const payment = data.payment;
   const awaiting = data.status === 'AWAITING_PAYMENT' && payment.status === 'PENDING';
   const cod = payment.method === 'COD';
+  const displayPaymentStatus = paymentDisplayStatus(payment, data.grandTotal);
   const completed =
     payment.status === 'SUCCEEDED' ||
     (cod && (payment.status === 'PENDING' || payment.status === 'PENDING_MANUAL_RECONCILIATION'));
@@ -77,6 +81,9 @@ export function PaymentResult({ id }: { id: string }) {
   }
   if (data.voucherCode) retry.set('voucher', data.voucherCode);
   if (data.pointsUsed) retry.set('points', String(data.pointsUsed));
+  for (const subOrder of data.subOrders) {
+    if (subOrder.shippingMethod === 'GREEN') retry.append('greenShop', subOrder.shopId);
+  }
   const retryHref = retry.has('item') || retry.has('product') ? `/checkout?${retry}` : '/cart';
 
   return (
@@ -175,12 +182,8 @@ export function PaymentResult({ id }: { id: string }) {
             <ShopIcon name="package" />
           </div>
           <StatusBadge
-            label={
-              cod && payment.status === 'PENDING'
-                ? 'Thu tiền khi nhận hàng'
-                : paymentLabels[payment.status]
-            }
-            tone="green"
+            label={paymentStatusLabel(payment, data.grandTotal)}
+            tone={displayPaymentStatus === 'PENDING_MANUAL_RECONCILIATION' ? 'amber' : 'green'}
           />
           <h1 className="text-3xl font-bold">
             {cod ? 'Đặt hàng thành công' : 'Thanh toán thành công'}
@@ -188,6 +191,19 @@ export function PaymentResult({ id }: { id: string }) {
           <p className="text-sm text-gray-600">
             {orderCode(data.id)} · {money(data.grandTotal)}
           </p>
+          <ul
+            className="divide-y divide-gray-200 rounded-lg bg-gray-50 px-3 text-left text-sm"
+            aria-label="Hình thức giao hàng theo cửa hàng"
+          >
+            {data.subOrders.map((subOrder) => (
+              <li key={subOrder.id} className="flex flex-wrap justify-between gap-x-3 gap-y-1 py-2">
+                <span className="font-medium">{subOrder.shopName}</span>
+                <span className="text-gray-700">
+                  {shippingMethodLabels[subOrder.shippingMethod]}
+                </span>
+              </li>
+            ))}
+          </ul>
           <div className="flex flex-wrap justify-center gap-2">
             <Link href={`/orders/${id}`} className={primaryLink}>
               Theo dõi đơn hàng

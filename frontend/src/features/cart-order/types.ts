@@ -1,6 +1,18 @@
 import type { ProductStatus, ShopStatus } from '../shop-product/types';
 
 export type PaymentMethod = 'MOCK' | 'COD';
+export type ShippingMethod = 'STANDARD' | 'GREEN';
+
+export interface ShippingSelection {
+  shopId: string;
+  method: ShippingMethod;
+}
+
+export interface ShippingOption {
+  method: ShippingMethod;
+  shippingFee: number;
+}
+
 /** PENDING_MANUAL_RECONCILIATION: COD đã giao đủ, chờ đối soát tiền thu hộ (backend không tự SUCCEEDED). */
 export type PaymentStatus =
   | 'PENDING'
@@ -54,6 +66,7 @@ export interface Discounts {
 export interface QuoteInput extends Discounts {
   cartItemIds?: string[];
   buyNow?: { productId: string; quantity: number };
+  shippingSelections?: ShippingSelection[];
 }
 
 export interface Totals {
@@ -66,6 +79,7 @@ export interface Totals {
 
 export interface Quote extends Totals {
   grandTotal: number;
+  paymentMethods: PaymentMethod[];
   voucherCode: string | null;
   promotionError: string | null;
   /** Mức tiền hàng tối thiểu của voucher đang nhập (null nếu không có voucher hợp lệ). */
@@ -80,6 +94,8 @@ export interface Quote extends Totals {
   shops: (Totals & {
     shopId: string;
     shopName: string;
+    shippingMethod: ShippingMethod;
+    shippingOptions: ShippingOption[];
     items: {
       productId: string;
       name: string;
@@ -116,6 +132,7 @@ export interface PaymentSummary {
   status: PaymentStatus;
   expiresAt: string | null;
   resolvedAt: string | null;
+  codReconciledAt: string | null;
 }
 
 export interface OrderSummary {
@@ -128,23 +145,39 @@ export interface OrderSummary {
     id: string;
     shopName: string;
     status: ShipmentStatus;
+    shippingMethod: ShippingMethod;
+    shipment?: Pick<ShipmentTracking, 'provider'> | null;
     items: { productName: string; quantity: number }[];
   }[];
+}
+
+export type ShipmentEventSource = 'SELLER' | 'SIMULATION' | 'MANUAL' | 'AHAMOVE';
+export type ShipmentProvider = 'SIMULATION' | 'AHAMOVE_STAGING';
+export type DispatchStatus = 'PENDING' | 'CREATING' | 'CREATED' | 'FAILED' | 'UNKNOWN';
+
+export interface ShipmentTracking {
+  trackingCode: string | null;
+  provider: ShipmentProvider | null;
+  dispatchStatus: DispatchStatus | null;
+  dispatchStartedAt: string | null;
 }
 
 export interface ShipmentEvent {
   id: number;
   status: ShipmentStatus;
+  source: ShipmentEventSource | null;
   note: string | null;
   createdAt: string;
 }
 
 export interface SubOrder extends Totals {
   id: string;
+  shopId: string;
   shopName: string;
   status: ShipmentStatus;
   ecoPackaging: boolean;
-  shipment: { trackingCode: string } | null;
+  shippingMethod: ShippingMethod;
+  shipment: ShipmentTracking | null;
   history: ShipmentEvent[];
   items: {
     id: string;
@@ -176,16 +209,20 @@ export interface ManagedPayment extends PaymentSummary {
   id: string;
   amount: string;
   createdAt: string;
+  hasStagingShipment: boolean;
   masterOrder: { id: string; recipientName: string; status: OrderStatus };
   events: { id: number; status: PaymentStatus; createdAt: string }[];
 }
 
 export interface ManagedShipment extends Pick<
   SubOrder,
-  'id' | 'shopName' | 'status' | 'shipment' | 'history' | 'ecoPackaging'
+  'id' | 'shopName' | 'status' | 'shipment' | 'history' | 'ecoPackaging' | 'shippingMethod'
 > {
   grandTotal: string;
   updatedAt: string;
-  masterOrder: DeliveryAddress & { id: string; payment: { method: PaymentMethod } };
+  masterOrder: DeliveryAddress & {
+    id: string;
+    payment: Pick<PaymentSummary, 'method' | 'codReconciledAt'>;
+  };
   items: { productName: string; quantity: number }[];
 }

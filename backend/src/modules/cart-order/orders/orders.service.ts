@@ -1,14 +1,17 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { PaymentsService } from '../../payment-refund/payments/payments.service';
+import { trackingSelect } from '../../shipment-carbon/shipments/shipments.service';
 
-const paymentSummary = { method: true, status: true, expiresAt: true, resolvedAt: true } as const;
+const paymentSummary = {
+  method: true, status: true, expiresAt: true, resolvedAt: true, codReconciledAt: true,
+} as const;
 const subOrderDetail = {
   items: { omit: { sourceCartRevision: true } },
-  shipment: { select: { trackingCode: true } },
+  shipment: { select: trackingSelect },
   history: {
     orderBy: { id: 'asc' },
-    select: { id: true, status: true, note: true, createdAt: true },
+    select: { id: true, status: true, source: true, note: true, createdAt: true },
   },
 } as const;
 
@@ -38,7 +41,9 @@ export class OrdersService {
             select: {
               id: true,
               shopName: true,
+              shippingMethod: true,
               status: true,
+              shipment: { select: { provider: true } },
               items: { select: { productName: true, quantity: true } },
             },
           },

@@ -2,6 +2,24 @@
 export type ProductStatus = 'DRAFT' | 'PENDING_REVIEW' | 'ACTIVE' | 'HIDDEN' | 'SUSPENDED';
 export type ShopStatus = 'PENDING' | 'ACTIVE' | 'SUSPENDED' | 'REJECTED';
 
+export interface Shop {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  logoUrl: string | null;
+  brandColor: string | null;
+  verifiedAt: string | null;
+  createdAt: string;
+  status: ShopStatus;
+  rejectionReason?: string | null;
+}
+
+export interface ShopFields {
+  name: string;
+  description?: string;
+}
+
 export type ProductSort = 'newest' | 'favorite_desc' | 'price_asc' | 'price_desc';
 
 /** Chứng nhận xanh hợp lệ: backend chỉ trả bản ghi APPROVED còn hạn (FR-04). */

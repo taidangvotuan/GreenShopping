@@ -9,13 +9,7 @@ export function AdminSidebar() {
   const pathname = usePathname();
   const entries = [
     { href: '/admin/dashboard', label: 'Tổng quan' },
-    // Phase 1 — UC-09, UC-10, UC-15, UC-20, UC-22 (STAFF + ADMIN; thao tác chỉ ADMIN được ẩn trong từng màn)
-    { href: '/admin/green-moderation', label: 'Kiểm duyệt xanh' },
-    { href: '/admin/shops', label: 'Duyệt shop' },
-    { href: '/admin/products', label: 'Sản phẩm vi phạm' },
-    { href: '/admin/categories', label: 'Danh mục' },
-    { href: '/admin/certifications', label: 'Loại chứng nhận' },
-    { href: '/admin/green-criteria', label: 'Tiêu chí xanh' },
+    { href: '/admin/shops', label: 'Duyệt hồ sơ shop' },
     { href: '/admin/shipments', label: 'Tiến độ giao hàng' },
     ...(user?.roles.includes('ADMIN')
       ? [

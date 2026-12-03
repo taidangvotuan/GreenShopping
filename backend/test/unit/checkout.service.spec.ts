@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { ForbiddenException } from '@nestjs/common';
 import type { CheckoutValidationService } from '../../src/modules/cart-order/checkout/checkout-validation.service';
 import { CheckoutService } from '../../src/modules/cart-order/checkout/checkout.service';
@@ -24,13 +25,31 @@ const input = (paymentMethod: 'MOCK' | 'COD'): CheckoutDto => ({
 function setup(mockEnabled: boolean) {
   const db = { $transaction: jest.fn().mockResolvedValue({ id: 'order-1' }) };
   const payments = { mockEnabled, expirePending: jest.fn() };
+  const validation = { quote: jest.fn().mockResolvedValue({ grandTotal: 319_000 }) };
   const service = new CheckoutService(
     db as unknown as PrismaService,
-    {} as CheckoutValidationService,
+    validation as unknown as CheckoutValidationService,
     payments as unknown as PaymentsService,
   );
   return { service, db, payments };
 }
+
+describe('CheckoutService.quote — phương thức thanh toán khả dụng', () => {
+  it.each([
+    { mockEnabled: false, paymentMethods: ['COD'] },
+    { mockEnabled: true, paymentMethods: ['MOCK', 'COD'] },
+  ])('trả về đúng phương thức khi MOCK bật: $mockEnabled', async ({
+    mockEnabled,
+    paymentMethods,
+  }) => {
+    const { service } = setup(mockEnabled);
+
+    await expect(service.quote(USER_ID, {})).resolves.toEqual({
+      grandTotal: 319_000,
+      paymentMethods,
+    });
+  });
+});
 
 describe('CheckoutService.place — cờ PAYMENT_MOCK_ENABLED (NV-01)', () => {
   it('cờ tắt + phương thức MOCK → 403, không tạo đơn/giữ hàng', async () => {
@@ -54,5 +73,40 @@ describe('CheckoutService.place — cờ PAYMENT_MOCK_ENABLED (NV-01)', () => {
     await expect(service.place(USER_ID, input('MOCK'))).resolves.toEqual({ id: 'order-1' });
     expect(payments.expirePending).toHaveBeenCalledWith(USER_ID);
     expect(db.$transaction).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('CheckoutService.place — tương thích đơn trước khi có lựa chọn giao hàng', () => {
+  it('trả về đơn cũ khi người mua thử lại yêu cầu chưa gửi lựa chọn giao hàng', async () => {
+    const request = input('COD');
+    const legacyHash = createHash('sha256')
+      .update(
+        JSON.stringify([
+          Object.values(request.address),
+          request.paymentMethod,
+          request.expectedTotal,
+          null,
+          null,
+          request.cartItemIds,
+          null,
+          0,
+          [],
+        ]),
+      )
+      .digest('hex');
+    const transactionDb = {
+      $queryRaw: jest.fn(),
+      masterOrder: {
+        findUnique: jest.fn().mockResolvedValue({ id: 'order-1', requestHash: legacyHash }),
+      },
+    };
+    const { service, db } = setup(false);
+    db.$transaction.mockImplementation((run: (client: typeof transactionDb) => unknown) =>
+      run(transactionDb),
+    );
+
+    await expect(service.place(USER_ID, request)).resolves.toEqual({
+      id: 'order-1',
+    });
   });
 });

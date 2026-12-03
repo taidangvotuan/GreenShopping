@@ -1,0 +1,9 @@
+ALTER TABLE `shipment`
+    MODIFY `tracking_code` VARCHAR(80) NULL,
+    ADD COLUMN `provider` ENUM('SIMULATION', 'AHAMOVE_STAGING') NOT NULL DEFAULT 'SIMULATION',
+    ADD COLUMN `dispatch_status` ENUM('PENDING', 'CREATING', 'CREATED', 'FAILED', 'UNKNOWN') NOT NULL DEFAULT 'CREATED',
+    ADD COLUMN `dispatch_started_at` TIMESTAMP(3) NULL,
+    ADD COLUMN `provider_status_at` TIMESTAMP(3) NULL;
+
+ALTER TABLE `order_status_event`
+    MODIFY `source` ENUM('SELLER', 'SIMULATION', 'MANUAL', 'AHAMOVE') NULL;

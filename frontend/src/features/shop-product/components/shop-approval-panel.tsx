@@ -1,108 +1,161 @@
 'use client';
 
-import { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { isAxiosError } from 'axios';
+import { useId, useState, type FormEvent } from 'react';
+import { toast } from 'sonner';
 import { EmptyState } from '../../../shared/components/feedback/empty-state';
 import { ErrorMessage } from '../../../shared/components/feedback/error-message';
 import { Button } from '../../../shared/components/ui/button';
-import { Pagination } from '../../../shared/components/ui/pagination';
-import { formatVnd } from '../../../shared/utils/currency.util';
-import { dateTime, panel } from '../../cart-order/components/checkout-summary';
-import { useReviewShop, useShopApprovals } from '../hooks/use-shop';
-import type { ShopApprovalItem, ShopStatus } from '../types';
-import { MetaBadge, shopStatusMeta } from './green-status';
-import { ReasonForm } from './reason-form';
+import { getApiErrorMessage } from '../../../shared/lib/api-client';
+import { useCurrentUser } from '../../auth-user';
+import { shopApi, shopKeys } from '../services/shop-api';
+import type { Shop } from '../types';
 
-const TABS: ShopStatus[] = ['PENDING', 'ACTIVE', 'REJECTED'];
+export function ShopApprovalPanel() {
+  const { user } = useCurrentUser();
+  const viewerId = user?.userId ?? '';
+  const pending = useQuery({
+    queryKey: shopKeys.pending(viewerId),
+    queryFn: shopApi.pending,
+    enabled: !!user?.roles.some((role) => role === 'ADMIN' || role === 'STAFF'),
+  });
 
-function ApprovalCard({ shop }: { shop: ShopApprovalItem }) {
-  const review = useReviewShop();
-  const [rejecting, setRejecting] = useState(false);
   return (
-    <article className={`${panel} space-y-3`}>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 flex-1 space-y-1">
-          <p className="flex flex-wrap items-center gap-2 text-lg font-semibold">
-            <span aria-hidden className="inline-block size-4 rounded-full border border-gray-300" style={{ backgroundColor: shop.brandColor ?? '#fff' }} />
-            {shop.name} <MetaBadge meta={shopStatusMeta[shop.status]} />
-          </p>
-          <p className="text-sm text-gray-600">
-            /{shop.slug} · Phí giao {formatVnd(shop.shippingFee)} · Gửi lúc {dateTime(shop.createdAt)}
-          </p>
-          <p className="text-sm">
-            Chủ shop: <b>{shop.owner.fullName}</b> · {shop.owner.email}
-            {shop.owner.phone && ` · ${shop.owner.phone}`}
-          </p>
-          {shop.description && <p className="text-sm text-gray-700">{shop.description}</p>}
-          {shop.reviewNote && (
-            <p className="text-sm text-red-800">
-              {shop.status === 'REJECTED' ? 'Lý do từ chối: ' : 'Lần trước bị từ chối vì: '}
-              {shop.reviewNote}
-            </p>
-          )}
+    <section className="mx-auto max-w-4xl space-y-5">
+      <h1 className="text-2xl font-bold sm:text-3xl">Duyệt hồ sơ shop</h1>
+      {pending.isPending ? (
+        <p role="status" className="text-sm text-gray-600">
+          Đang tải hồ sơ chờ duyệt…
+        </p>
+      ) : !pending.data ? (
+        <div className="space-y-3">
+          <ErrorMessage error={pending.error} />
+          <Button variant="outline" onClick={() => void pending.refetch()}>
+            Thử lại
+          </Button>
         </div>
-        {shop.logoUrl && <img src={shop.logoUrl} alt={`Logo ${shop.name}`} className="size-16 rounded-lg border object-cover" />}
-      </div>
-      {shop.status === 'PENDING' &&
-        (rejecting ? (
-          <ReasonForm
-            label="Lý do từ chối (chủ shop sẽ thấy)"
-            submitLabel="Xác nhận từ chối"
-            isPending={review.isPending}
-            onCancel={() => setRejecting(false)}
-            onSubmit={(reason) => review.mutate({ shopId: shop.id, reason })}
-          />
-        ) : (
-          <div className="flex flex-wrap gap-2">
-            <Button isLoading={review.isPending} onClick={() => review.mutate({ shopId: shop.id })}>
-              Duyệt shop
-            </Button>
-            <Button variant="outline" onClick={() => setRejecting(true)}>
-              Từ chối
-            </Button>
-          </div>
-        ))}
-      <ErrorMessage error={review.error} />
-    </article>
+      ) : pending.data.length === 0 ? (
+        <EmptyState title="Không có hồ sơ shop chờ duyệt" />
+      ) : (
+        <ul className="space-y-3">
+          {pending.data.map((shop) => (
+            <li key={shop.id}>
+              <ShopReview shop={shop} viewerId={viewerId} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
-/** /admin/shops — UC-15 (Staff/Admin): duyệt PENDING → ACTIVE (cấp vai trò Người bán) hoặc từ chối kèm lý do. */
-export function ShopApprovalPanel() {
-  const [status, setStatus] = useState<ShopStatus>('PENDING');
-  const [page, setPage] = useState(1);
-  const query = useShopApprovals(status, page);
+function ShopReview({ shop, viewerId }: { shop: Shop; viewerId: string }) {
+  const noteId = useId();
+  const queryClient = useQueryClient();
+  const [note, setNote] = useState('');
+  const [rejecting, setRejecting] = useState(false);
+  const pendingKey = shopKeys.pending(viewerId);
+  const review = useMutation({
+    mutationFn: (status: 'ACTIVE' | 'REJECTED') =>
+      shopApi.review(shop.id, {
+        status,
+        expectedName: shop.name,
+        expectedDescription: shop.description,
+        ...(note.trim() ? { note: note.trim() } : {}),
+      }),
+    onError: async (error) => {
+      if (!isAxiosError(error) || error.response?.status !== 409) return;
+      setRejecting(false);
+      setNote('');
+      toast.error(getApiErrorMessage(error));
+      await queryClient.invalidateQueries({ queryKey: pendingKey, exact: true });
+    },
+    onSuccess: async (saved) => {
+      await queryClient.cancelQueries({ queryKey: pendingKey, exact: true });
+      queryClient.setQueryData<Shop[]>(pendingKey, (previous) =>
+        previous?.filter((item) => item.id !== saved.id),
+      );
+      void queryClient.invalidateQueries({ queryKey: pendingKey });
+      void queryClient.invalidateQueries({ queryKey: shopKeys.detail(saved.id) });
+      void queryClient.invalidateQueries({ queryKey: shopKeys.owned });
+      toast.success(saved.status === 'ACTIVE' ? 'Đã duyệt hồ sơ shop.' : 'Đã từ chối hồ sơ shop.');
+    },
+  });
+
+  function reject(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (note.trim() && !review.isPending) review.mutate('REJECTED');
+  }
+
   return (
-    <section className="mx-auto max-w-5xl space-y-5">
-      <header>
-        <h1 className="text-3xl font-bold">Duyệt hồ sơ mở shop</h1>
-        <p className="mt-1 text-sm text-gray-600">
-          Duyệt shop sẽ cấp thêm vai trò Người bán cho chủ shop (giữ nguyên vai trò Khách hàng).
+    <article className="space-y-4 rounded-xl border border-gray-200 bg-white p-4 sm:p-6">
+      <div className="space-y-2">
+        <h2 className="break-words text-lg font-semibold">{shop.name}</h2>
+        <p className="whitespace-pre-line break-words text-sm text-gray-700">
+          {shop.description || 'Shop chưa có nội dung giới thiệu.'}
         </p>
-      </header>
-      <div role="tablist" aria-label="Trạng thái hồ sơ" className="flex flex-wrap gap-2">
-        {TABS.map((tab) => (
-          <button
-            key={tab}
-            type="button"
-            role="tab"
-            aria-selected={status === tab}
-            className={`rounded-full px-4 py-1.5 text-sm font-medium ${status === tab ? 'bg-primary-900 text-white' : 'bg-white text-gray-700 ring-1 ring-gray-200'}`}
-            onClick={() => {
-              setStatus(tab);
-              setPage(1);
-            }}
-          >
-            {shopStatusMeta[tab].label}
-          </button>
-        ))}
       </div>
-      <ErrorMessage error={query.error} />
-      {query.isPending && <p role="status">Đang tải hồ sơ…</p>}
-      {query.data?.items.length === 0 && <EmptyState title="Không có hồ sơ nào" />}
-      {query.data?.items.map((shop) => <ApprovalCard key={shop.id} shop={shop} />)}
-      {query.data && (
-        <Pagination page={page} pageSize={query.data.meta.limit} total={query.data.meta.total} onChange={setPage} />
+      {!(isAxiosError(review.error) && review.error.response?.status === 409) && (
+        <ErrorMessage error={review.error} />
       )}
-    </section>
+      {rejecting ? (
+        <form onSubmit={reject} className="space-y-3">
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={noteId} className="text-sm font-semibold text-gray-900">
+              Lý do từ chối
+            </label>
+            <textarea
+              id={noteId}
+              name="note"
+              rows={3}
+              required
+              maxLength={1000}
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+              disabled={review.isPending}
+              className="w-full resize-y rounded-lg border border-gray-300 bg-white p-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-100"
+            />
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="submit"
+              variant="danger"
+              disabled={!note.trim()}
+              isLoading={review.isPending}
+            >
+              Xác nhận từ chối
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setRejecting(false);
+                setNote('');
+                review.reset();
+              }}
+              disabled={review.isPending}
+            >
+              Hủy
+            </Button>
+          </div>
+        </form>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={() => review.mutate('ACTIVE')} isLoading={review.isPending}>
+            Duyệt shop
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => {
+              setRejecting(true);
+              review.reset();
+            }}
+            disabled={review.isPending}
+          >
+            Từ chối
+          </Button>
+        </div>
+      )}
+    </article>
   );
 }

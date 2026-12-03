@@ -376,6 +376,31 @@ describe('Auth & RBAC (e2e)', () => {
       expect(res.body.data.email).toBe(customer.email);
     });
 
+    it('PATCH /api/users/me — chỉ cập nhật họ tên của người đăng nhập', async () => {
+      const server = app.getHttpServer();
+      const update = () =>
+        request(server).patch('/api/users/me').set('Authorization', `Bearer ${customerToken}`);
+
+      await request(server).patch('/api/users/me').send({ fullName: 'Tên mới' }).expect(401);
+      await update().send({ fullName: 'Tên mới', roles: ['ADMIN'] }).expect(400);
+      await update().send({ fullName: '   ' }).expect(400);
+
+      const { body } = await update().send({ fullName: '  Nguyễn   Văn An  ' }).expect(200);
+      expect(body.data).toMatchObject({
+        fullName: 'Nguyễn Văn An',
+        email: customer.email,
+        phone: customer.phone,
+        roles: ['CUSTOMER'],
+      });
+      expect(JSON.stringify(body)).not.toMatch(/password/i);
+
+      const persisted = await request(server)
+        .get('/api/auth/me')
+        .set('Authorization', `Bearer ${customerToken}`)
+        .expect(200);
+      expect(persisted.body.data.fullName).toBe('Nguyễn Văn An');
+    });
+
     it('401 — không có token / token giả mạo', async () => {
       await request(app.getHttpServer()).get('/api/auth/me').expect(401);
       const forged = `${customerToken.slice(0, -4)}AAAA`;

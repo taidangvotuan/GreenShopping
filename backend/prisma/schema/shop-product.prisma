@@ -88,6 +88,7 @@ model Shop {
   status      ShopStatus @default(PENDING)
   rating      Decimal    @default(0) @db.Decimal(3, 2)
   verifiedAt  DateTime?  @map("verified_at") @db.Timestamp(0)
+  rejectionReason String? @map("rejection_reason") @db.Text
   /// Mở rộng ngoài ERD (UC-15): lý do Staff từ chối hồ sơ mở shop, Seller xem để sửa và gửi lại.
   reviewNote  String?    @map("review_note") @db.Text
   shippingFee Decimal    @default(0) @map("shipping_fee") @db.Decimal(12, 0)

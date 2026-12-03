@@ -5,17 +5,22 @@ import Link from 'next/link';
 import { ErrorMessage } from '../../../shared/components/feedback/error-message';
 import { ShopIcon } from '../../../shared/components/ui/shop-icon';
 import { orderApi, ordersKey } from '../services/order-api';
+import { shippingMethodLabels } from '../shipping-methods';
 import { dateTime, money, panel, primaryLink, Summary } from './checkout-summary';
 import {
+  buyerOrderPaymentLabel,
+  codShipmentLabel,
+  hasAhamoveShipment,
   OrderProgress,
   orderCode,
-  orderLabels,
+  orderStatusLabel,
   orderTone,
-  paymentLabels,
+  paymentDisplayStatus,
   paymentTone,
   ShipmentTimeline,
-  shipmentLabels,
+  shipmentStatusLabel,
   shipmentTone,
+  shipmentTrackingLabel,
   StatusBadge,
 } from './order-status-timeline';
 
@@ -25,8 +30,11 @@ export function MasterOrderDetail({ id }: { id: string }) {
     queryFn: () => orderApi.get(id),
     retry: false,
     refetchInterval: (query) => {
-      const status = query.state.data?.status;
-      return status && !['COMPLETED', 'CANCELLED'].includes(status) ? 15_000 : false;
+      const order = query.state.data;
+      if (!order || order.status === 'CANCELLED') return false;
+      const awaitingCod =
+        paymentDisplayStatus(order.payment, order.grandTotal) === 'PENDING_MANUAL_RECONCILIATION';
+      return order.status !== 'COMPLETED' || awaitingCod ? 15_000 : false;
     },
   });
   if (order.isPending) return <p role="status">Đang tải tiến độ đơn hàng…</p>;
@@ -35,6 +43,7 @@ export function MasterOrderDetail({ id }: { id: string }) {
   const delivered = data.subOrders.filter((subOrder) => subOrder.status === 'DELIVERED').length;
   const payment = data.payment;
   const waiting = data.status === 'AWAITING_PAYMENT';
+  const isStagingOrder = hasAhamoveShipment(data);
 
   return (
     <div className="space-y-5">
@@ -43,18 +52,25 @@ export function MasterOrderDetail({ id }: { id: string }) {
       </Link>
       <h1 className="text-3xl font-bold">Theo dõi đơn hàng</h1>
       <ErrorMessage error={order.error} />
+      {isStagingOrder && (
+        <p className="rounded-xl bg-blue-50 p-4 text-sm text-blue-900">
+          Đơn có vận đơn thử trên Ahamove Staging.
+          {payment.method === 'COD' && ' Số tiền COD hiển thị chỉ dùng để tham khảo.'}
+        </p>
+      )}
       <section className="rounded-xl bg-primary-100 p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="text-sm font-medium text-primary-900">Đơn tổng</p>
             <h2 className="text-2xl font-bold">{orderCode(id)}</h2>
           </div>
-          <StatusBadge label={orderLabels[data.status]} tone={orderTone[data.status]} />
+          <StatusBadge label={orderStatusLabel(data)} tone={orderTone[data.status]} />
         </div>
         <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-sm text-gray-700">
           <p>Đặt ngày {dateTime(data.createdAt)}</p>
           <p className="flex items-center gap-2">
             <ShopIcon name="truck" /> {delivered}/{data.subOrders.length} đơn con đã giao
+            {isStagingOrder ? ' thử' : ''}
           </p>
           <p>Cập nhật {dateTime(data.updatedAt)}</p>
         </div>
@@ -72,7 +88,7 @@ export function MasterOrderDetail({ id }: { id: string }) {
                   <p className="text-sm text-gray-600">{money(subOrder.grandTotal)}</p>
                 </div>
                 <StatusBadge
-                  label={shipmentLabels[subOrder.status]}
+                  label={shipmentStatusLabel(subOrder.status, subOrder.shipment?.provider)}
                   tone={shipmentTone[subOrder.status]}
                 />
               </header>
@@ -91,21 +107,29 @@ export function MasterOrderDetail({ id }: { id: string }) {
               </ul>
               <div className="space-y-3 rounded-lg border border-gray-200 p-4">
                 <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                  <ShopIcon name="truck" />
+                  {shippingMethodLabels[subOrder.shippingMethod]} · {money(subOrder.shippingFee)}
+                </p>
+                <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
                   <ShopIcon name="package" />
-                  {subOrder.shipment ? (
-                    <span className="break-all">Mã theo dõi {subOrder.shipment.trackingCode}</span>
-                  ) : (
-                    <span>
-                      {subOrder.status === 'CANCELLED' ? 'Đơn con đã hủy' : 'Chưa tạo vận đơn'}
-                    </span>
-                  )}
+                  <span className="min-w-0 break-words">
+                    {subOrder.status === 'CANCELLED' && !subOrder.shipment
+                      ? 'Đơn con đã hủy'
+                      : shipmentTrackingLabel(subOrder.shipment)}
+                  </span>
                 </p>
                 {subOrder.ecoPackaging && <p className="text-sm text-primary-900">Đóng gói xanh</p>}
                 <ShipmentTimeline history={subOrder.history} />
                 {payment.method === 'COD' && subOrder.status !== 'CANCELLED' && (
                   <p className="text-sm text-gray-600">
-                    {subOrder.status === 'DELIVERED' ? 'Đã thu COD' : 'Tiền COD khi nhận hàng'} ·{' '}
-                    {money(subOrder.grandTotal)}
+                    {subOrder.shipment?.provider === 'AHAMOVE_STAGING'
+                      ? 'COD dự kiến'
+                      : codShipmentLabel(
+                          subOrder.status,
+                          subOrder.grandTotal,
+                          payment.codReconciledAt,
+                        )}{' '}
+                    · {money(subOrder.grandTotal)}
                   </p>
                 )}
               </div>
@@ -115,13 +139,15 @@ export function MasterOrderDetail({ id }: { id: string }) {
         <aside className="space-y-4">
           <Summary title="Chi tiết thanh toán" totals={data} code={data.voucherCode}>
             <p className="mb-3 flex flex-wrap items-center gap-2 text-sm text-gray-700">
-              {payment.method === 'COD' ? 'Thanh toán khi nhận hàng' : 'Thanh toán online mô phỏng'}
+              {payment.method === 'COD'
+                ? (isStagingOrder ? 'COD thử nghiệm' : 'Thanh toán khi nhận hàng')
+                : 'Thanh toán online mô phỏng'}
               <StatusBadge
-                label={paymentLabels[payment.status]}
+                label={buyerOrderPaymentLabel(data)}
                 tone={
                   payment.method === 'COD' && payment.status === 'PENDING'
                     ? 'neutral'
-                    : paymentTone[payment.status]
+                    : paymentTone[paymentDisplayStatus(payment, data.grandTotal)]
                 }
               />
             </p>

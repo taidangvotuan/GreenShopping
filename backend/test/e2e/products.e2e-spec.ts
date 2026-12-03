@@ -48,7 +48,7 @@ describe('Danh sách sản phẩm, bộ lọc và thả tim (e2e)', () => {
   let otherBuyer: string;
   let seller: string;
 
-  function api(method: 'get' | 'post', path: string, token?: string) {
+  function api(method: 'get' | 'post' | 'patch', path: string, token?: string) {
     const call = request(app.getHttpServer())[method](`/api${path}`);
     return token ? call.set('Authorization', `Bearer ${token}`) : call;
   }
@@ -179,11 +179,69 @@ describe('Danh sách sản phẩm, bộ lọc và thả tim (e2e)', () => {
       await db.shop.deleteMany({ where: { id: { in: shopIds } } });
       for (const id of categoryIds) await db.category.deleteMany({ where: { id } });
       if (certificationId) await db.certification.deleteMany({ where: { id: certificationId } });
-      await db.auditLog.deleteMany({ where: { entityId: { in: userIds } } });
+      await db.auditLog.deleteMany({ where: { entityId: { in: [...userIds, ...shopIds] } } });
       await db.user.deleteMany({ where: { id: { in: userIds } } });
     } finally {
       await app?.close();
     }
+  });
+
+  it('Seller gửi hồ sơ của mình, Staff duyệt rồi khách mới xem được shop', async () => {
+    const staff = (await createUser('STAFF')).token;
+    const admin = (await createUser('ADMIN')).token;
+    const otherSeller = (await createUser('SELLER')).token;
+    const shop = { name: '  Gian   hàng kiểm thử ', description: 'Sản phẩm gia dụng' };
+
+    await api('post', '/shops').send(shop).expect(401);
+    await api('post', '/shops', buyer).send(shop).expect(403);
+    await api('post', '/shops', admin).send(shop).expect(403);
+    await api('post', '/shops', seller).send({ ...shop, status: 'ACTIVE' }).expect(400);
+
+    const created = await api('post', '/shops', seller).send(shop).expect(201);
+    const id = created.body.data.id as string;
+    shopIds.push(id);
+    expect(created.body.data).toMatchObject({ name: 'Gian hàng kiểm thử', status: 'PENDING' });
+    await api('get', `/shops/${id}`).expect(404);
+    await api('patch', `/shops/${id}`, otherSeller).send(shop).expect(404);
+    await api('get', '/shops/pending', seller).expect(403);
+    const pending = await api('get', '/shops/pending', staff).expect(200);
+    expect(pending.body.data).toEqual(expect.arrayContaining([expect.objectContaining({ id })]));
+
+    const beforeEdit = { expectedName: 'Gian hàng kiểm thử', expectedDescription: shop.description };
+    const editedName = 'Gian hàng KIỂM THỬ';
+    await api('patch', `/shops/${id}`, seller).send({ ...shop, name: editedName }).expect(200);
+    await api('patch', `/shops/${id}/review`, staff)
+      .send({ ...beforeEdit, status: 'ACTIVE' })
+      .expect(409);
+    await api('get', `/shops/${id}`).expect(404);
+
+    const afterEdit = { ...beforeEdit, expectedName: editedName };
+    await api('patch', `/shops/${id}/review`, seller)
+      .send({ ...afterEdit, status: 'ACTIVE' })
+      .expect(403);
+    await api('patch', `/shops/${id}/review`, staff)
+      .send({ ...afterEdit, status: 'REJECTED' })
+      .expect(400);
+    await api('patch', `/shops/${id}/review`, staff)
+      .send({ ...afterEdit, status: 'REJECTED', note: 'Cần thêm giới thiệu' })
+      .expect(200);
+    const ownShops = await api('get', '/shops/mine', seller).expect(200);
+    expect(ownShops.body.data).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id, status: 'REJECTED', rejectionReason: 'Cần thêm giới thiệu' }),
+    ]));
+
+    const updated = await api('patch', `/shops/${id}`, seller)
+      .send({ ...shop, description: 'Sản phẩm gia dụng từ tre' })
+      .expect(200);
+    expect(updated.body.data.status).toBe('PENDING');
+    await api('patch', `/shops/${id}/review`, staff)
+      .send({ ...beforeEdit, expectedDescription: 'Sản phẩm gia dụng từ tre', status: 'ACTIVE' })
+      .expect(200);
+
+    const detail = await api('get', `/shops/${id}`).expect(200);
+    expect(detail.body.data).toMatchObject({ id, status: 'ACTIVE', description: 'Sản phẩm gia dụng từ tre' });
+    expect(detail.body.data).not.toHaveProperty('ownerId');
+    expect(detail.body.data).not.toHaveProperty('rejectionReason');
   });
 
   describe('Guest — chỉ sản phẩm ACTIVE của shop ACTIVE', () => {

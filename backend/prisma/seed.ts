@@ -93,7 +93,6 @@ const ROLE_PERMISSIONS: Record<RoleName, string[] | 'ALL'> = {
   CUSTOMER: [
     ...BASE_PERMS,
     ...BROWSE_PERMS,
-    'shop:create',
     'order:create',
     'order:view_own',
     'order:cancel_own',
@@ -101,6 +100,7 @@ const ROLE_PERMISSIONS: Record<RoleName, string[] | 'ALL'> = {
   SELLER: [
     ...BASE_PERMS,
     ...BROWSE_PERMS,
+    'shop:create',
     'shop:update_own',
     'product:create',
     'product:update_own',
@@ -172,7 +172,7 @@ async function main(): Promise<void> {
   // 3) RolePermission
   let links = 0;
   for (const [roleName, perms] of Object.entries(ROLE_PERMISSIONS) as [RoleName, string[] | 'ALL'][]) {
-    const codes = perms === 'ALL' ? [...permIds.keys()] : perms;
+    const codes = perms === 'ALL' ? [...permIds.keys()].filter((code) => code !== 'shop:create') : perms;
     const roleId = roleIds.get(roleName)!;
     for (const code of codes) {
       const permissionId = permIds.get(code);

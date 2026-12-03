@@ -3,7 +3,10 @@ import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagg
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { ResponseMessage } from '../../../common/decorators/response-message.decorator';
 import { Roles } from '../../../common/decorators/roles.decorator';
+import { AuthService } from '../auth/auth.service';
+import { AuthUserDto } from '../auth/dto/auth-response.dto';
 import { AssignRoleDto } from './dto/assign-role.dto';
+import { UpdateProfileDto } from './dto/update-profile.dto';
 import { UserFilterDto } from './dto/user-filter.dto';
 import { UsersService } from './users.service';
 
@@ -13,7 +16,10 @@ import { UsersService } from './users.service';
 @ApiBearerAuth()
 @Controller('users')
 export class UsersController {
-  constructor(private readonly usersService: UsersService) {}
+  constructor(
+    private readonly usersService: UsersService,
+    private readonly authService: AuthService,
+  ) {}
 
   @Get()
   @Roles('ADMIN', 'STAFF')
@@ -23,6 +29,17 @@ export class UsersController {
   @ApiResponse({ status: 403, description: 'Không đủ quyền' })
   findAll(@Query() filter: UserFilterDto) {
     return this.usersService.findAll(filter);
+  }
+
+  @Patch('me')
+  @ResponseMessage('Đã cập nhật thông tin cá nhân')
+  @ApiOperation({ summary: 'Cập nhật tên hiển thị của tài khoản đang đăng nhập' })
+  @ApiResponse({ status: 200, type: AuthUserDto })
+  updateProfile(
+    @CurrentUser('userId') userId: string,
+    @Body() dto: UpdateProfileDto,
+  ): Promise<AuthUserDto> {
+    return this.authService.updateProfile(userId, dto.fullName);
   }
 
   @Patch(':id/roles')
