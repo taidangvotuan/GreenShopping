@@ -10,9 +10,9 @@ import {
   secondaryLink,
 } from '../../../features/cart-order/components/checkout-summary';
 import {
+  buyerOrderPaymentLabel,
   orderCode,
-  orderLabels,
-  paymentLabels,
+  orderStatusLabel,
   StatusBadge,
 } from '../../../features/cart-order/components/order-status-timeline';
 import { orderApi, ordersKey } from '../../../features/cart-order/services/order-api';
@@ -47,7 +47,7 @@ export default function OrdersPage() {
               <p className="text-sm text-gray-600">{dateTime(order.createdAt)}</p>
             </div>
             <StatusBadge
-              label={orderLabels[order.status]}
+              label={orderStatusLabel(order)}
               tone={
                 order.status === 'COMPLETED'
                   ? 'green'
@@ -64,13 +64,14 @@ export default function OrdersPage() {
                 {shop.items.map((item) => `${item.productName} × ${item.quantity}`).join(', ')}
                 <span className="block text-xs text-gray-600">
                   {shippingMethodLabels[shop.shippingMethod]}
+                  {shop.shipment?.provider === 'AHAMOVE_STAGING' && ' · Ahamove Staging'}
                 </span>
               </li>
             ))}
           </ul>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm">
-              {paymentLabels[order.payment.status]} · <strong>{money(order.grandTotal)}</strong>
+              {buyerOrderPaymentLabel(order)} · <strong>{money(order.grandTotal)}</strong>
             </p>
             <Link href={`/orders/${order.id}`} className={secondaryLink}>
               Xem chi tiết

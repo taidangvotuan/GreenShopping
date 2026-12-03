@@ -18,7 +18,7 @@ import {
   simulatePasswordCheck,
   verifyPassword,
 } from '../../../common/utils/password.util';
-import type { Prisma } from '../../../generated/prisma/client';
+import { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import {
   AUDIT_ACTION,
@@ -299,6 +299,22 @@ export class AuthService {
     });
     if (!user) throw new UnauthorizedException('Tài khoản không tồn tại');
     return this.toAuthUser(user);
+  }
+
+  async updateProfile(userId: string, fullName: string): Promise<AuthUserDto> {
+    try {
+      const user = await this.prisma.user.update({
+        where: { id: userId, status: USER_STATUS.ACTIVE },
+        data: { fullName },
+        include: userWithAccessInclude,
+      });
+      return this.toAuthUser(user);
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+        throw new UnauthorizedException('Tài khoản không còn hoạt động');
+      }
+      throw error;
+    }
   }
 
   // ------------------------------------------------------------------

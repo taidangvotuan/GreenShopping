@@ -5,7 +5,7 @@ import {
   ForbiddenException,
   Injectable,
 } from '@nestjs/common';
-import { Prisma } from '../../../generated/prisma/client';
+import { PaymentMethod, Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import {
   PAYMENT_WINDOW_MS,
@@ -24,15 +24,20 @@ export class CheckoutService {
     private readonly payments: PaymentsService,
   ) {}
 
+  private get paymentMethods(): PaymentMethod[] {
+    return this.payments.mockEnabled ? [PaymentMethod.MOCK, PaymentMethod.COD] : [PaymentMethod.COD];
+  }
+
   async quote(userId: string, input: QuoteDto) {
     await this.payments.expirePending(userId);
-    return this.validation.quote(userId, input);
+    const quote = await this.validation.quote(userId, input);
+    return { ...quote, paymentMethods: this.paymentMethods };
   }
 
   async place(userId: string, input: CheckoutDto) {
     const { requestId, address, paymentMethod } = input;
     // SECURITY (NV-01): không tạo giao dịch MOCK khi cổng mô phỏng bị tắt — đơn sẽ không thể thanh toán
-    if (paymentMethod === 'MOCK' && !this.payments.mockEnabled) {
+    if (!this.paymentMethods.includes(paymentMethod)) {
       throw new ForbiddenException(
         'Thanh toán online mô phỏng đang tắt trong môi trường này. Vui lòng chọn thanh toán khi nhận hàng (COD).',
       );

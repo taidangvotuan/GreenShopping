@@ -52,14 +52,26 @@ export function MainHeader() {
           {user ? (
             <>
               {isCustomer && (
-                <Link href="/cart" className="flex items-center gap-1.5 font-semibold">
-                  <ShopIcon name="cart" /> Giỏ hàng
+                <Link
+                  href="/cart"
+                  aria-label={count > 0 ? `Giỏ hàng (${count})` : 'Giỏ hàng'}
+                  className="flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-lg px-2 font-semibold hover:bg-primary-50"
+                >
+                  <ShopIcon name="cart" />
+                  <span className="hidden sm:inline">Giỏ hàng</span>
                   {count > 0 ? ` (${count})` : ''}
                 </Link>
               )}
-              <div className="hidden items-center gap-2 sm:flex">
+              <Link
+                href="/account/profile"
+                aria-label={`Tài khoản của ${user.fullName}`}
+                aria-current={pathname === '/account/profile' ? 'page' : undefined}
+                className="flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-lg px-2 text-primary-900 hover:bg-primary-50"
+              >
                 <ShopIcon name="user" />
-                <span>{user.fullName}</span>
+                <span className="hidden max-w-36 truncate sm:inline">{user.fullName}</span>
+              </Link>
+              <div className="hidden sm:block">
                 <LogoutButton />
               </div>
             </>

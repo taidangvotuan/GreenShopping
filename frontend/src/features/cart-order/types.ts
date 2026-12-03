@@ -79,6 +79,7 @@ export interface Totals {
 
 export interface Quote extends Totals {
   grandTotal: number;
+  paymentMethods: PaymentMethod[];
   voucherCode: string | null;
   promotionError: string | null;
   /** Mức tiền hàng tối thiểu của voucher đang nhập (null nếu không có voucher hợp lệ). */
@@ -131,6 +132,7 @@ export interface PaymentSummary {
   status: PaymentStatus;
   expiresAt: string | null;
   resolvedAt: string | null;
+  codReconciledAt: string | null;
 }
 
 export interface OrderSummary {
@@ -144,13 +146,26 @@ export interface OrderSummary {
     shopName: string;
     status: ShipmentStatus;
     shippingMethod: ShippingMethod;
+    shipment?: Pick<ShipmentTracking, 'provider'> | null;
     items: { productName: string; quantity: number }[];
   }[];
+}
+
+export type ShipmentEventSource = 'SELLER' | 'SIMULATION' | 'MANUAL' | 'AHAMOVE';
+export type ShipmentProvider = 'SIMULATION' | 'AHAMOVE_STAGING';
+export type DispatchStatus = 'PENDING' | 'CREATING' | 'CREATED' | 'FAILED' | 'UNKNOWN';
+
+export interface ShipmentTracking {
+  trackingCode: string | null;
+  provider: ShipmentProvider | null;
+  dispatchStatus: DispatchStatus | null;
+  dispatchStartedAt: string | null;
 }
 
 export interface ShipmentEvent {
   id: number;
   status: ShipmentStatus;
+  source: ShipmentEventSource | null;
   note: string | null;
   createdAt: string;
 }
@@ -162,7 +177,7 @@ export interface SubOrder extends Totals {
   status: ShipmentStatus;
   ecoPackaging: boolean;
   shippingMethod: ShippingMethod;
-  shipment: { trackingCode: string } | null;
+  shipment: ShipmentTracking | null;
   history: ShipmentEvent[];
   items: {
     id: string;
@@ -194,6 +209,7 @@ export interface ManagedPayment extends PaymentSummary {
   id: string;
   amount: string;
   createdAt: string;
+  hasStagingShipment: boolean;
   masterOrder: { id: string; recipientName: string; status: OrderStatus };
   events: { id: number; status: PaymentStatus; createdAt: string }[];
 }
@@ -204,6 +220,9 @@ export interface ManagedShipment extends Pick<
 > {
   grandTotal: string;
   updatedAt: string;
-  masterOrder: DeliveryAddress & { id: string; payment: { method: PaymentMethod } };
+  masterOrder: DeliveryAddress & {
+    id: string;
+    payment: Pick<PaymentSummary, 'method' | 'codReconciledAt'>;
+  };
   items: { productName: string; quantity: number }[];
 }

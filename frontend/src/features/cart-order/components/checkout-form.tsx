@@ -26,6 +26,17 @@ import type {
 import { money, panel, PurchaseSteps, Summary } from './checkout-summary';
 import { ShippingMethodSelector } from './shipping-method-selector';
 
+const paymentDetails: Record<PaymentMethod, { title: string; description: string }> = {
+  MOCK: {
+    title: 'Thanh toán trực tuyến mô phỏng',
+    description: 'Hoàn tất trong 15 phút kể từ khi đặt hàng.',
+  },
+  COD: {
+    title: 'Thanh toán khi nhận hàng (COD)',
+    description: 'Thanh toán theo từng đơn giao đến.',
+  },
+};
+
 export function CheckoutForm({
   source,
   initialDiscounts,
@@ -37,7 +48,7 @@ export function CheckoutForm({
 }) {
   const { user } = useCurrentUser();
   const [discounts, setDiscounts] = useState(initialDiscounts);
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('MOCK');
+  const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<PaymentMethod | null>(null);
   const [shippingSelections, setShippingSelections] = useState(initialShippingSelections);
   const [ecoShopIds, setEcoShopIds] = useState<string[]>([]);
   const [selectedAddress, setSelectedAddress] = useState<string | null>(null);
@@ -77,8 +88,14 @@ export function CheckoutForm({
     },
   });
   const totals = quote.data;
+  const paymentMethods = totals?.paymentMethods ?? [];
+  const paymentMethod =
+    selectedPaymentMethod && paymentMethods.includes(selectedPaymentMethod)
+      ? selectedPaymentMethod
+      : paymentMethods[0];
   const valid =
     !!totals &&
+    !!paymentMethod &&
     !quote.isFetching &&
     !quote.isPlaceholderData &&
     !quote.isError &&
@@ -96,7 +113,7 @@ export function CheckoutForm({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!valid || !totals || order.isPending) return;
+    if (!valid || !totals || !paymentMethod || order.isPending) return;
     const form = new FormData(event.currentTarget);
     const field = (key: string) => String(form.get(key) ?? '').trim();
     const body = {
@@ -238,35 +255,27 @@ export function CheckoutForm({
             <h2 className="text-lg font-semibold" id="payment-heading">
               Phương thức thanh toán
             </h2>
+            {quote.isPending && <p role="status">Đang tải phương thức thanh toán…</p>}
+            {quote.isSuccess && !paymentMethods.length && (
+              <p role="status">Không có phương thức thanh toán khả dụng.</p>
+            )}
             <div role="radiogroup" aria-labelledby="payment-heading" className="space-y-3">
-              {(
-                [
-                  {
-                    value: 'MOCK',
-                    title: 'Thanh toán trực tuyến mô phỏng',
-                    description: 'Hoàn tất trong 15 phút kể từ khi đặt hàng.',
-                  },
-                  {
-                    value: 'COD',
-                    title: 'Thanh toán khi nhận hàng (COD)',
-                    description: 'Thanh toán theo từng đơn giao đến.',
-                  },
-                ] as const
-              ).map((method) => (
+              {paymentMethods.map((method) => (
                 <label
-                  key={method.value}
-                  className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 ${paymentMethod === method.value ? 'border-primary-600 bg-primary-100' : 'border-gray-200'}`}
+                  key={method}
+                  className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 ${paymentMethod === method ? 'border-primary-600 bg-primary-100' : 'border-gray-200'}`}
                 >
                   <input
                     type="radio"
                     name="payment"
                     className="mt-1 accent-primary-800"
-                    checked={paymentMethod === method.value}
-                    onChange={() => setPaymentMethod(method.value)}
+                    checked={paymentMethod === method}
+                    disabled={order.isPending}
+                    onChange={() => setSelectedPaymentMethod(method)}
                   />
                   <span>
-                    <span className="block text-sm font-semibold">{method.title}</span>
-                    <span className="text-xs text-gray-600">{method.description}</span>
+                    <span className="block text-sm font-semibold">{paymentDetails[method].title}</span>
+                    <span className="text-xs text-gray-600">{paymentDetails[method].description}</span>
                   </span>
                 </label>
               ))}

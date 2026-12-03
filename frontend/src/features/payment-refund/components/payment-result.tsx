@@ -17,7 +17,9 @@ import {
 } from '../../cart-order/components/checkout-summary';
 import {
   orderCode,
+  paymentDisplayStatus,
   paymentLabels,
+  paymentStatusLabel,
   StatusBadge,
 } from '../../cart-order/components/order-status-timeline';
 import { cartKey } from '../../cart-order/services/cart-api';
@@ -64,6 +66,7 @@ export function PaymentResult({ id }: { id: string }) {
   const payment = data.payment;
   const awaiting = data.status === 'AWAITING_PAYMENT' && payment.status === 'PENDING';
   const cod = payment.method === 'COD';
+  const displayPaymentStatus = paymentDisplayStatus(payment, data.grandTotal);
   const completed =
     payment.status === 'SUCCEEDED' ||
     (cod && (payment.status === 'PENDING' || payment.status === 'PENDING_MANUAL_RECONCILIATION'));
@@ -179,12 +182,8 @@ export function PaymentResult({ id }: { id: string }) {
             <ShopIcon name="package" />
           </div>
           <StatusBadge
-            label={
-              cod && payment.status === 'PENDING'
-                ? 'Thu tiền khi nhận hàng'
-                : paymentLabels[payment.status]
-            }
-            tone="green"
+            label={paymentStatusLabel(payment, data.grandTotal)}
+            tone={displayPaymentStatus === 'PENDING_MANUAL_RECONCILIATION' ? 'amber' : 'green'}
           />
           <h1 className="text-3xl font-bold">
             {cod ? 'Đặt hàng thành công' : 'Thanh toán thành công'}

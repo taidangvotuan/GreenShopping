@@ -17,10 +17,6 @@ import { ProductImagesService } from './products/product-images.service';
 import { ProductSearchService } from './products/product-search.service';
 import { ProductsController } from './products/products.controller';
 import { ProductsService } from './products/products.service';
-import { SellerProductsController } from './products/seller-products.controller';
-import { SellerProductsService } from './products/seller-products.service';
-import { ShopApprovalController } from './shop-approval/shop-approval.controller';
-import { ShopApprovalService } from './shop-approval/shop-approval.service';
 import { ShopsController } from './shops/shops.controller';
 import { ShopsService } from './shops/shops.service';
 
@@ -33,33 +29,7 @@ import { ShopsService } from './shops/shops.service';
  *  - UC-22: tạm gỡ / khôi phục sản phẩm vi phạm.
  */
 @Module({
-  controllers: [
-    ProductsController,
-    CategoriesController,
-    CertificationsController,
-    GreenCriteriaController,
-    ShopsController,
-    ShopApprovalController,
-    SellerProductsController,
-    SellerGreenDossierController,
-    GreenModerationController,
-  ],
-  providers: [
-    ProductsService,
-    ProductSearchService,
-    CategoriesService,
-    CertificationsService,
-    GreenCriteriaService,
-    GreenEvaluationService,
-    GreenExpiryScheduler,
-    ShopsService,
-    ShopApprovalService,
-    SellerProductsService,
-    ProductImagesService,
-    GreenDossierService,
-    CertificationModerationService,
-    ProductModerationService,
-    ShopOwnershipGuard,
-  ],
+  controllers: [ProductsController, ShopsController],
+  providers: [ProductsService, ProductSearchService, ShopsService],
 })
 export class ShopProductModule {}

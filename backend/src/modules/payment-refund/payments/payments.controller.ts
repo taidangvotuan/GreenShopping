@@ -3,6 +3,7 @@ import {
   Controller,
   DefaultValuePipe,
   Get,
+  HttpCode,
   NotFoundException,
   Param,
   ParseEnumPipe,
@@ -31,6 +32,16 @@ export class PaymentsController {
     @Query('status', new ParseEnumPipe(PaymentStatus, { optional: true })) status?: PaymentStatus,
   ) {
     return this.service.manage(Math.max(1, Math.min(100_000, page)), status);
+  }
+
+  @Roles('ADMIN')
+  @Post(':orderId/reconcile-cod')
+  @HttpCode(200)
+  reconcileCod(
+    @CurrentUser('userId') adminId: string,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+  ) {
+    return this.service.reconcileCod(orderId, adminId);
   }
 
   @Roles('CUSTOMER')

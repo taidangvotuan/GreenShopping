@@ -3,11 +3,13 @@ import {
   Controller,
   DefaultValuePipe,
   Get,
+  HttpCode,
   Param,
   ParseEnumPipe,
   ParseIntPipe,
   ParseUUIDPipe,
   Patch,
+  Post,
   Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
@@ -41,5 +43,11 @@ export class ShipmentsController {
     @Body() input: UpdateShipmentStatusDto,
   ) {
     return this.service.update(user, id, input);
+  }
+
+  @Post(':subOrderId/dispatch')
+  @HttpCode(200)
+  dispatch(@CurrentUser() user: AuthenticatedUser, @Param('subOrderId', ParseUUIDPipe) id: string) {
+    return this.service.dispatch(user, id);
   }
 }

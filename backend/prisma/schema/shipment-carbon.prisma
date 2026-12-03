@@ -1,11 +1,35 @@
 model Shipment {
-  id           String   @id @default(uuid()) @map("shipment_id") @db.Char(36)
-  subOrderId   String   @unique @map("sub_order_id") @db.Char(36)
-  trackingCode String   @unique @map("tracking_code") @db.VarChar(50)
-  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamp(3)
-  subOrder     SubOrder @relation(fields: [subOrderId], references: [id], onDelete: Restrict)
+  id                String                 @id @default(uuid()) @map("shipment_id") @db.Char(36)
+  subOrderId        String                 @unique @map("sub_order_id") @db.Char(36)
+  trackingCode      String?                @unique @map("tracking_code") @db.VarChar(80)
+  provider          ShipmentProvider       @default(SIMULATION)
+  dispatchStatus    ShipmentDispatchStatus @default(CREATED) @map("dispatch_status")
+  dispatchStartedAt DateTime?              @map("dispatch_started_at") @db.Timestamp(3)
+  providerStatusAt  DateTime?              @map("provider_status_at") @db.Timestamp(3)
+  createdAt         DateTime               @default(now()) @map("created_at") @db.Timestamp(3)
+  subOrder          SubOrder               @relation(fields: [subOrderId], references: [id], onDelete: Restrict)
 
   @@map("shipment")
+}
+
+enum ShipmentProvider {
+  SIMULATION
+  AHAMOVE_STAGING
+}
+
+enum ShipmentDispatchStatus {
+  PENDING
+  CREATING
+  CREATED
+  FAILED
+  UNKNOWN
+}
+
+enum ShipmentEventSource {
+  SELLER
+  SIMULATION
+  MANUAL
+  AHAMOVE
 }
 
 model OrderStatusEvent {
@@ -13,6 +37,7 @@ model OrderStatusEvent {
   subOrderId  String         @map("sub_order_id") @db.Char(36)
   actorUserId String?        @map("actor_user_id") @db.Char(36)
   status      SubOrderStatus
+  source      ShipmentEventSource?
   note        String?        @db.VarChar(500)
   createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamp(3)
   subOrder    SubOrder       @relation(fields: [subOrderId], references: [id], onDelete: Restrict)

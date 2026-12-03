@@ -1,51 +1,77 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
+import { ApiBearerAuth, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
-import { ResponseMessage } from '../../../common/decorators/response-message.decorator';
+import { Public } from '../../../common/decorators/public.decorator';
 import { Roles } from '../../../common/decorators/roles.decorator';
-import { ShopOwnershipGuard } from '../../../common/guards/shop-ownership.guard';
-import type { AuthenticatedUser } from '../../../common/interfaces/authenticated-request.interface';
+import { ReviewShopDto } from '../shop-approval/dto/review-shop.dto';
 import { CreateShopDto } from './dto/create-shop.dto';
+import { OwnShopResponseDto, ShopResponseDto } from './dto/shop-response.dto';
 import { UpdateShopDto } from './dto/update-shop.dto';
 import { ShopsService } from './shops.service';
 
-/**
- * UC-15: Customer/Seller đăng ký mở shop (PENDING) và chủ shop cập nhật thông tin shop.
- * Customer được đăng ký vì vai trò SELLER chỉ được cấp khi Staff duyệt shop đầu tiên.
- */
 @ApiTags('Shops')
-@ApiBearerAuth()
 @Controller('shops')
 export class ShopsController {
-  constructor(private readonly service: ShopsService) {}
+  constructor(private readonly shops: ShopsService) {}
 
-  @Roles('CUSTOMER', 'SELLER')
-  @Post()
-  @ResponseMessage('Đã gửi hồ sơ mở shop, vui lòng chờ duyệt')
-  @ApiOperation({ summary: 'Đăng ký mở shop (PENDING)' })
-  @ApiResponse({ status: 409, description: 'Slug đã dùng hoặc đã có hồ sơ chờ duyệt' })
-  register(@CurrentUser() user: AuthenticatedUser, @Body() dto: CreateShopDto) {
-    return this.service.register(user, dto);
-  }
-
-  @Roles('CUSTOMER', 'SELLER', 'ADMIN')
   @Get('mine')
-  @ApiOperation({ summary: 'Shop của tôi (mọi trạng thái) kèm lý do từ chối và số sản phẩm' })
-  mine(@CurrentUser() user: AuthenticatedUser) {
-    return this.service.mine(user);
+  @Roles('SELLER')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Danh sách cửa hàng của người bán đang đăng nhập' })
+  @ApiOkResponse({ type: [OwnShopResponseDto] })
+  mine(@CurrentUser('userId') ownerId: string) {
+    return this.shops.mine(ownerId);
   }
 
-  @Roles('CUSTOMER', 'SELLER', 'ADMIN')
-  @UseGuards(ShopOwnershipGuard)
+  @Get('pending')
+  @Roles('ADMIN', 'STAFF')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Danh sách cửa hàng đang chờ duyệt' })
+  @ApiOkResponse({ type: [ShopResponseDto] })
+  pending() {
+    return this.shops.pending();
+  }
+
+  @Get(':shopId')
+  @Public()
+  @ApiOperation({ summary: 'Thông tin công khai của cửa hàng đã được duyệt' })
+  @ApiOkResponse({ type: ShopResponseDto })
+  publicDetail(@Param('shopId', ParseUUIDPipe) id: string) {
+    return this.shops.publicDetail(id);
+  }
+
+  @Post()
+  @Roles('SELLER')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Gửi hồ sơ cửa hàng mới để chờ duyệt' })
+  @ApiCreatedResponse({ type: ShopResponseDto })
+  create(@CurrentUser('userId') ownerId: string, @Body() dto: CreateShopDto) {
+    return this.shops.create(ownerId, dto);
+  }
+
   @Patch(':shopId')
-  @ResponseMessage('Đã cập nhật thông tin shop')
-  @ApiOperation({ summary: 'Cập nhật thông tin shop (REJECTED → tự gửi duyệt lại)' })
-  @ApiResponse({ status: 403, description: 'Không phải chủ shop' })
+  @Roles('SELLER')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Cập nhật cửa hàng của mình. Lưu lại hồ sơ bị từ chối sẽ gửi duyệt lại.' })
+  @ApiOkResponse({ type: ShopResponseDto })
   update(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param('shopId', ParseUUIDPipe) shopId: string,
+    @CurrentUser('userId') ownerId: string,
+    @Param('shopId', ParseUUIDPipe) id: string,
     @Body() dto: UpdateShopDto,
   ) {
-    return this.service.update(user, shopId, dto);
+    return this.shops.update(ownerId, id, dto);
+  }
+
+  @Patch(':shopId/review')
+  @Roles('ADMIN', 'STAFF')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Duyệt hoặc từ chối hồ sơ cửa hàng' })
+  @ApiOkResponse({ type: ShopResponseDto })
+  review(
+    @CurrentUser('userId') actorUserId: string,
+    @Param('shopId', ParseUUIDPipe) id: string,
+    @Body() dto: ReviewShopDto,
+  ) {
+    return this.shops.review(actorUserId, id, dto);
   }
 }
