@@ -539,23 +539,28 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
       target: string,
       expectedStatus: string,
       status: string,
-      context?: { source: 'SELLER' | 'SIMULATION' | 'MANUAL'; note?: string },
+      context?: { override?: boolean; note?: string },
     ) => api('patch', `/shipments/${target}/status`, token)
       .send({ expectedStatus, status, ...context });
     const reconcile = (token: string) => api('post', `/payments/${id}/reconcile-cod`, token);
     await move(outsider, first.id, 'PROCESSING', 'READY').expect(404);
-    await move(staff, second.id, 'PROCESSING', 'READY', { source: 'SIMULATION' }).expect(400);
-    await move(staff, second.id, 'PROCESSING', 'READY', { source: 'MANUAL' }).expect(400);
+    // Server tự suy ra nguồn: client gửi source → 400; Staff đổi READY phải bật override và ghi lý do
+    await api('patch', `/shipments/${second.id}/status`, staff)
+      .send({ expectedStatus: 'PROCESSING', status: 'READY', source: 'MANUAL', note: 'Thử' })
+      .expect(400);
+    await move(staff, second.id, 'PROCESSING', 'READY').expect(403);
+    await move(staff, second.id, 'PROCESSING', 'READY', { override: true }).expect(400);
     await reconcile(admin).expect(409);
-    for (const [target, token, context] of [
-      [first.id, seller, { source: 'SELLER' }],
-      [second.id, staff, { source: 'MANUAL', note: 'Hỗ trợ người bán bàn giao đơn.' }],
+    for (const [target, token, context, source] of [
+      [first.id, seller, {}, 'SELLER'],
+      [second.id, staff, { override: true, note: 'Hỗ trợ người bán bàn giao đơn.' }, 'MANUAL'],
     ] as const) {
       const ready = await move(token, target, 'PROCESSING', 'READY', context).expect(200);
       expect(ready.body.data.shipment.trackingCode).toMatch(/^SIM-/);
-      expect(ready.body.data.history.at(-1).source).toBe(context.source);
-      await move(seller, target, 'READY', 'IN_TRANSIT', { source: 'SIMULATION' }).expect(403);
-      const picked = await move(staff, target, 'READY', 'IN_TRANSIT', { source: 'SIMULATION' }).expect(200);
+      expect(ready.body.data.history.at(-1).source).toBe(source);
+      await move(seller, target, 'READY', 'IN_TRANSIT').expect(403);
+      await move(seller, target, 'READY', 'IN_TRANSIT', { override: true, note: 'Thử' }).expect(403);
+      const picked = await move(staff, target, 'READY', 'IN_TRANSIT').expect(200);
       expect(picked.body.data.history.at(-1).source).toBe('SIMULATION');
       await move(staff, target, 'IN_TRANSIT', 'OUT_FOR_DELIVERY').expect(200);
     }
@@ -666,7 +671,7 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
         return { orderId: carrierId, trackingNumber: partnerOrderId, trackingUrl: null };
       });
       const result = await api('patch', `/shipments/${subOrderId}/status`, seller)
-        .send({ expectedStatus: 'PROCESSING', status: 'READY', source: 'SELLER' })
+        .send({ expectedStatus: 'PROCESSING', status: 'READY' })
         .expect(200);
       expect(result.body.data).toMatchObject({
         status: 'IN_TRANSIT',
@@ -676,7 +681,7 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
       await api('post', `/shipments/${subOrderId}/dispatch`, seller).expect(200);
       expect(adapter.createOrder).toHaveBeenCalledTimes(1);
       await api('patch', `/shipments/${subOrderId}/status`, staff)
-        .send({ expectedStatus: 'IN_TRANSIT', status: 'OUT_FOR_DELIVERY', source: 'SIMULATION' })
+        .send({ expectedStatus: 'IN_TRANSIT', status: 'OUT_FOR_DELIVERY' })
         .expect(409);
 
       await api('post', callbackPath).send(delivered).expect(401);
@@ -746,6 +751,57 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
       expect(adapter.findOrderByTrackingNumber).not.toHaveBeenCalled();
       expect(await db.shipment.findUniqueOrThrow({ where: { subOrderId } })).toMatchObject({
         trackingCode: carrierId, dispatchStatus: 'CREATED',
+      });
+    });
+
+    it('vận đơn kẹt được Admin/Staff chuyển sang giao mô phỏng, webhook cũ bị bỏ qua', async () => {
+      const { buyer, orderId, subOrderId } = await placeOrder();
+      const carrierId = `AHD${run.replace(/-/g, '').toUpperCase()}`;
+      adapter.createOrder.mockResolvedValueOnce({
+        orderId: carrierId, trackingNumber: subOrderId, trackingUrl: null,
+      });
+      const fallback = (token: string, note?: string) =>
+        api('post', `/shipments/${subOrderId}/fallback-simulation`, token).send(note === undefined ? {} : { note });
+
+      await api('patch', `/shipments/${subOrderId}/status`, seller)
+        .send({ expectedStatus: 'PROCESSING', status: 'READY' })
+        .expect(200);
+      // Vận đơn vừa tạo, chưa lỗi và chưa quá 1 giờ → chưa được chuyển
+      await fallback(staff, 'Chưa có tài xế').expect(409);
+      await db.shipment.update({
+        where: { subOrderId }, data: { createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000) },
+      });
+      await fallback(seller, 'Chưa có tài xế').expect(403);
+      await fallback(staff).expect(400);
+      await fallback(staff, '   ').expect(400);
+      const moved = await fallback(staff, 'Chưa có tài xế sau 2 giờ').expect(200);
+      expect(moved.body.data).toMatchObject({
+        status: 'READY',
+        shipment: { provider: 'SIMULATION', trackingCode: `SIM-${subOrderId.toUpperCase()}` },
+      });
+      expect(moved.body.data.history.at(-1)).toMatchObject({
+        status: 'READY',
+        source: 'MANUAL',
+        note: `Chuyển sang giao mô phỏng (vận đơn Ahamove cũ: ${carrierId}). Lý do: Chưa có tài xế sau 2 giờ`,
+      });
+      await fallback(staff, 'Lần hai').expect(409);
+
+      // Webhook của vận đơn Ahamove cũ không còn tác dụng
+      await sendCallback({ _id: carrierId, status: 'COMPLETED', complete_time: Math.floor(Date.now() / 1000) })
+        .expect(200);
+      expect((await db.subOrder.findUniqueOrThrow({ where: { id: subOrderId } })).status).toBe('READY');
+
+      for (const [from, to] of [
+        ['READY', 'IN_TRANSIT'], ['IN_TRANSIT', 'OUT_FOR_DELIVERY'], ['OUT_FOR_DELIVERY', 'DELIVERED'],
+      ]) {
+        await api('patch', `/shipments/${subOrderId}/status`, staff)
+          .send({ expectedStatus: from, status: to })
+          .expect(200);
+      }
+      const detail = await api('get', `/orders/${orderId}`, buyer.token).expect(200);
+      expect(detail.body.data).toMatchObject({
+        status: 'COMPLETED',
+        payment: { status: 'PENDING_MANUAL_RECONCILIATION' },
       });
     });
   });

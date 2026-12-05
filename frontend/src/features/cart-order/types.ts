@@ -163,6 +163,7 @@ export interface ShipmentTracking {
   provider: ShipmentProvider | null;
   dispatchStatus: DispatchStatus | null;
   dispatchStartedAt: string | null;
+  createdAt: string;
 }
 
 export interface ShipmentEvent {

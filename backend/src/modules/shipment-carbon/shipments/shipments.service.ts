@@ -23,6 +23,7 @@ export const trackingSelect = {
   provider: true,
   dispatchStatus: true,
   dispatchStartedAt: true,
+  createdAt: true,
 } as const;
 
 const include = {
@@ -52,8 +53,38 @@ const ahamoveTransitions: Partial<Record<SubOrderStatus, readonly SubOrderStatus
 };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** Vận đơn Ahamove ở READY lâu hơn mốc này được phép chuyển sang giao mô phỏng. */
+export const AHAMOVE_FALLBACK_AFTER_MS = 60 * 60 * 1000;
+
 function isOperator(user: AuthenticatedUser) {
   return user.roles.includes('ADMIN') || user.roles.includes('STAFF');
+}
+
+/**
+ * Server tự suy ra nguồn của mốc giao hàng để nhật ký luôn phản ánh đúng ai đã làm gì:
+ * - override → MANUAL (ADMIN/STAFF, bắt buộc lý do);
+ * - READY → SELLER (chỉ người bán của shop);
+ * - các mốc vận chuyển còn lại → SIMULATION (ADMIN/STAFF đóng vai đơn vị vận chuyển).
+ */
+function resolveSource(user: AuthenticatedUser, input: UpdateShipmentStatusDto): ShipmentEventSource {
+  if (input.override) {
+    if (!isOperator(user)) {
+      throw new ForbiddenException('Chỉ Admin hoặc Staff được cập nhật ngoại lệ.');
+    }
+    return 'MANUAL';
+  }
+  if (input.status === 'READY') {
+    if (!user.roles.includes('SELLER')) {
+      throw new ForbiddenException(
+        'Việc xác nhận sẵn sàng thuộc về người bán. Dùng cập nhật ngoại lệ kèm lý do nếu cần hỗ trợ thay.',
+      );
+    }
+    return 'SELLER';
+  }
+  if (!isOperator(user)) {
+    throw new ForbiddenException('Bạn không có quyền thực hiện mốc giao hàng này.');
+  }
+  return 'SIMULATION';
 }
 
 function scope(user: AuthenticatedUser, source?: ShipmentEventSource): Prisma.SubOrderWhereInput {
@@ -87,16 +118,7 @@ export class ShipmentsService {
   }
 
   async update(user: AuthenticatedUser, id: string, input: UpdateShipmentStatusDto) {
-    const isSeller = user.roles.includes('SELLER');
-    const source = input.source ?? (
-      input.status !== 'READY' ? 'SIMULATION' : isSeller ? 'SELLER' : 'MANUAL'
-    );
-    if (source === 'AHAMOVE' || (source === 'SELLER' ? !isSeller || input.status !== 'READY' : !isOperator(user))) {
-      throw new ForbiddenException('Bạn không có quyền thực hiện mốc giao hàng này.');
-    }
-    if (source === 'SIMULATION' && input.status === 'READY') {
-      throw new BadRequestException('Người bán cần xác nhận sẵn sàng trước khi mô phỏng giao hàng.');
-    }
+    const source = resolveSource(user, input);
     const orderScope = scope(user, source);
     const target = await this.db.subOrder.findFirst({
       where: { id, ...orderScope },
@@ -189,6 +211,77 @@ export class ShipmentsService {
     const event = await this.ahamove.dispatch(id);
     if (event) await this.applyAhamoveStatus(event);
     return this.detail(this.db, id);
+  }
+
+  /**
+   * Lối thoát khi vận đơn Ahamove Staging bị kẹt: ADMIN/STAFF chuyển đơn con sang giao mô phỏng.
+   * Chỉ áp dụng khi đơn còn ở READY và việc tạo vận đơn đã thất bại hoặc đã chờ quá
+   * AHAMOVE_FALLBACK_AFTER_MS. Sau khi chuyển, webhook Ahamove của vận đơn cũ bị bỏ qua vì
+   * applyAhamoveStatus chỉ tìm vận đơn có provider AHAMOVE_STAGING.
+   */
+  async fallbackToSimulation(user: AuthenticatedUser, id: string, reason: string) {
+    if (!isOperator(user)) {
+      throw new ForbiddenException('Chỉ Admin hoặc Staff được chuyển vận đơn sang giao mô phỏng.');
+    }
+    const note = reason.trim();
+    if (!note) throw new BadRequestException('Vui lòng ghi lý do chuyển sang giao mô phỏng.');
+    const target = await this.db.subOrder.findUnique({ where: { id }, select: { masterOrderId: true } });
+    if (!target) throw new NotFoundException('Không tìm thấy đơn con trong phạm vi quản lý.');
+
+    return this.db.$transaction(
+      async (db) => {
+        await db.$queryRaw`SELECT master_order_id FROM master_order WHERE master_order_id = ${target.masterOrderId} FOR UPDATE`;
+        const order = await db.subOrder.findUnique({
+          where: { id },
+          select: {
+            status: true,
+            shipment: {
+              select: { id: true, provider: true, dispatchStatus: true, trackingCode: true, createdAt: true },
+            },
+          },
+        });
+        const shipment = order?.shipment;
+        if (!order || !shipment || shipment.provider !== 'AHAMOVE_STAGING') {
+          throw new ConflictException('Đơn con này không có vận đơn Ahamove Staging.');
+        }
+        if (order.status !== 'READY') {
+          throw new ConflictException('Chỉ chuyển được vận đơn Ahamove đang chờ lấy hàng.');
+        }
+        const stuck =
+          shipment.dispatchStatus === 'FAILED' ||
+          shipment.createdAt.getTime() + AHAMOVE_FALLBACK_AFTER_MS <= Date.now();
+        if (!stuck) {
+          throw new ConflictException(
+            'Vận đơn Ahamove chưa lỗi và chưa chờ quá 1 giờ nên chưa thể chuyển sang giao mô phỏng.',
+          );
+        }
+
+        const previous = shipment.trackingCode ? ` (vận đơn Ahamove cũ: ${shipment.trackingCode})` : '';
+        await db.subOrder.update({
+          where: { id },
+          data: {
+            history: {
+              create: {
+                status: 'READY',
+                source: 'MANUAL',
+                actorUserId: user.userId,
+                note: `Chuyển sang giao mô phỏng${previous}. Lý do: ${note}`,
+              },
+            },
+            shipment: {
+              update: {
+                provider: 'SIMULATION',
+                trackingCode: `SIM-${id.toUpperCase()}`,
+                dispatchStatus: 'CREATED',
+                providerStatusAt: null,
+              },
+            },
+          },
+        });
+        return this.detail(db, id);
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+    );
   }
 
   async applyAhamoveStatus(event: AhamoveWebhookEvent): Promise<void> {

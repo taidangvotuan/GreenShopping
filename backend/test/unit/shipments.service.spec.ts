@@ -1,7 +1,15 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import type { AuthenticatedUser } from '../../src/common/interfaces/authenticated-request.interface';
 import type { AhamoveDispatchService } from '../../src/modules/shipment-carbon/shipments/ahamove-dispatch.service';
-import { ShipmentsService } from '../../src/modules/shipment-carbon/shipments/shipments.service';
+import {
+  AHAMOVE_FALLBACK_AFTER_MS,
+  ShipmentsService,
+} from '../../src/modules/shipment-carbon/shipments/shipments.service';
 import type { PrismaService } from '../../src/prisma/prisma.service';
 
 const SUB_ORDER_ID = '4e5f6a7b-8c9d-4e0f-9a1b-2c3d4e5f6a7b';
@@ -15,6 +23,8 @@ const staff: AuthenticatedUser = {
   jti: '3f9c5a8e-1d2b-4c6f-8a7e-9b0c1d2e3f40',
   tokenExpiresAt: new Date('2030-01-01T00:00:00.000Z'),
 };
+const seller: AuthenticatedUser = { ...staff, email: 'seller@test.greenshopping.vn', roles: ['SELLER'] };
+const admin: AuthenticatedUser = { ...staff, email: 'admin@test.greenshopping.vn', roles: ['ADMIN'] };
 
 function setup(options: {
   status: string;
@@ -103,7 +113,9 @@ describe('ShipmentsService.update — đồng bộ thanh toán ↔ giao hàng', 
     });
 
     await expect(
-      service.update(staff, SUB_ORDER_ID, { expectedStatus: 'PROCESSING', status: 'READY' }),
+      service.update(staff, SUB_ORDER_ID, {
+        expectedStatus: 'PROCESSING', status: 'READY', override: true, note: 'Hỗ trợ người bán.',
+      }),
     ).rejects.toBeInstanceOf(ConflictException);
     expect(db.subOrder.update).not.toHaveBeenCalled();
   });
@@ -116,8 +128,159 @@ describe('ShipmentsService.update — đồng bộ thanh toán ↔ giao hàng', 
     });
 
     await expect(
-      service.update(staff, SUB_ORDER_ID, { expectedStatus: 'PROCESSING', status: 'READY' }),
+      service.update(staff, SUB_ORDER_ID, {
+        expectedStatus: 'PROCESSING', status: 'READY', override: true, note: 'Hỗ trợ người bán.',
+      }),
     ).rejects.toBeInstanceOf(NotFoundException);
     expect(db.subOrder.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('ShipmentsService.update — server tự xác định nguồn mốc giao hàng', () => {
+  const paidCod = { method: 'COD', status: 'PENDING' };
+  const lastHistory = (db: ReturnType<typeof setup>['db']) =>
+    db.subOrder.update.mock.calls[0][0].data.history.create;
+
+  it('người bán xác nhận READY → nguồn SELLER, nhật ký ghi đúng người thao tác', async () => {
+    const { service, db } = setup({ status: 'PROCESSING', payment: paidCod, siblings: ['READY'] });
+    await service.update(seller, SUB_ORDER_ID, { expectedStatus: 'PROCESSING', status: 'READY' });
+    expect(lastHistory(db)).toMatchObject({ status: 'READY', source: 'SELLER', actorUserId: seller.userId });
+  });
+
+  it('Staff đổi READY mà không bật override → 403, không đụng DB', async () => {
+    const { service, db } = setup({ status: 'PROCESSING', payment: paidCod, siblings: ['PROCESSING'] });
+    await expect(
+      service.update(staff, SUB_ORDER_ID, { expectedStatus: 'PROCESSING', status: 'READY' }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(db.subOrder.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('người bán không được bật override hay mô phỏng vận chuyển → 403', async () => {
+    const { service } = setup({ status: 'READY', payment: paidCod, siblings: ['READY'] });
+    await expect(
+      service.update(seller, SUB_ORDER_ID, { expectedStatus: 'READY', status: 'IN_TRANSIT' }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      service.update(seller, SUB_ORDER_ID, {
+        expectedStatus: 'READY', status: 'IN_TRANSIT', override: true, note: 'Thử',
+      }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('Staff không bật override → nguồn SIMULATION', async () => {
+    const { service, db } = setup({ status: 'READY', payment: paidCod, siblings: ['IN_TRANSIT'] });
+    await service.update(staff, SUB_ORDER_ID, { expectedStatus: 'READY', status: 'IN_TRANSIT' });
+    expect(lastHistory(db)).toMatchObject({ source: 'SIMULATION', actorUserId: staff.userId });
+  });
+
+  it.each([staff, admin])('override của %p → MANUAL, bắt buộc có lý do', async (operator) => {
+    const missing = setup({ status: 'READY', payment: paidCod, siblings: ['IN_TRANSIT'] });
+    await expect(
+      missing.service.update(operator, SUB_ORDER_ID, {
+        expectedStatus: 'READY', status: 'IN_TRANSIT', override: true,
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(missing.db.subOrder.update).not.toHaveBeenCalled();
+
+    const { service, db } = setup({ status: 'READY', payment: paidCod, siblings: ['IN_TRANSIT'] });
+    await service.update(operator, SUB_ORDER_ID, {
+      expectedStatus: 'READY', status: 'IN_TRANSIT', override: true, note: 'Đã gọi tài xế xác nhận.',
+    });
+    expect(lastHistory(db)).toMatchObject({
+      source: 'MANUAL', actorUserId: operator.userId, note: 'Đã gọi tài xế xác nhận.',
+    });
+  });
+});
+
+describe('ShipmentsService.fallbackToSimulation — lối thoát cho vận đơn Ahamove bị kẹt', () => {
+  function setupFallback(order: {
+    status: string;
+    shipment: { provider: string; dispatchStatus: string; trackingCode: string | null; createdAt: Date } | null;
+  }) {
+    const db = {
+      $queryRaw: jest.fn(),
+      subOrder: {
+        findUnique: jest
+          .fn()
+          .mockResolvedValueOnce({ masterOrderId: MASTER_ORDER_ID })
+          .mockResolvedValueOnce({
+            status: order.status,
+            shipment: order.shipment && { id: 'shipment-1', ...order.shipment },
+          }),
+        update: jest.fn(),
+        findUniqueOrThrow: jest.fn().mockResolvedValue({ id: SUB_ORDER_ID }),
+      },
+    };
+    Object.assign(db, { $transaction: jest.fn((fn: (client: typeof db) => unknown) => fn(db)) });
+    const service = new ShipmentsService(
+      db as unknown as PrismaService,
+      { enabled: true } as AhamoveDispatchService,
+    );
+    return { service, db };
+  }
+  const ahamove = (dispatchStatus: string, ageMs: number, trackingCode: string | null = null) => ({
+    provider: 'AHAMOVE_STAGING',
+    dispatchStatus,
+    trackingCode,
+    createdAt: new Date(Date.now() - ageMs),
+  });
+
+  it('vận đơn FAILED → chuyển ngay sang SIMULATION, ghi MANUAL kèm lý do', async () => {
+    const { service, db } = setupFallback({ status: 'READY', shipment: ahamove('FAILED', 0) });
+    await service.fallbackToSimulation(staff, SUB_ORDER_ID, '  Ahamove từ chối tạo vận đơn  ');
+    const { data } = db.subOrder.update.mock.calls[0][0];
+    expect(data.shipment.update).toEqual({
+      provider: 'SIMULATION',
+      trackingCode: `SIM-${SUB_ORDER_ID.toUpperCase()}`,
+      dispatchStatus: 'CREATED',
+      providerStatusAt: null,
+    });
+    expect(data.history.create).toEqual({
+      status: 'READY',
+      source: 'MANUAL',
+      actorUserId: staff.userId,
+      note: 'Chuyển sang giao mô phỏng. Lý do: Ahamove từ chối tạo vận đơn',
+    });
+  });
+
+  it('vận đơn đã tạo nhưng READY quá 1 giờ → được chuyển, giữ lại mã Ahamove cũ trong nhật ký', async () => {
+    const { service, db } = setupFallback({
+      status: 'READY',
+      shipment: ahamove('CREATED', AHAMOVE_FALLBACK_AFTER_MS + 1_000, 'AHA123'),
+    });
+    await service.fallbackToSimulation(admin, SUB_ORDER_ID, 'Không có tài xế nhận đơn');
+    expect(db.subOrder.update.mock.calls[0][0].data.history.create.note).toBe(
+      'Chuyển sang giao mô phỏng (vận đơn Ahamove cũ: AHA123). Lý do: Không có tài xế nhận đơn',
+    );
+  });
+
+  it('vận đơn chưa lỗi và chưa quá 1 giờ → 409', async () => {
+    const { service, db } = setupFallback({ status: 'READY', shipment: ahamove('CREATED', 60_000) });
+    await expect(service.fallbackToSimulation(admin, SUB_ORDER_ID, 'Thử')).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    expect(db.subOrder.update).not.toHaveBeenCalled();
+  });
+
+  it('đơn đã rời READY hoặc không phải vận đơn Ahamove → 409', async () => {
+    for (const order of [
+      { status: 'IN_TRANSIT', shipment: ahamove('FAILED', 0) },
+      { status: 'READY', shipment: { ...ahamove('CREATED', 0), provider: 'SIMULATION' } },
+      { status: 'READY', shipment: null },
+    ]) {
+      const { service, db } = setupFallback(order);
+      await expect(service.fallbackToSimulation(admin, SUB_ORDER_ID, 'Thử')).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+      expect(db.subOrder.update).not.toHaveBeenCalled();
+    }
+  });
+
+  it('người bán không được dùng lối thoát này → 403', async () => {
+    const { service, db } = setupFallback({ status: 'READY', shipment: ahamove('FAILED', 0) });
+    await expect(service.fallbackToSimulation(seller, SUB_ORDER_ID, 'Thử')).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    expect(db.subOrder.findUnique).not.toHaveBeenCalled();
   });
 });

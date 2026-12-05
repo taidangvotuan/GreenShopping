@@ -17,7 +17,7 @@ import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { Roles } from '../../../common/decorators/roles.decorator';
 import type { AuthenticatedUser } from '../../../common/interfaces/authenticated-request.interface';
 import { SubOrderStatus } from '../../../generated/prisma/client';
-import { UpdateShipmentStatusDto } from './dto/update-shipment-status.dto';
+import { FallbackToSimulationDto, UpdateShipmentStatusDto } from './dto/update-shipment-status.dto';
 import { ShipmentsService } from './shipments.service';
 
 @ApiTags('Shipments')
@@ -49,5 +49,16 @@ export class ShipmentsController {
   @HttpCode(200)
   dispatch(@CurrentUser() user: AuthenticatedUser, @Param('subOrderId', ParseUUIDPipe) id: string) {
     return this.service.dispatch(user, id);
+  }
+
+  @Roles('ADMIN', 'STAFF')
+  @Post(':subOrderId/fallback-simulation')
+  @HttpCode(200)
+  fallbackToSimulation(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('subOrderId', ParseUUIDPipe) id: string,
+    @Body() input: FallbackToSimulationDto,
+  ) {
+    return this.service.fallbackToSimulation(user, id, input.note);
   }
 }

@@ -44,6 +44,8 @@ const filters: ShipmentStatus[] = [
 ];
 type UpdateSource = Exclude<ShipmentEventSource, 'AHAMOVE'>;
 const lookupDelayMs = 60_000;
+// Khớp AHAMOVE_FALLBACK_AFTER_MS ở backend (shipments.service.ts).
+const fallbackAfterMs = 60 * 60 * 1000;
 
 export function ShipmentManagement({ view }: { view: 'seller' | 'operations' }) {
   const { user } = useCurrentUser();
@@ -144,8 +146,14 @@ function ShipmentRow({
       status: ShipmentStatus;
       source: UpdateSource;
       note: string;
-    }) => shipmentApi.update(shipment.id, shipment.status, status, source, note),
+    }) =>
+      shipmentApi.update(shipment.id, shipment.status, status, source === 'MANUAL', note),
     onSuccess: () => setManual(false),
+    onSettled: refresh,
+  });
+  const fallback = useMutation({
+    mutationFn: (note: string) => shipmentApi.fallbackToSimulation(shipment.id, note),
+    onMutate: () => update.reset(),
     onSettled: refresh,
   });
   const dispatch = useMutation({
@@ -167,6 +175,13 @@ function ShipmentRow({
     shipment.status === 'READY' &&
     (canPrepare || canOperate) &&
     (tracking.dispatchStatus === 'PENDING' || tracking.dispatchStatus === 'FAILED' || isLookup);
+  // Lối thoát khi vận đơn Ahamove bị kẹt: tạo vận đơn lỗi hoặc chờ lấy hàng quá 1 giờ.
+  const canFallback =
+    isAhamove &&
+    canOperate &&
+    shipment.status === 'READY' &&
+    (tracking.dispatchStatus === 'FAILED' ||
+      observedAt - Date.parse(tracking.createdAt) >= fallbackAfterMs);
   const possible =
     !isAhamove && (canOperate || (canPrepare && processing))
       ? (transitions[shipment.status] ?? [])
@@ -178,6 +193,12 @@ function ShipmentRow({
     : 'SELLER';
   const { masterOrder } = shipment;
   const isGreenShipping = shipment.shippingMethod === 'GREEN';
+
+  function submitFallback(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const note = String(new FormData(event.currentTarget).get('note') ?? '').trim();
+    if (note) fallback.mutate(note);
+  }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -239,7 +260,7 @@ function ShipmentRow({
             <Button
               onClick={() => dispatch.mutate()}
               isLoading={dispatch.isPending}
-              disabled={update.isPending}
+              disabled={update.isPending || fallback.isPending}
             >
               {isLookup
                 ? 'Tra cứu vận đơn Ahamove'
@@ -248,7 +269,24 @@ function ShipmentRow({
                   : 'Gửi vận đơn đến Ahamove'}
             </Button>
           )}
-          <ErrorMessage error={dispatch.error ?? update.error} />
+          {canFallback && (
+            <form
+              className="space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-3"
+              onSubmit={submitFallback}
+            >
+              <p className="text-amber-900">
+                {tracking.dispatchStatus === 'FAILED'
+                  ? 'Ahamove không tạo được vận đơn.'
+                  : 'Vận đơn Ahamove đã chờ lấy hàng quá 1 giờ.'}{' '}
+                Có thể chuyển đơn này sang giao mô phỏng. Thao tác được ghi là cập nhật ngoại lệ.
+              </p>
+              <Input label="Lý do chuyển sang giao mô phỏng" name="note" maxLength={300} required />
+              <Button type="submit" isLoading={fallback.isPending} disabled={dispatch.isPending}>
+                Chuyển sang giao mô phỏng
+              </Button>
+            </form>
+          )}
+          <ErrorMessage error={fallback.error ?? dispatch.error ?? update.error} />
           <ShipmentTimeline history={shipment.history} />
         </div>
         {possible.length > 0 && (
