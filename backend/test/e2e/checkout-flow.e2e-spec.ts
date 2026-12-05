@@ -768,7 +768,7 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
         .expect(200);
       // Vận đơn vừa tạo, chưa lỗi và chưa quá 1 giờ → chưa được chuyển
       await fallback(staff, 'Chưa có tài xế').expect(409);
-      await db.shipment.update({
+      await db.orderStatusEvent.updateMany({
         where: { subOrderId }, data: { createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000) },
       });
       await fallback(seller, 'Chưa có tài xế').expect(403);
@@ -800,6 +800,90 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
       }
       const detail = await api('get', `/orders/${orderId}`, buyer.token).expect(200);
       expect(detail.body.data).toMatchObject({
+        status: 'COMPLETED',
+        payment: { status: 'PENDING_MANUAL_RECONCILIATION' },
+      });
+    });
+
+    it('vận đơn đã lấy hàng nhưng Ahamove im lặng quá 1 giờ cũng được chuyển sang giao mô phỏng', async () => {
+      const { orderId, subOrderId } = await placeOrder();
+      const carrierId = `AHE${run.replace(/-/g, '').toUpperCase()}`;
+      adapter.createOrder.mockResolvedValueOnce({
+        orderId: carrierId, trackingNumber: subOrderId, trackingUrl: null,
+      });
+      const fallback = (note: string) =>
+        api('post', `/shipments/${subOrderId}/fallback-simulation`, admin).send({ note });
+
+      await api('patch', `/shipments/${subOrderId}/status`, seller)
+        .send({ expectedStatus: 'PROCESSING', status: 'READY' })
+        .expect(200);
+      await sendCallback({
+        _id: carrierId, status: 'IN PROCESS', pickup_time: Math.floor(Date.now() / 1000),
+      }).expect(200);
+      expect((await db.subOrder.findUniqueOrThrow({ where: { id: subOrderId } })).status).toBe('IN_TRANSIT');
+
+      // Vận đơn tạo đã lâu nhưng Ahamove vừa báo lấy hàng → chưa coi là kẹt
+      await db.shipment.update({
+        where: { subOrderId }, data: { createdAt: new Date(Date.now() - 3 * 60 * 60 * 1000) },
+      });
+      await fallback('Tài xế không cập nhật').expect(409);
+
+      await db.orderStatusEvent.updateMany({
+        where: { subOrderId }, data: { createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000) },
+      });
+      const moved = await fallback('Tài xế không cập nhật').expect(200);
+      expect(moved.body.data).toMatchObject({
+        status: 'IN_TRANSIT',
+        shipment: { provider: 'SIMULATION', trackingCode: `SIM-${subOrderId.toUpperCase()}` },
+      });
+      expect(moved.body.data.history.at(-1)).toMatchObject({ status: 'IN_TRANSIT', source: 'MANUAL' });
+
+      for (const [from, to] of [['IN_TRANSIT', 'OUT_FOR_DELIVERY'], ['OUT_FOR_DELIVERY', 'DELIVERED']]) {
+        await api('patch', `/shipments/${subOrderId}/status`, staff)
+          .send({ expectedStatus: from, status: to })
+          .expect(200);
+      }
+      const payment = await db.payment.findUniqueOrThrow({ where: { masterOrderId: orderId } });
+      expect(payment.status).toBe('PENDING_MANUAL_RECONCILIATION');
+    });
+
+    it('Ahamove báo giao thất bại thì được chuyển ngay sang giao mô phỏng để giao lại', async () => {
+      const { buyer, orderId, subOrderId } = await placeOrder();
+      const carrierId = `AHF${run.replace(/-/g, '').toUpperCase()}`;
+      adapter.createOrder.mockResolvedValueOnce({
+        orderId: carrierId, trackingNumber: subOrderId, trackingUrl: null,
+      });
+
+      await api('patch', `/shipments/${subOrderId}/status`, seller)
+        .send({ expectedStatus: 'PROCESSING', status: 'READY' })
+        .expect(200);
+      await sendCallback({
+        _id: carrierId, status: 'CANCELLED', cancel_time: Math.floor(Date.now() / 1000),
+      }).expect(200);
+      expect((await api('get', `/orders/${orderId}`, buyer.token).expect(200)).body.data.status)
+        .toBe('DELIVERY_ISSUE');
+      // Vận đơn Ahamove giao thất bại: cập nhật tay vẫn bị chặn, phải đi qua lối thoát
+      await api('patch', `/shipments/${subOrderId}/status`, staff)
+        .send({ expectedStatus: 'DELIVERY_FAILED', status: 'IN_TRANSIT' })
+        .expect(409);
+
+      const moved = await api('post', `/shipments/${subOrderId}/fallback-simulation`, admin)
+        .send({ note: 'Ahamove hủy đơn, giao lại bằng mô phỏng' })
+        .expect(200);
+      expect(moved.body.data).toMatchObject({
+        status: 'DELIVERY_FAILED',
+        shipment: { provider: 'SIMULATION', trackingCode: `SIM-${subOrderId.toUpperCase()}` },
+      });
+      expect(moved.body.data.history.at(-1)).toMatchObject({ status: 'DELIVERY_FAILED', source: 'MANUAL' });
+
+      for (const [from, to] of [
+        ['DELIVERY_FAILED', 'IN_TRANSIT'], ['IN_TRANSIT', 'OUT_FOR_DELIVERY'], ['OUT_FOR_DELIVERY', 'DELIVERED'],
+      ]) {
+        await api('patch', `/shipments/${subOrderId}/status`, staff)
+          .send({ expectedStatus: from, status: to })
+          .expect(200);
+      }
+      expect((await api('get', `/orders/${orderId}`, buyer.token).expect(200)).body.data).toMatchObject({
         status: 'COMPLETED',
         payment: { status: 'PENDING_MANUAL_RECONCILIATION' },
       });

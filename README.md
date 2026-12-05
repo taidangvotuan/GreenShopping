@@ -74,7 +74,7 @@ VNPAY Sandbox mặc định tắt, chỉ dùng ở môi trường phát triển 
 ### Giao hàng xanh và đối soát COD
 
 - Người bán nhập khối lượng giao hàng cho mỗi sản phẩm theo gram. Checkout tính tổng theo số lượng cho từng cửa hàng. Kiện đến 10 kg có thể chọn giao bằng xe máy điện mô phỏng. Kiện nặng hơn hoặc thiếu dữ liệu khối lượng sử dụng giao tiêu chuẩn.
-- Ai cập nhật mốc nào: người bán xác nhận **Sẵn sàng giao**; Admin/Staff mô phỏng các mốc vận chuyển tiếp theo; vận đơn Ahamove Staging do webhook cập nhật. Admin/Staff có thể **cập nhật ngoại lệ** (bắt buộc ghi lý do, nhật ký ghi `MANUAL`). Vận đơn Ahamove tạo lỗi hoặc chờ lấy hàng quá 1 giờ có thể được Admin/Staff **chuyển sang giao mô phỏng**.
+- Ai cập nhật mốc nào: người bán xác nhận **Sẵn sàng giao**; Admin/Staff mô phỏng các mốc vận chuyển tiếp theo; vận đơn Ahamove Staging do webhook cập nhật. Admin/Staff có thể **cập nhật ngoại lệ** (bắt buộc ghi lý do, nhật ký ghi `MANUAL`). Vận đơn Ahamove giao thất bại hoặc tạo lỗi (chuyển được ngay), hoặc đang chờ lấy hàng / đang vận chuyển / đang giao mà không có cập nhật mới quá 1 giờ, có thể được Admin/Staff **chuyển sang giao mô phỏng** (giữ nguyên trạng thái hiện tại; đơn giao thất bại được giao lại từ mốc đang vận chuyển).
 - Đơn vị vận chuyển thu tiền COD khi giao hàng. Sau khi giao đủ và nhận tiền thu hộ, quản trị viên xác nhận trong **Quản lý thanh toán**. Mốc giao hàng và mốc đối soát COD được ghi riêng.
 
 ## 4. Build & chạy bản production
