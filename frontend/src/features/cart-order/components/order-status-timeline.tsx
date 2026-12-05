@@ -3,6 +3,7 @@ import type {
   MasterOrder,
   OrderStatus,
   OrderSummary,
+  PaymentMethod,
   PaymentStatus,
   PaymentSummary,
   ShipmentEvent,
@@ -12,6 +13,12 @@ import type {
   ShipmentTracking,
 } from '../types';
 import { dateTime } from './checkout-summary';
+
+export const paymentMethodLabels: Record<PaymentMethod, string> = {
+  COD: 'COD',
+  MOCK: 'Thanh toán online mô phỏng',
+  VNPAY: 'VNPAY Sandbox',
+};
 
 export const paymentLabels: Record<PaymentStatus, string> = {
   PENDING: 'Chờ thanh toán',
@@ -259,7 +266,7 @@ export function buildOrderSteps(
               : isStagingOrder && !cancelled
                 ? 'COD dự kiến cho đơn thử nghiệm'
                 : awaitingReconciliation
-                  ? 'Đã giao, chờ đối soát tiền thu hộ'
+                  ? 'Đã giao, chờ quản trị viên đối soát tiền thu hộ'
                   : cancelled
                     ? 'Đơn đã hủy'
                     : 'Thu tiền khi giao',

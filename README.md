@@ -62,6 +62,20 @@ npm run dev -w frontend
 
 > Chạy backend trước: frontend cần API ở cổng `3001` để đăng nhập, xem giỏ hàng, thanh toán.
 
+### Thử thanh toán VNPAY Sandbox
+
+1. [Đăng ký Merchant test](https://sandbox.vnpayment.vn/devreg) để lấy `TmnCode` và `HashSecret`.
+2. Trong `backend/.env`, đặt `VNPAY_SANDBOX_ENABLED=true`, điền `VNPAY_SANDBOX_TMN_CODE` và `VNPAY_SANDBOX_HASH_SECRET`. Đặt `VNPAY_SANDBOX_RETURN_URL` thành URL backend kết thúc bằng `/api/payments/vnpay/return`. Trình duyệt chạy trên máy phát triển có thể dùng `http://localhost:3001/api/payments/vnpay/return`.
+3. Trong cấu hình Merchant test, dùng URL **HTTPS công khai** của backend kết thúc bằng `/api/payments/vnpay/ipn` để VNPAY gửi xác nhận. Backend chuyển trình duyệt về `FRONTEND_URL` sau khi nhận Return URL. Chỉ IPN có chữ ký hợp lệ mới cập nhật đơn hàng.
+4. Áp dụng migration mới và khởi động lại backend. Chọn **VNPAY Sandbox** cho đơn từ 5.000 ₫ đến 1.000.000.000 ₫, rồi dùng [thẻ kiểm thử VNPAY](https://sandbox.vnpayment.vn/apis/docs/gioi-thieu/) trên trang thanh toán.
+
+VNPAY Sandbox mặc định tắt, chỉ dùng ở môi trường phát triển và kiểm thử. Link thanh toán có hạn 15 phút. Hệ thống chờ thêm 5 phút cho IPN trước khi hoàn tồn kho và điểm cho đơn hết hạn. IPN báo thanh toán thành công đến sau khi đóng đơn được ghi vào nhật ký `VNPAY_LATE_SUCCESS` để đối soát thủ công trên Merchant Portal.
+
+### Giao hàng xanh và đối soát COD
+
+- Người bán nhập khối lượng giao hàng cho mỗi sản phẩm theo gram. Checkout tính tổng theo số lượng cho từng cửa hàng. Kiện đến 10 kg có thể chọn giao bằng xe máy điện mô phỏng. Kiện nặng hơn hoặc thiếu dữ liệu khối lượng sử dụng giao tiêu chuẩn.
+- Đơn vị vận chuyển thu tiền COD khi giao hàng. Sau khi giao đủ và nhận tiền thu hộ, quản trị viên xác nhận trong **Quản lý thanh toán**. Mốc giao hàng và mốc đối soát COD được ghi riêng.
+
 ## 4. Build & chạy bản production
 
 ```bash

@@ -120,7 +120,7 @@ export class ShipmentsService {
         // Đồng bộ thanh toán ↔ vận chuyển (phòng thủ thêm ngoài FSM): đơn thanh toán online
         // chỉ được giao khi giao dịch đã SUCCEEDED; PENDING/FAILED/EXPIRED/CANCELLED → không giao.
         const payment = order.masterOrder.payment;
-        if (!payment || (payment.method === 'MOCK' && payment.status !== 'SUCCEEDED')) {
+        if (!payment || (payment.method !== 'COD' && payment.status !== 'SUCCEEDED')) {
           throw new ConflictException('Đơn chưa thanh toán thành công nên không thể giao hàng.');
         }
         if (order.status === input.status) return this.detail(db, id);

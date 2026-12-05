@@ -27,6 +27,10 @@ import { money, panel, PurchaseSteps, Summary } from './checkout-summary';
 import { ShippingMethodSelector } from './shipping-method-selector';
 
 const paymentDetails: Record<PaymentMethod, { title: string; description: string }> = {
+  VNPAY: {
+    title: 'VNPAY Sandbox',
+    description: 'Thanh toán thử trên VNPAY bằng thẻ kiểm thử.',
+  },
   MOCK: {
     title: 'Thanh toán trực tuyến mô phỏng',
     description: 'Hoàn tất trong 15 phút kể từ khi đặt hàng.',
@@ -50,7 +54,6 @@ export function CheckoutForm({
   const [discounts, setDiscounts] = useState(initialDiscounts);
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<PaymentMethod | null>(null);
   const [shippingSelections, setShippingSelections] = useState(initialShippingSelections);
-  const [ecoShopIds, setEcoShopIds] = useState<string[]>([]);
   const [selectedAddress, setSelectedAddress] = useState<string | null>(null);
   const [addressVersion, setAddressVersion] = useState(0);
   const request = useRef<{ payload: string; id: string } | null>(null);
@@ -116,11 +119,16 @@ export function CheckoutForm({
     if (!valid || !totals || !paymentMethod || order.isPending) return;
     const form = new FormData(event.currentTarget);
     const field = (key: string) => String(form.get(key) ?? '').trim();
+    // Báo giá có thể chuyển lô hàng sang giao tiêu chuẩn khi khối lượng thay đổi.
+    const quotedShipping = totals.shops
+      .filter((shop) => shop.shippingMethod !== 'STANDARD')
+      .map((shop) => ({ shopId: shop.shopId, method: shop.shippingMethod }))
+      .sort((left, right) => left.shopId.localeCompare(right.shopId));
     const body = {
       ...input,
+      shippingSelections: quotedShipping.length ? quotedShipping : undefined,
       paymentMethod,
       expectedTotal: totals.grandTotal,
-      ecoShopIds: ecoShopIds.filter((id) => totals.shops.some((shop) => shop.shopId === id)).sort(),
       address: {
         recipientName: field('recipientName'),
         phone: field('phone'),
@@ -225,24 +233,11 @@ export function CheckoutForm({
                     : shop.shippingMethod
                 }
                 options={shop.shippingOptions}
+                weightGrams={shop.shipmentWeightGrams}
+                greenUnavailableReason={shop.greenShippingUnavailableReason}
                 disabled={order.isPending}
                 onChange={(method) => selectShipping(shop.shopId, method)}
               />
-              <label className="flex items-center gap-3 rounded-lg bg-primary-50 p-3 text-sm text-primary-900">
-                <input
-                  type="checkbox"
-                  className="size-4 accent-primary-800"
-                  checked={ecoShopIds.includes(shop.shopId)}
-                  onChange={(event) =>
-                    setEcoShopIds(
-                      event.target.checked
-                        ? [...ecoShopIds, shop.shopId]
-                        : ecoShopIds.filter((id) => id !== shop.shopId),
-                    )
-                  }
-                />
-                Yêu cầu đóng gói xanh cho cửa hàng này
-              </label>
             </section>
           ))}
           <PromotionCodeInput

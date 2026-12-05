@@ -1,7 +1,11 @@
 import { NotFoundException } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import { PaymentsController } from '../../src/modules/payment-refund/payments/payments.controller';
-import { PaymentsService } from '../../src/modules/payment-refund/payments/payments.service';
+import {
+  PaymentsService,
+  VNPAY_NOTIFICATION_GRACE_MS,
+} from '../../src/modules/payment-refund/payments/payments.service';
+import { VnpaySandboxAdapter } from '../../src/modules/payment-refund/payments/vnpay-sandbox.adapter';
 import type { PrismaService } from '../../src/prisma/prisma.service';
 
 const USER_ID = '7d4f6f0e-2a59-4a8e-9a43-0b6f3f6b1c11';
@@ -9,6 +13,7 @@ const ORDER_ID = '2c3d4e5f-6a7b-4c8d-9e0f-1a2b3c4d5e6f';
 
 const configWith = (values: Record<string, unknown>) =>
   ({ get: (key: string) => values[key] }) as unknown as ConfigService;
+const disabledVnpay = { enabled: false } as VnpaySandboxAdapter;
 
 function pendingPayment(overrides: Record<string, unknown> = {}) {
   return {
@@ -20,11 +25,21 @@ function pendingPayment(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function setup(payment: Record<string, unknown> | null = pendingPayment(), pointsUsed = 0) {
+function setup(
+  payment: Record<string, unknown> | null = pendingPayment(),
+  pointsUsed = 0,
+  adapter = disabledVnpay,
+) {
   const tx = {
     $queryRaw: jest.fn(),
     masterOrder: {
-      findFirst: jest.fn().mockResolvedValue({ id: ORDER_ID, userId: USER_ID, pointsUsed, payment }),
+      findFirst: jest.fn().mockResolvedValue({
+        id: ORDER_ID,
+        userId: USER_ID,
+        status: 'AWAITING_PAYMENT',
+        pointsUsed,
+        payment,
+      }),
       update: jest.fn(),
     },
     subOrder: {
@@ -37,18 +52,29 @@ function setup(payment: Record<string, unknown> | null = pendingPayment(), point
     orderItem: {
       findMany: jest
         .fn()
-        .mockResolvedValue([{ sourceCartItemId: 'cart-item-1', sourceCartRevision: 3 }]),
+        .mockResolvedValue([
+          { sourceCartItemId: 'cart-item-1', sourceCartRevision: 3 },
+        ]),
     },
     cartItem: { deleteMany: jest.fn() },
     product: { update: jest.fn() },
     greenPointAccount: { update: jest.fn() },
     orderStatusEvent: { createMany: jest.fn() },
-    payment: { update: jest.fn((args: { data: { status: string } }) => args.data) },
+    payment: {
+      update: jest.fn((args: { data: { status: string } }) => args.data),
+    },
+    auditLog: { create: jest.fn() },
   };
-  const db = { $transaction: jest.fn((fn: (client: typeof tx) => unknown) => fn(tx)) };
+  const db = {
+    $transaction: jest.fn((fn: (client: typeof tx) => unknown) => fn(tx)),
+    masterOrder: {
+      findUnique: jest.fn().mockResolvedValue({ userId: USER_ID }),
+    },
+  };
   const service = new PaymentsService(
     db as unknown as PrismaService,
     configWith({ PAYMENT_MOCK_ENABLED: true }),
+    adapter,
   );
   return { service, tx };
 }
@@ -59,7 +85,11 @@ describe('PAYMENT_MOCK_ENABLED (NV-01)', () => {
     [false, false],
     [undefined, false],
   ])('cấu hình %s → mockEnabled=%s (mặc định tắt)', (flag, expected) => {
-    const service = new PaymentsService({} as PrismaService, configWith({ PAYMENT_MOCK_ENABLED: flag }));
+    const service = new PaymentsService(
+      {} as PrismaService,
+      configWith({ PAYMENT_MOCK_ENABLED: flag }),
+      disabledVnpay,
+    );
     expect(service.mockEnabled).toBe(expected);
   });
 
@@ -81,6 +111,76 @@ describe('PAYMENT_MOCK_ENABLED (NV-01)', () => {
       status: 'FAILED',
     });
     expect(service.resolve).toHaveBeenCalledWith(USER_ID, ORDER_ID, 'FAILED');
+  });
+});
+
+describe('PaymentsService.vnpayIpn', () => {
+  it('ghi nhận giao dịch thành công đến muộn một lần, hoàn giữ kho và điểm theo trạng thái hết hạn', async () => {
+    const transactionNo = '12345678';
+    const adapter = {
+      enabled: true,
+      verifyCallback: jest.fn().mockReturnValue({
+        orderId: ORDER_ID,
+        amount: '100000',
+        outcome: 'SUCCEEDED',
+        transactionNo,
+      }),
+    } as unknown as VnpaySandboxAdapter;
+    const payment = pendingPayment({
+      method: 'VNPAY',
+      amount: { toFixed: () => '100000' },
+      expiresAt: new Date(Date.now() - VNPAY_NOTIFICATION_GRACE_MS - 1000),
+      vnpayTransactionNo: null,
+    });
+    const { service, tx } = setup(payment, 15, adapter);
+
+    await expect(service.vnpayIpn({})).resolves.toMatchObject({
+      RspCode: '02',
+    });
+    expect(tx.masterOrder.update).toHaveBeenCalledWith({
+      where: { id: ORDER_ID },
+      data: { status: 'CANCELLED' },
+    });
+    expect(tx.payment.update).toHaveBeenNthCalledWith(1, {
+      where: { id: 'payment-1' },
+      data: {
+        status: 'EXPIRED',
+        resolvedAt: expect.any(Date),
+        events: { create: { status: 'EXPIRED' } },
+      },
+    });
+    expect(tx.payment.update).toHaveBeenNthCalledWith(2, {
+      where: { id: 'payment-1' },
+      data: { vnpayTransactionNo: transactionNo },
+    });
+    expect(tx.auditLog.create).toHaveBeenCalledWith({
+      data: {
+        action: 'VNPAY_LATE_SUCCESS',
+        entityType: 'PAYMENT',
+        entityId: 'payment-1',
+        newValue: { orderId: ORDER_ID, transactionNo, amount: '100000' },
+      },
+    });
+
+    tx.masterOrder.findFirst.mockResolvedValue({
+      id: ORDER_ID,
+      userId: USER_ID,
+      status: 'CANCELLED',
+      pointsUsed: 15,
+      payment: {
+        ...payment,
+        status: 'EXPIRED',
+        vnpayTransactionNo: transactionNo,
+      },
+    });
+    await expect(service.vnpayIpn({})).resolves.toMatchObject({
+      RspCode: '02',
+    });
+    expect(tx.payment.update).toHaveBeenCalledTimes(2);
+    expect(tx.auditLog.create).toHaveBeenCalledTimes(1);
+    expect(tx.product.update).toHaveBeenCalledTimes(2);
+    expect(tx.greenPointAccount.update).toHaveBeenCalledTimes(1);
+    expect(tx.cartItem.deleteMany).not.toHaveBeenCalled();
   });
 });
 
@@ -148,6 +248,7 @@ describe('PaymentsService.resolve', () => {
   it.each([
     ['không có giao dịch (đơn của khách khác / không tồn tại)', null],
     ['giao dịch COD', pendingPayment({ method: 'COD' })],
+    ['giao dịch VNPAY', pendingPayment({ method: 'VNPAY' })],
   ])('%s → 404', async (_label, payment) => {
     const { service } = setup(payment);
 

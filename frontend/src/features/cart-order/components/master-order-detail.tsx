@@ -16,6 +16,7 @@ import {
   orderStatusLabel,
   orderTone,
   paymentDisplayStatus,
+  paymentMethodLabels,
   paymentTone,
   ShipmentTimeline,
   shipmentStatusLabel,
@@ -141,7 +142,7 @@ export function MasterOrderDetail({ id }: { id: string }) {
             <p className="mb-3 flex flex-wrap items-center gap-2 text-sm text-gray-700">
               {payment.method === 'COD'
                 ? (isStagingOrder ? 'COD thử nghiệm' : 'Thanh toán khi nhận hàng')
-                : 'Thanh toán online mô phỏng'}
+                : paymentMethodLabels[payment.method]}
               <StatusBadge
                 label={buyerOrderPaymentLabel(data)}
                 tone={

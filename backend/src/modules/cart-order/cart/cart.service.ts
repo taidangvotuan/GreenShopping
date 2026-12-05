@@ -12,6 +12,7 @@ const productSelect = {
   name: true,
   price: true,
   stock: true,
+  weightGrams: true,
   status: true,
   shop: { select: { id: true, name: true, shippingFee: true, status: true } },
   images: { select: { imageUrl: true }, orderBy: { sortOrder: 'asc' }, take: 1 },

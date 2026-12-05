@@ -29,14 +29,23 @@ import { shippingMethodLabels } from '../../cart-order/shipping-methods';
 import type { MasterOrder, MockOutcome } from '../../cart-order/types';
 import { paymentApi } from '../services/payment-api';
 
-export function PaymentResult({ id }: { id: string }) {
+export function PaymentResult({
+  id,
+  returnedFromVnpay = false,
+}: {
+  id: string;
+  returnedFromVnpay?: boolean;
+}) {
   const cache = useQueryClient();
   const key = [...ordersKey, id];
   const order = useQuery({
     queryKey: key,
     queryFn: () => orderApi.get(id),
     retry: false,
-    refetchInterval: (query) => (query.state.data?.status === 'AWAITING_PAYMENT' ? 10_000 : false),
+    refetchInterval: ({ state: { data } }) => {
+      if (data?.status !== 'AWAITING_PAYMENT' || data.payment.status !== 'PENDING') return false;
+      return data.payment.method === 'VNPAY' ? 5_000 : 10_000;
+    },
   });
   const resolve = useMutation({
     mutationFn: (outcome: MockOutcome) => paymentApi.resolve(id, outcome),
@@ -58,6 +67,16 @@ export function PaymentResult({ id }: { id: string }) {
       ]);
     },
   });
+  const vnpayResolved = order.data?.payment.method === 'VNPAY' && order.data.payment.status !== 'PENDING';
+  useEffect(() => {
+    if (!vnpayResolved) return;
+    void Promise.all([
+      cache.invalidateQueries({ queryKey: ordersKey }),
+      cache.invalidateQueries({ queryKey: cartKey }),
+      cache.invalidateQueries({ queryKey: quoteKey }),
+      cache.invalidateQueries({ queryKey: ['products'] }),
+    ]);
+  }, [cache, vnpayResolved]);
 
   if (order.isPending) return <p role="status">Đang kiểm tra thanh toán…</p>;
   if (!order.data) return <ErrorMessage error={order.error} />;
@@ -66,6 +85,7 @@ export function PaymentResult({ id }: { id: string }) {
   const payment = data.payment;
   const awaiting = data.status === 'AWAITING_PAYMENT' && payment.status === 'PENDING';
   const cod = payment.method === 'COD';
+  const vnpay = payment.method === 'VNPAY';
   const displayPaymentStatus = paymentDisplayStatus(payment, data.grandTotal);
   const completed =
     payment.status === 'SUCCEEDED' ||
@@ -90,7 +110,26 @@ export function PaymentResult({ id }: { id: string }) {
     <div className="space-y-5">
       <PurchaseSteps step={awaiting ? 1 : 2} />
       <ErrorMessage error={order.error ?? resolve.error} />
-      {awaiting && payment.expiresAt ? (
+      {awaiting && vnpay && payment.expiresAt ? (
+        <>
+          <h1 className="flex items-center gap-3 text-3xl font-bold">
+            <ShopIcon name="shield" /> VNPAY Sandbox
+          </h1>
+          <div className="grid items-start gap-5 lg:grid-cols-[1.2fr_1fr]">
+            <VnpayActions
+              id={id}
+              expiresAt={payment.expiresAt}
+              serverTime={data.serverTime}
+              returnedFromVnpay={returnedFromVnpay}
+              onRefresh={() => void order.refetch()}
+              refreshing={order.isFetching}
+            />
+            <Summary title={`Giao dịch ${orderCode(id)}`} totals={data} code={data.voucherCode}>
+              <p className="text-sm text-gray-600">{data.recipientName}</p>
+            </Summary>
+          </div>
+        </>
+      ) : awaiting && payment.method === 'MOCK' && payment.expiresAt ? (
         <>
           <header className="flex flex-wrap items-center justify-between gap-3">
             <h1 className="flex items-center gap-3 text-3xl font-bold">
@@ -142,7 +181,8 @@ export function PaymentResult({ id }: { id: string }) {
               <StatusBadge label={paymentLabels[payment.status]} tone="red" />
             </p>
             <p className="mt-1 text-sm">
-              Giao dịch cho {orderCode(data.id)} {paymentLabels[payment.status].toLowerCase()}. Đơn
+              {vnpay ? 'Giao dịch thử VNPAY' : 'Giao dịch'} cho {orderCode(data.id)}{' '}
+              {paymentLabels[payment.status].toLowerCase()}. Đơn
               đã được hủy và sẽ không được giao.
               {data.pointsUsed > 0 && ' Điểm xanh đã dùng được hoàn về số dư.'}
             </p>
@@ -186,7 +226,7 @@ export function PaymentResult({ id }: { id: string }) {
             tone={displayPaymentStatus === 'PENDING_MANUAL_RECONCILIATION' ? 'amber' : 'green'}
           />
           <h1 className="text-3xl font-bold">
-            {cod ? 'Đặt hàng thành công' : 'Thanh toán thành công'}
+            {cod ? 'Đặt hàng thành công' : vnpay ? 'Thanh toán thử VNPAY thành công' : 'Thanh toán thành công'}
           </h1>
           <p className="text-sm text-gray-600">
             {orderCode(data.id)} · {money(data.grandTotal)}
@@ -215,6 +255,70 @@ export function PaymentResult({ id }: { id: string }) {
         </div>
       )}
     </div>
+  );
+}
+
+function VnpayActions({
+  id,
+  expiresAt,
+  serverTime,
+  returnedFromVnpay,
+  onRefresh,
+  refreshing,
+}: {
+  id: string;
+  expiresAt: string;
+  serverTime: string;
+  returnedFromVnpay: boolean;
+  onRefresh: () => void;
+  refreshing: boolean;
+}) {
+  const redirect = useMutation({
+    mutationFn: async () => {
+      const { url } = await paymentApi.vnpayUrl(id);
+      const destination = new URL(url);
+      if (
+        destination.origin !== 'https://sandbox.vnpayment.vn' ||
+        destination.pathname !== '/paymentv2/vpcpay.html' ||
+        destination.username ||
+        destination.password
+      ) {
+        throw new Error('Địa chỉ thanh toán thử không hợp lệ.');
+      }
+      window.location.assign(destination.href);
+    },
+  });
+  const expired = Date.parse(expiresAt) <= Date.parse(serverTime);
+  const awaitingConfirmation = returnedFromVnpay || expired;
+  return (
+    <section className={`${panel} space-y-4`}>
+      <h2 className="font-semibold">
+        {awaitingConfirmation ? 'Đang chờ xác nhận từ VNPAY' : 'Thanh toán bằng thẻ kiểm thử'}
+      </h2>
+      {awaitingConfirmation ? (
+        <p className="text-sm text-gray-700" role="status">
+          {expired ? 'Đã hết thời gian nhập thông tin thanh toán. ' : ''}
+          Kết quả sẽ tự cập nhật khi GreenShopping nhận xác nhận từ VNPAY Sandbox.
+        </p>
+      ) : (
+        <p className="text-sm text-gray-700">
+          Dùng thẻ kiểm thử trên trang VNPAY Sandbox. Hạn thanh toán {dateTime(expiresAt)}.
+        </p>
+      )}
+      <ErrorMessage error={redirect.error} />
+      {awaitingConfirmation ? (
+        <Button variant="outline" onClick={onRefresh} isLoading={refreshing}>
+          Kiểm tra trạng thái
+        </Button>
+      ) : (
+        <Button fullWidth onClick={() => redirect.mutate()} isLoading={redirect.isPending}>
+          Mở VNPAY Sandbox
+        </Button>
+      )}
+      <Link href={`/orders/${id}`} className="block text-sm text-primary-900 underline">
+        Xem đơn hàng
+      </Link>
+    </section>
   );
 }
 

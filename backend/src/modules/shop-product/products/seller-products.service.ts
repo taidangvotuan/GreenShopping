@@ -22,6 +22,7 @@ const summarySelect = {
   name: true,
   price: true,
   stock: true,
+  weightGrams: true,
   status: true,
   greenScore: true,
   greenEvaluationStatus: true,
@@ -125,6 +126,7 @@ export class SellerProductsService {
           description: dto.description,
           price: dto.price,
           stock: dto.stock,
+          weightGrams: dto.weightGrams ?? null,
           categoryId: dto.categoryId ?? null,
           status: 'DRAFT',
         },
@@ -136,7 +138,14 @@ export class SellerProductsService {
         action: SHOP_PRODUCT_AUDIT.PRODUCT_CREATE,
         entityType: 'Product',
         entityId: created.id,
-        newValue: { shopId, name: dto.name, price: dto.price, stock: dto.stock, status: 'DRAFT' },
+        newValue: {
+          shopId,
+          name: dto.name,
+          price: dto.price,
+          stock: dto.stock,
+          weightGrams: dto.weightGrams ?? null,
+          status: 'DRAFT',
+        },
       });
       return toSummary(await tx.product.findUniqueOrThrow({ where: { id: created.id }, select: summarySelect }));
     });
@@ -155,6 +164,7 @@ export class SellerProductsService {
         description: current.description,
         price: current.price.toString(),
         stock: current.stock,
+        weightGrams: current.weightGrams,
         categoryId: current.categoryId,
       };
       await tx.product.update({
@@ -164,13 +174,14 @@ export class SellerProductsService {
           description: dto.description,
           price: dto.price,
           stock: dto.stock,
+          weightGrams: dto.weightGrams,
           categoryId: dto.categoryId,
         },
       });
       if (dto.images) await this.images.replace(tx, productId, dto.images);
 
       const changed: Record<string, unknown> = {};
-      for (const key of ['name', 'description', 'price', 'stock', 'categoryId'] as const) {
+      for (const key of ['name', 'description', 'price', 'stock', 'weightGrams', 'categoryId'] as const) {
         const next = dto[key];
         if (next !== undefined && String(next) !== String(before[key])) changed[key] = next;
       }
@@ -306,6 +317,7 @@ export class SellerProductsService {
         description: true,
         price: true,
         stock: true,
+        weightGrams: true,
         status: true,
         categoryId: true,
         shop: { select: { status: true } },

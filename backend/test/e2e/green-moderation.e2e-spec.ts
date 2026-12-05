@@ -258,12 +258,21 @@ describe('Kiểm duyệt xanh & quản lý danh mục — luồng khép kín (e2
           description: 'Bình nước 500ml làm từ thủy tinh tái chế.',
           price: 189000,
           stock: 25,
+          weightGrams: 450,
           categoryId: childCategoryId,
           images: ['/shopping/bottle.png', 'https://example.com/bottle-2.png'],
         })
         .expect(201);
       productId = res.body.data.id;
-      expect(res.body.data).toMatchObject({ status: 'DRAFT', price: '189000', imageUrl: '/shopping/bottle.png' });
+      expect(res.body.data).toMatchObject({ status: 'DRAFT', price: '189000', weightGrams: 450, imageUrl: '/shopping/bottle.png' });
+      await api('patch', `/seller/products/${productId}`, seller).send({ weightGrams: 0 }).expect(400);
+      await api('patch', `/seller/products/${productId}`, seller).send({ weightGrams: 0.5 }).expect(400);
+      await api('patch', `/seller/products/${productId}`, seller).send({ weightGrams: '450' }).expect(400);
+      const cleared = await api('patch', `/seller/products/${productId}`, seller).send({ weightGrams: null }).expect(200);
+      expect(cleared.body.data.weightGrams).toBeNull();
+      await api('patch', `/seller/products/${productId}`, seller).send({ weightGrams: 500 }).expect(200);
+      const dossier = await api('get', `/seller/products/${productId}`, seller).expect(200);
+      expect(dossier.body.data.product.weightGrams).toBe(500);
 
       await api('get', `/seller/products/${productId}`, otherSeller).expect(403);
       await api('patch', `/seller/products/${productId}`, otherSeller).send({ price: 1 }).expect(403);

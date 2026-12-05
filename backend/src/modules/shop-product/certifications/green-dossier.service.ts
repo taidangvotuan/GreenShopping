@@ -128,6 +128,7 @@ const dossierSelect = {
   description: true,
   price: true,
   stock: true,
+  weightGrams: true,
   status: true,
   greenScore: true,
   greenEvaluationStatus: true,

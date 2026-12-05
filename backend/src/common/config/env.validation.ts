@@ -12,6 +12,17 @@ const TOKEN_TTL_REGEX = /^[1-9]\d*[smhd]$/;
 const STAGING_MOBILE_REGEX = /^(?:0|\+?84)\d{9}$/;
 const STAGING_SERVICE_REGEX = /^[A-Z0-9]+(?:-[A-Z0-9]+)+$/;
 
+function isVnpayReturnUrl(value: string): boolean {
+  if (value.length > 255) return false;
+  const url = URL.parse(value);
+  if (!url || url.username || url.password || url.search || url.hash) return false;
+  const isLoopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  return (
+    (url.protocol === 'https:' || (isLoopback && url.protocol === 'http:')) &&
+    url.pathname === '/api/payments/vnpay/return'
+  );
+}
+
 /**
  * Giá trị mẫu/dễ đoán bị cấm ở production (so sánh không phân biệt hoa thường),
  * gồm cả giá trị đang có trong backend/.env.example.
@@ -89,6 +100,14 @@ const envSchema = z
       .optional()
       .transform((value) => value === 'true'),
 
+    VNPAY_SANDBOX_ENABLED: z
+      .enum(['true', 'false'], { message: 'VNPAY_SANDBOX_ENABLED chỉ nhận "true" hoặc "false"' })
+      .optional()
+      .transform((value) => value === 'true'),
+    VNPAY_SANDBOX_TMN_CODE: z.string().trim().optional(),
+    VNPAY_SANDBOX_HASH_SECRET: z.string().trim().optional(),
+    VNPAY_SANDBOX_RETURN_URL: z.string().trim().optional(),
+
     AHAMOVE_STAGING_ENABLED: z
       .enum(['true', 'false'], { message: 'AHAMOVE_STAGING_ENABLED chỉ nhận "true" hoặc "false"' })
       .optional()
@@ -112,6 +131,30 @@ const envSchema = z
       });
     }
 
+    const check = (key: keyof typeof env, valid: boolean, message: string) => {
+      if (!valid) ctx.addIssue({ code: 'custom', path: [key], message });
+    };
+
+    if (env.VNPAY_SANDBOX_ENABLED) {
+      check('VNPAY_SANDBOX_ENABLED', env.NODE_ENV !== 'production', 'chỉ hỗ trợ development và test');
+      check(
+        'VNPAY_SANDBOX_TMN_CODE',
+        /^[a-z0-9]{8}$/i.test(env.VNPAY_SANDBOX_TMN_CODE ?? ''),
+        'cần mã website sandbox gồm 8 chữ cái hoặc chữ số',
+      );
+      check(
+        'VNPAY_SANDBOX_HASH_SECRET',
+        /^[!-~]{16,256}$/.test(env.VNPAY_SANDBOX_HASH_SECRET ?? ''),
+        'cần khóa ký sandbox do VNPAY cấp',
+      );
+      check(
+        'VNPAY_SANDBOX_RETURN_URL',
+        isVnpayReturnUrl(env.VNPAY_SANDBOX_RETURN_URL ?? ''),
+        'cần URL HTTPS hoặc HTTP loopback trỏ tới /api/payments/vnpay/return',
+      );
+      check('FRONTEND_URL', /^https?:\/\//i.test(env.FRONTEND_URL), 'cần URL HTTP hoặc HTTPS khi bật VNPAY');
+    }
+
     if (!env.AHAMOVE_STAGING_ENABLED) return;
     if (env.NODE_ENV === 'production') {
       ctx.addIssue({
@@ -122,9 +165,6 @@ const envSchema = z
       return;
     }
 
-    const check = (key: keyof typeof env, valid: boolean, message: string) => {
-      if (!valid) ctx.addIssue({ code: 'custom', path: [key], message });
-    };
     check(
       'AHAMOVE_STAGING_API_KEY',
       /^sk_test_[!-~]+$/.test(env.AHAMOVE_STAGING_API_KEY ?? ''),
