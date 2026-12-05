@@ -1,6 +1,7 @@
 enum PaymentMethod {
   COD
   MOCK
+  VNPAY
 }
 
 enum PaymentStatus {
@@ -24,6 +25,7 @@ model Payment {
   createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamp(3)
   resolvedAt    DateTime?     @map("resolved_at") @db.Timestamp(3)
   codReconciledAt DateTime?   @map("cod_reconciled_at") @db.Timestamp(3)
+  vnpayTransactionNo String? @unique(map: "uq_payment_vnpay_transaction") @map("vnpay_transaction_no") @db.VarChar(15)
 
   masterOrder MasterOrder    @relation(fields: [masterOrderId], references: [id], onDelete: Restrict)
   events      PaymentEvent[]

@@ -60,6 +60,12 @@ export const productSchema = z.object({
     .min(0, 'Giá bán không âm')
     .max(1_000_000_000, 'Giá bán tối đa 1.000.000.000 ₫'),
   stock: z.number({ error: 'Vui lòng nhập tồn kho' }).int('Tồn kho là số nguyên').min(0, 'Tồn kho không âm').max(1_000_000),
+  weightGrams: z
+    .number({ error: 'Khối lượng phải là số nguyên theo gam' })
+    .int('Khối lượng phải là số nguyên theo gam')
+    .min(1, 'Khối lượng tối thiểu 1 g')
+    .max(1_000_000, 'Khối lượng tối đa 1.000.000 g')
+    .nullable(),
   categoryId: z.string(),
   images: z
     .array(z.object({ url: z.string().trim().min(1, 'Nhập đường dẫn ảnh').max(500).regex(URL_OR_PATH_REGEX, URL_MESSAGE) }))

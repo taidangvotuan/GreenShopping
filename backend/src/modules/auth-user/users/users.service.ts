@@ -23,6 +23,14 @@ export class UsersService {
 
   constructor(private readonly prisma: PrismaService) {}
 
+  async greenCoins(userId: string) {
+    const account = await this.prisma.greenPointAccount.findUnique({
+      where: { userId },
+      select: { balance: true },
+    });
+    return { balance: (account?.balance ?? 0n).toString() };
+  }
+
   /** Danh sách tài khoản cho ADMIN/STAFF — không trả password_hash. */
   async findAll(filter: UserFilterDto) {
     const page = filter.page ?? 1;

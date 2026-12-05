@@ -22,10 +22,10 @@ const input = (paymentMethod: 'MOCK' | 'COD'): CheckoutDto => ({
   },
 });
 
-function setup(mockEnabled: boolean) {
+function setup(mockEnabled: boolean, vnpayEnabled = false, grandTotal = 319_000) {
   const db = { $transaction: jest.fn().mockResolvedValue({ id: 'order-1' }) };
-  const payments = { mockEnabled, expirePending: jest.fn() };
-  const validation = { quote: jest.fn().mockResolvedValue({ grandTotal: 319_000 }) };
+  const payments = { mockEnabled, vnpayEnabled, expirePending: jest.fn() };
+  const validation = { quote: jest.fn().mockResolvedValue({ grandTotal }) };
   const service = new CheckoutService(
     db as unknown as PrismaService,
     validation as unknown as CheckoutValidationService,
@@ -48,6 +48,17 @@ describe('CheckoutService.quote — phương thức thanh toán khả dụng', (
       grandTotal: 319_000,
       paymentMethods,
     });
+  });
+
+  it.each([
+    [0, ['COD']],
+    [4_999, ['COD']],
+    [5_000, ['VNPAY', 'COD']],
+    [1_000_000_000, ['VNPAY', 'COD']],
+    [1_000_000_001, ['COD']],
+  ])('lọc VNPAY Sandbox theo tổng thanh toán %s', async (grandTotal, paymentMethods) => {
+    const { service } = setup(false, true, grandTotal);
+    await expect(service.quote(USER_ID, {})).resolves.toEqual({ grandTotal, paymentMethods });
   });
 });
 

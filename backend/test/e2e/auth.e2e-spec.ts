@@ -376,6 +376,22 @@ describe('Auth & RBAC (e2e)', () => {
       expect(res.body.data.email).toBe(customer.email);
     });
 
+    it('Green Coins chỉ đọc số dư của khách hàng đang đăng nhập', async () => {
+      const otherCustomer = await createUserDirect('CUSTOMER');
+      const otherToken = (await login(otherCustomer.email, STRONG_PASSWORD).expect(200)).body.data.access_token;
+      await prisma.greenPointAccount.update({
+        where: { userId: otherCustomer.id },
+        data: { balance: 123n },
+      });
+
+      const balance = () => request(app.getHttpServer()).get('/api/users/me/green-coins');
+      await balance().expect(401);
+      const own = await balance().set('Authorization', `Bearer ${customerToken}`).expect(200);
+      const other = await balance().set('Authorization', `Bearer ${otherToken}`).expect(200);
+      expect(own.body.data).toEqual({ balance: '0' });
+      expect(other.body.data).toEqual({ balance: '123' });
+    });
+
     it('PATCH /api/users/me — chỉ cập nhật họ tên của người đăng nhập', async () => {
       const server = app.getHttpServer();
       const update = () =>

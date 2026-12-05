@@ -7,12 +7,32 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Prisma, type PaymentStatus } from '../../../generated/prisma/client';
+import {
+  Prisma,
+  type Payment,
+  type PaymentStatus,
+} from '../../../generated/prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { lockCustomer } from '../../cart-order/cart/cart.service';
+import {
+  VnpaySandboxAdapter,
+  type VnpayCallback,
+} from './vnpay-sandbox.adapter';
 
 export const PAYMENT_WINDOW_MS = 15 * 60_000;
+export const VNPAY_NOTIFICATION_GRACE_MS = 5 * 60_000;
 export type MockPaymentOutcome = 'SUCCEEDED' | 'FAILED' | 'CANCELLED';
+type OnlinePaymentOutcome = MockPaymentOutcome | 'EXPIRED';
+
+const VNPAY_IPN_RESPONSES = {
+  '00': 'Confirm Success',
+  '01': 'Order not found',
+  '02': 'Order already confirmed',
+  '04': 'Invalid amount',
+  '97': 'Invalid signature',
+  '99': 'Unknown error',
+} as const;
+type VnpayIpnCode = keyof typeof VNPAY_IPN_RESPONSES;
 
 /** NV-01: thông báo khi cổng thanh toán mô phỏng bị tắt (PAYMENT_MOCK_ENABLED khác "true"). */
 export const MOCK_PAYMENT_DISABLED_MESSAGE =
@@ -45,10 +65,16 @@ export async function recordPaymentStatus(
   paymentId: string,
   status: PaymentStatus,
   now = new Date(),
+  vnpayTransactionNo?: string,
 ) {
   return db.payment.update({
     where: { id: paymentId },
-    data: { status, resolvedAt: now, events: { create: { status } } },
+    data: {
+      status,
+      resolvedAt: now,
+      events: { create: { status } },
+      ...(vnpayTransactionNo ? { vnpayTransactionNo } : {}),
+    },
   });
 }
 
@@ -59,15 +85,20 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
   private sweeping = false;
   /**
    * SECURITY (NV-01): cổng mô phỏng chỉ hoạt động khi PAYMENT_MOCK_ENABLED=true (mặc định false).
-   * Bộ quét giao dịch hết hạn vẫn chạy để dọn các đơn MOCK tạo trước khi tắt cờ (hoàn kho/điểm).
+   * Bộ quét giao dịch hết hạn hoàn kho/điểm, kể cả khi cổng tương ứng đã tắt.
    */
   readonly mockEnabled: boolean;
 
   constructor(
     private readonly db: PrismaService,
     config: ConfigService,
+    private readonly vnpay: VnpaySandboxAdapter,
   ) {
     this.mockEnabled = config.get<boolean>('PAYMENT_MOCK_ENABLED') === true;
+  }
+
+  get vnpayEnabled(): boolean {
+    return this.vnpay.enabled;
   }
 
   onModuleInit() {
@@ -92,20 +123,173 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
   }
 
   async expirePending(userId?: string, id?: string) {
+    const now = new Date();
     const pending = await this.db.payment.findMany({
       where: {
         status: 'PENDING',
-        method: 'MOCK',
-        expiresAt: { lte: new Date() },
+        OR: [
+          { method: 'MOCK', expiresAt: { lte: now } },
+          {
+            method: 'VNPAY',
+            expiresAt: {
+              lte: new Date(now.getTime() - VNPAY_NOTIFICATION_GRACE_MS),
+            },
+          },
+        ],
         masterOrder: { id, userId },
       },
-      select: { masterOrder: { select: { userId: true, id: true } } },
+      select: {
+        method: true,
+        masterOrder: { select: { userId: true, id: true } },
+      },
       orderBy: { expiresAt: 'asc' },
       take: 100,
     });
-    for (const { masterOrder } of pending) {
-      await this.resolve(masterOrder.userId, masterOrder.id);
+    for (const { method, masterOrder } of pending) {
+      await this.resolveOnline(
+        masterOrder.userId,
+        masterOrder.id,
+        method === 'VNPAY' ? 'VNPAY' : 'MOCK',
+      );
     }
+  }
+
+  async createVnpayUrl(userId: string, orderId: string, ipAddress: string) {
+    this.requireVnpay();
+    await this.expirePending(userId, orderId);
+    const order = await this.db.masterOrder.findFirst({
+      where: { id: orderId, userId },
+      select: { status: true, payment: true },
+    });
+    const payment = order?.payment;
+    if (payment?.method !== 'VNPAY') {
+      throw new NotFoundException(
+        'Không tìm thấy giao dịch VNPAY của đơn hàng.',
+      );
+    }
+    if (
+      order?.status !== 'AWAITING_PAYMENT' ||
+      payment.status !== 'PENDING' ||
+      !payment.expiresAt ||
+      payment.expiresAt.getTime() <= Date.now()
+    ) {
+      throw new ConflictException(
+        'Đơn hàng đã có kết quả hoặc đã hết hạn thanh toán VNPAY.',
+      );
+    }
+
+    return {
+      url: this.vnpay.createPaymentUrl({
+        orderId,
+        amount: payment.amount.toFixed(0),
+        createdAt: payment.createdAt,
+        expiresAt: payment.expiresAt,
+        ipAddress,
+      }),
+    };
+  }
+
+  vnpayReturnUrl(query: Record<string, unknown>): string {
+    this.requireVnpay();
+    const callback = this.vnpay.verifyCallback(query);
+    return this.vnpay.resultUrl(callback?.orderId);
+  }
+
+  async vnpayIpn(query: Record<string, unknown>) {
+    this.requireVnpay();
+    const callback = this.vnpay.verifyCallback(query);
+    let code: VnpayIpnCode = '97';
+    if (callback) {
+      try {
+        code = await this.applyVnpayCallback(callback);
+      } catch {
+        this.logger.error('Không thể ghi nhận thông báo từ VNPAY Sandbox.');
+        code = '99';
+      }
+    }
+    return { RspCode: code, Message: VNPAY_IPN_RESPONSES[code] };
+  }
+
+  private requireVnpay() {
+    if (!this.vnpayEnabled) throw new NotFoundException();
+  }
+
+  private async applyVnpayCallback(
+    callback: VnpayCallback,
+  ): Promise<VnpayIpnCode> {
+    const orderId = callback.orderId;
+    const owner = await this.db.masterOrder.findUnique({
+      where: { id: orderId },
+      select: { userId: true },
+    });
+    if (!owner) return '01';
+    const { userId } = owner;
+
+    return this.db.$transaction(
+      async (db): Promise<VnpayIpnCode> => {
+        await lockCustomer(db, userId);
+        const order = await db.masterOrder.findFirst({
+          where: { id: orderId, userId },
+          include: { payment: true },
+        });
+        const payment = order?.payment;
+        if (!order || payment?.method !== 'VNPAY') return '01';
+        if (payment.amount.toFixed(0) !== callback.amount) return '04';
+
+        const now = new Date();
+        const expired = this.isExpired(payment, now);
+        const pending =
+          payment.status === 'PENDING' && order.status === 'AWAITING_PAYMENT';
+        if (!pending || expired) {
+          if (pending && expired)
+            await this.settleOnline(db, order, payment, 'EXPIRED', now);
+          if (
+            callback.outcome === 'SUCCEEDED' &&
+            callback.transactionNo &&
+            payment.status !== 'SUCCEEDED' &&
+            !payment.vnpayTransactionNo
+          ) {
+            // Thanh toán đến sau khi hoàn kho/điểm cần được đối chiếu tại VNPAY. Đơn giữ nguyên trạng thái.
+            await db.payment.update({
+              where: { id: payment.id },
+              data: { vnpayTransactionNo: callback.transactionNo },
+            });
+            await db.auditLog.create({
+              data: {
+                action: 'VNPAY_LATE_SUCCESS',
+                entityType: 'PAYMENT',
+                entityId: payment.id,
+                newValue: {
+                  orderId,
+                  transactionNo: callback.transactionNo,
+                  amount: callback.amount,
+                },
+              },
+            });
+          }
+          return '02';
+        }
+        if (
+          !callback.outcome ||
+          (callback.outcome === 'SUCCEEDED' && !callback.transactionNo)
+        ) {
+          return '99';
+        }
+
+        await this.settleOnline(
+          db,
+          order,
+          payment,
+          callback.outcome,
+          now,
+          callback.outcome === 'SUCCEEDED'
+            ? (callback.transactionNo ?? undefined)
+            : undefined,
+        );
+        return '00';
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+    );
   }
 
   async manage(page: number, status?: PaymentStatus) {
@@ -218,6 +402,23 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
   }
 
   resolve(userId: string, orderId: string, outcome?: MockPaymentOutcome) {
+    return this.resolveOnline(userId, orderId, 'MOCK', outcome);
+  }
+
+  private isExpired(payment: Payment, now: Date): boolean {
+    const grace = payment.method === 'VNPAY' ? VNPAY_NOTIFICATION_GRACE_MS : 0;
+    return (
+      payment.expiresAt !== null &&
+      payment.expiresAt.getTime() + grace <= now.getTime()
+    );
+  }
+
+  private resolveOnline(
+    userId: string,
+    orderId: string,
+    method: 'MOCK' | 'VNPAY',
+    outcome?: MockPaymentOutcome,
+  ) {
     return this.db.$transaction(
       async (db) => {
         await lockCustomer(db, userId);
@@ -225,51 +426,70 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
           where: { id: orderId, userId },
           include: { payment: true },
         });
-        if (!order?.payment || order.payment.method !== 'MOCK') {
-          throw new NotFoundException('Không tìm thấy giao dịch online của đơn hàng.');
+        if (!order?.payment || order.payment.method !== method) {
+          throw new NotFoundException(
+            'Không tìm thấy giao dịch online của đơn hàng.',
+          );
         }
         const payment = order.payment;
         if (payment.status !== 'PENDING') return payment;
 
         const now = new Date();
-        const status = payment.expiresAt && payment.expiresAt <= now ? 'EXPIRED' : outcome;
+        const status = this.isExpired(payment, now) ? 'EXPIRED' : outcome;
         if (!status) return payment;
-        const succeeded = status === 'SUCCEEDED';
-        const subStatus = succeeded ? 'PROCESSING' : 'CANCELLED';
-        const subOrders = await db.subOrder.findMany({
-          where: { masterOrderId: order.id },
-          include: { items: true },
-        });
-
-        if (succeeded) {
-          await clearPurchasedCartItems(db, userId, orderId);
-        } else {
-          const items = subOrders.flatMap((subOrder) => subOrder.items);
-          for (const item of items.toSorted((a, b) => a.productId.localeCompare(b.productId))) {
-            await db.product.update({
-              where: { id: item.productId },
-              data: { stock: { increment: item.quantity } },
-            });
-          }
-          if (order.pointsUsed) {
-            await db.greenPointAccount.update({
-              where: { userId },
-              data: { balance: { increment: BigInt(order.pointsUsed) } },
-            });
-          }
-        }
-
-        await db.masterOrder.update({ where: { id: orderId }, data: { status: subStatus } });
-        await db.subOrder.updateMany({
-          where: { masterOrderId: orderId },
-          data: { status: subStatus },
-        });
-        await db.orderStatusEvent.createMany({
-          data: subOrders.map(({ id }) => ({ subOrderId: id, status: subStatus })),
-        });
-        return recordPaymentStatus(db, payment.id, status, now);
+        return this.settleOnline(db, order, payment, status, now);
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
     );
+  }
+
+  private async settleOnline(
+    db: Prisma.TransactionClient,
+    order: { id: string; userId: string; pointsUsed: number },
+    payment: Payment,
+    status: OnlinePaymentOutcome,
+    now: Date,
+    vnpayTransactionNo?: string,
+  ) {
+    const { userId, id: orderId } = order;
+    const succeeded = status === 'SUCCEEDED';
+    const subStatus = succeeded ? 'PROCESSING' : 'CANCELLED';
+    const subOrders = await db.subOrder.findMany({
+      where: { masterOrderId: orderId },
+      include: { items: true },
+    });
+
+    if (succeeded) {
+      await clearPurchasedCartItems(db, userId, orderId);
+    } else {
+      const items = subOrders.flatMap((subOrder) => subOrder.items);
+      for (const item of items.toSorted((a, b) =>
+        a.productId.localeCompare(b.productId),
+      )) {
+        await db.product.update({
+          where: { id: item.productId },
+          data: { stock: { increment: item.quantity } },
+        });
+      }
+      if (order.pointsUsed) {
+        await db.greenPointAccount.update({
+          where: { userId },
+          data: { balance: { increment: BigInt(order.pointsUsed) } },
+        });
+      }
+    }
+
+    await db.masterOrder.update({
+      where: { id: orderId },
+      data: { status: subStatus },
+    });
+    await db.subOrder.updateMany({
+      where: { masterOrderId: orderId },
+      data: { status: subStatus },
+    });
+    await db.orderStatusEvent.createMany({
+      data: subOrders.map(({ id }) => ({ subOrderId: id, status: subStatus })),
+    });
+    return recordPaymentStatus(db, payment.id, status, now, vnpayTransactionNo);
   }
 }

@@ -1,4 +1,10 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  pageArgs,
+  pageMeta,
+  type Paged,
+  type PaginationQueryDto,
+} from '../../../common/utils/pagination.util';
 import { slugify, uniqueSlug } from '../../../common/utils/slug.util';
 import { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -66,6 +72,22 @@ async function requireNoPendingShop(tx: Prisma.TransactionClient, ownerId: strin
 export class ShopsService {
   constructor(private readonly db: PrismaService) {}
 
+  async publicList(query: PaginationQueryDto): Promise<Paged<ShopResponseDto>> {
+    const { page, limit, skip, take } = pageArgs(query);
+    const where = { status: 'ACTIVE' } as const;
+    const [items, total] = await this.db.$transaction([
+      this.db.shop.findMany({
+        where,
+        select: shopFields,
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
+        skip,
+        take,
+      }),
+      this.db.shop.count({ where }),
+    ]);
+    return { items: items.map(publicShop), meta: pageMeta(total, page, limit) };
+  }
+
   async publicDetail(id: string): Promise<ShopResponseDto> {
     const shop = await this.db.shop.findUnique({
       where: { id, status: 'ACTIVE' },
@@ -76,17 +98,18 @@ export class ShopsService {
   }
 
   async mine(ownerId: string): Promise<OwnShopResponseDto[]> {
+    const groupProductsByStatus = {
+      by: ['shopId', 'status'],
+      where: { shop: { ownerId } },
+      _count: { _all: true },
+    } satisfies Prisma.ProductGroupByArgs;
     const [shops, grouped] = await this.db.$transaction([
       this.db.shop.findMany({
         where: { ownerId },
         orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
         select: shopSelect,
       }),
-      this.db.product.groupBy({
-        by: ['shopId', 'status'],
-        where: { shop: { ownerId } },
-        _count: { _all: true },
-      }),
+      this.db.product.groupBy(groupProductsByStatus),
     ]);
     const counts = new Map<string, ShopProductCounts>();
     for (const { shopId, status, _count } of grouped) {

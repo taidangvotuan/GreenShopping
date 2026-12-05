@@ -1,8 +1,9 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { Public } from '../../../common/decorators/public.decorator';
 import { Roles } from '../../../common/decorators/roles.decorator';
+import { PaginationQueryDto } from '../../../common/utils/pagination.util';
 import { ReviewShopDto } from '../shop-approval/dto/review-shop.dto';
 import { ShopApprovalService } from '../shop-approval/shop-approval.service';
 import { CreateShopDto } from './dto/create-shop.dto';
@@ -17,6 +18,13 @@ export class ShopsController {
     private readonly shops: ShopsService,
     private readonly approvals: ShopApprovalService,
   ) {}
+
+  @Get()
+  @Public()
+  @ApiOperation({ summary: 'Danh sách cửa hàng đang hoạt động' })
+  publicList(@Query() query: PaginationQueryDto) {
+    return this.shops.publicList(query);
+  }
 
   @Get('mine')
   @Roles('CUSTOMER', 'SELLER')

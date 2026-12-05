@@ -13,6 +13,7 @@ import {
   buyerOrderPaymentLabel,
   orderCode,
   orderStatusLabel,
+  paymentMethodLabels,
   StatusBadge,
 } from '../../../features/cart-order/components/order-status-timeline';
 import { orderApi, ordersKey } from '../../../features/cart-order/services/order-api';
@@ -71,6 +72,7 @@ export default function OrdersPage() {
           </ul>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm">
+              {order.payment.method === 'VNPAY' && `${paymentMethodLabels.VNPAY} · `}
               {buyerOrderPaymentLabel(order)} · <strong>{money(order.grandTotal)}</strong>
             </p>
             <Link href={`/orders/${order.id}`} className={secondaryLink}>

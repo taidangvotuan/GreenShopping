@@ -384,6 +384,7 @@ const catalogSchema = z.object({
       description: z.string().min(1),
       price: z.number().int().min(0),
       stock: z.number().int().min(0),
+      weightGrams: z.number().int().min(1).max(1_000_000).optional(),
       status: z.enum(ProductStatus),
       createdAt: z.iso.datetime(),
       greenScore: z.number().min(0).max(100).nullable(),
@@ -469,13 +470,14 @@ async function seedCatalog() {
       status: product.status,
       createdAt: new Date(product.createdAt),
     };
-    // Tồn kho và điểm đã kiểm duyệt được giữ khi chạy lại seed.
+    // Tồn kho, khối lượng và điểm đã kiểm duyệt được giữ khi chạy lại seed.
     await prisma.product.upsert({
       where: { id: product.id },
       create: {
         id: product.id,
         ...data,
         stock: product.stock,
+        weightGrams: product.weightGrams,
         greenScore: product.greenScore,
         greenEvaluationStatus: product.greenEvaluationStatus,
       },

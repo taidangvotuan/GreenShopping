@@ -247,6 +247,21 @@ describe('Danh sách sản phẩm, bộ lọc và thả tim (e2e)', () => {
   });
 
   describe('Guest — chỉ sản phẩm ACTIVE của shop ACTIVE', () => {
+    it('danh sách cửa hàng công khai chỉ trả cửa hàng đang hoạt động', async () => {
+      const { body } = await api('get', '/shops?limit=100').expect(200);
+      expect(body.data.meta).toMatchObject({ page: 1, limit: 100 });
+      expect(body.data.items).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: shopIds[0], status: 'ACTIVE' }),
+        expect.objectContaining({ id: shopIds[1], status: 'ACTIVE' }),
+      ]));
+      for (const shop of body.data.items) {
+        expect(shop.status).toBe('ACTIVE');
+        expect(shop).not.toHaveProperty('ownerId');
+        expect(shop).not.toHaveProperty('reviewNote');
+      }
+      expect(body.data.items).not.toContainEqual(expect.objectContaining({ id: shopIds[2] }));
+    });
+
     it('ẩn DRAFT/PENDING_REVIEW/HIDDEN/SUSPENDED và shop không ACTIVE; isFavorited luôn false', async () => {
       const body = await list('');
       expect(names(body).sort()).toEqual(['P1', 'P2', 'P3', 'P4']);

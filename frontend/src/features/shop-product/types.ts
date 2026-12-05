@@ -282,6 +282,7 @@ export interface SellerProduct {
   name: string;
   price: string;
   stock: number;
+  weightGrams: number | null;
   status: ProductStatus;
   greenScore: number | null;
   greenEvaluationStatus: GreenEvaluationStatus | null;
@@ -297,6 +298,7 @@ export interface ProductInput {
   description?: string;
   price?: number;
   stock?: number;
+  weightGrams?: number | null;
   categoryId?: string | null;
   images?: string[];
 }
@@ -421,6 +423,7 @@ export interface ProductDossier {
     description: string;
     price: string;
     stock: number;
+    weightGrams: number | null;
     status: ProductStatus;
     greenScore: number | null;
     greenEvaluationStatus: GreenEvaluationStatus | null;

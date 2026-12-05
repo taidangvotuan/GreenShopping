@@ -4,11 +4,11 @@ import { PaymentResult } from '../../../../features/payment-refund/components/pa
 export default async function ResultPage({
   searchParams,
 }: {
-  searchParams: Promise<{ order?: string | string[] }>;
+  searchParams: Promise<{ order?: string | string[]; vnpayReturn?: string | string[] }>;
 }) {
-  const { order } = await searchParams;
+  const { order, vnpayReturn } = await searchParams;
   return typeof order === 'string' ? (
-    <PaymentResult key={order} id={order} />
+    <PaymentResult key={order} id={order} returnedFromVnpay={vnpayReturn === '1'} />
   ) : (
     <Link href="/orders">Xem đơn hàng của bạn</Link>
   );
