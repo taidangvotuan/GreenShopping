@@ -46,12 +46,12 @@ describe('buildProductWhere (UC-04: chỉ ACTIVE + bộ lọc AND)', () => {
     });
   });
 
-  it('hasGreenCert chỉ nhận chứng nhận APPROVED có expires_at > thời điểm truy vấn', () => {
+  it('hasGreenCert chỉ nhận chứng nhận hiện hành, APPROVED và còn hạn', () => {
     const where = buildProductWhere({ hasGreenCert: true, shopId: 'shop-1' }, NOW);
     expect(where.AND).toEqual([
       ACTIVE_ONLY,
       { shopId: 'shop-1' },
-      { certifications: { some: { verificationStatus: 'APPROVED', expiresAt: { gt: NOW } } } },
+      { certifications: { some: { currentVersion: true, verificationStatus: 'APPROVED', expiresAt: { gt: NOW } } } },
     ]);
   });
 

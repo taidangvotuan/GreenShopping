@@ -53,7 +53,7 @@ describe('GreenExpiryScheduler — hồ sơ xanh hết hạn (FR-25, UC-09 Syste
       reevaluatedProducts: 2,
     });
     expect(tx.productCertification.updateMany).toHaveBeenCalledWith({
-      where: { productId: P1, verificationStatus: 'APPROVED', expiresAt: { lte: NOW } },
+      where: { productId: P1, currentVersion: true, verificationStatus: 'APPROVED', expiresAt: { lte: NOW } },
       data: { verificationStatus: 'EXPIRED' },
     });
     expect(tx.productGreenEvidence.updateMany).toHaveBeenCalledWith({

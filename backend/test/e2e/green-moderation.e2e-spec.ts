@@ -42,7 +42,7 @@ describe('Kiểm duyệt xanh & quản lý danh mục — luồng khép kín (e2
   let parentCategoryId = '';
   let childCategoryId = '';
   let productId = '';
-  const criterion: Record<'MATERIAL' | 'PACKAGING' | 'CARBON', string> = { MATERIAL: '', PACKAGING: '', CARBON: '' };
+  const criterion: Record<'MATERIAL' | 'PACKAGING' | 'DURABILITY', string> = { MATERIAL: '', PACKAGING: '', DURABILITY: '' };
   const item: Record<string, string> = {};
 
   function api(method: Method, path: string, token?: string) {
@@ -70,15 +70,15 @@ describe('Kiểm duyệt xanh & quản lý danh mục — luồng khép kín (e2
     return { id: user.id, token: await login(email) };
   }
 
-  const criteriaSet = (weights: { MATERIAL: number; PACKAGING: number; CARBON: number }) => ({
+  const criteriaSet = (weights: { MATERIAL: number; PACKAGING: number; DURABILITY: number }) => ({
     criteria: [
       { code: `E2E_${RUN}_MATERIAL`, name: `Vật liệu tái chế ${run}`, weight: weights.MATERIAL, isRequired: true },
       { code: `E2E_${RUN}_PACKAGING`, name: `Bao bì xanh ${run}`, weight: weights.PACKAGING, isRequired: false },
-      { code: `E2E_${RUN}_CARBON`, name: `Phát thải thấp ${run}`, weight: weights.CARBON, isRequired: false },
+      { code: `E2E_${RUN}_DURABILITY`, name: `Độ bền và khả năng sửa chữa ${run}`, weight: weights.DURABILITY, isRequired: false },
     ],
   });
 
-  async function publishCriteria(weights: { MATERIAL: number; PACKAGING: number; CARBON: number }) {
+  async function publishCriteria(weights: { MATERIAL: number; PACKAGING: number; DURABILITY: number }) {
     const res = await api('put', '/green-criteria', admin).send(criteriaSet(weights)).expect(200);
     const set = res.body.data as {
       ruleVersion: number;
@@ -182,13 +182,13 @@ describe('Kiểm duyệt xanh & quản lý danh mục — luồng khép kín (e2
     });
 
     it('Chỉ ADMIN công bố bộ tiêu chí; tổng trọng số khác 100 → 400', async () => {
-      await api('put', '/green-criteria', staff).send(criteriaSet({ MATERIAL: 50, PACKAGING: 30, CARBON: 20 })).expect(403);
+      await api('put', '/green-criteria', staff).send(criteriaSet({ MATERIAL: 50, PACKAGING: 30, DURABILITY: 20 })).expect(403);
       const invalid = await api('put', '/green-criteria', admin)
-        .send(criteriaSet({ MATERIAL: 50, PACKAGING: 30, CARBON: 10 }))
+        .send(criteriaSet({ MATERIAL: 50, PACKAGING: 30, DURABILITY: 10 }))
         .expect(400);
       expect(invalid.body.message).toContain('100');
 
-      const set = await publishCriteria({ MATERIAL: 50, PACKAGING: 30, CARBON: 20 });
+      const set = await publishCriteria({ MATERIAL: 50, PACKAGING: 30, DURABILITY: 20 });
       expect(set.criteria).toHaveLength(3);
       const active = (await api('get', '/green-criteria').expect(200)).body.data;
       expect(active.ruleVersion).toBe(set.ruleVersion);
@@ -198,7 +198,7 @@ describe('Kiểm duyệt xanh & quản lý danh mục — luồng khép kín (e2
 
   // ------------------------------------------------------------------ UC-15
   describe('UC-15 — đăng ký và duyệt shop', () => {
-    it('Customer đăng ký tài khoản và gửi hồ sơ mở shop (PENDING); validate brand_color; một hồ sơ chờ duyệt', async () => {
+    it('Customer đăng ký tài khoản và gửi hồ sơ mở shop (PENDING); một hồ sơ chờ duyệt', async () => {
       const email = `seller.${run}@test.greenshopping.vn`;
       const registered = await api('post', '/auth/register')
         .send({
@@ -217,11 +217,11 @@ describe('Kiểm duyệt xanh & quản lý danh mục — luồng khép kín (e2
 
       await api('post', '/shops', seller).send({ name: `Shop ${run}`, brandColor: 'xanh' }).expect(400);
       const shop = await api('post', '/shops', seller)
-        .send({ name: `Shop Xanh ${run}`, brandColor: '#2e7d32', shippingFee: 15000 })
+        .send({ name: `Shop Xanh ${run}`, description: 'Gian hàng sản phẩm xanh.' })
         .expect(201);
       shopId = shop.body.data.id;
       shopIds.push(shopId);
-      expect(shop.body.data).toMatchObject({ status: 'PENDING', brandColor: '#2E7D32', slug: `shop-xanh-${run}` });
+      expect(shop.body.data).toMatchObject({ status: 'PENDING', brandColor: null, slug: `shop-xanh-${run}` });
       await api('post', '/shops', seller).send({ name: `Shop thứ hai ${run}` }).expect(409);
 
       // Chưa có vai trò SELLER → chưa vào được kênh người bán
@@ -301,6 +301,7 @@ describe('Kiểm duyệt xanh & quản lý danh mục — luồng khép kín (e2
         });
       item.material = (await evidence('MATERIAL').expect(201)).body.data.id;
       item.packaging = (await evidence('PACKAGING').expect(201)).body.data.id;
+      item.durability = (await evidence('DURABILITY').expect(201)).body.data.id;
       await evidence('PACKAGING').expect(409); // mỗi tiêu chí một hồ sơ chờ duyệt
 
       const claim = await api('post', `/seller/products/${productId}/claims`, seller)
@@ -313,7 +314,7 @@ describe('Kiểm duyệt xanh & quản lý danh mục — luồng khép kín (e2
       item.claim = claim.body.data.id;
 
       const preview = (await api('get', `/seller/products/${productId}/green-score-preview`, seller).expect(200)).body.data;
-      expect(preview.projected).toMatchObject({ status: 'PUBLISHED', weightedScore: 80 });
+      expect(preview.projected).toMatchObject({ status: 'PUBLISHED', weightedScore: 100 });
       expect(preview.current).toMatchObject({ status: 'INCOMPLETE', score: null });
 
       const submitted = await api('post', `/seller/products/${productId}/submit`, seller).expect(200);
@@ -329,7 +330,7 @@ describe('Kiểm duyệt xanh & quản lý danh mục — luồng khép kín (e2
       const queue = (await api('get', '/green-moderation/queue', staff).expect(200)).body.data;
       expect(queue.items.find((row: { id: string }) => row.id === productId)?.pending).toEqual({
         certifications: 1,
-        evidences: 2,
+        evidences: 3,
         claims: 1,
       });
       await api('get', '/green-moderation/queue', seller).expect(403);
@@ -338,30 +339,41 @@ describe('Kiểm duyệt xanh & quản lý danh mục — luồng khép kín (e2
       const rejected = await api('patch', `/green-moderation/evidences/${item.packaging}`, staff)
         .send({ decision: 'REJECTED', reviewNote: 'Tài liệu không thể hiện vật liệu bao bì.' })
         .expect(200);
-      expect(rejected.body.data.round).toMatchObject({ completed: false, remaining: 3 });
+      expect(rejected.body.data.round).toMatchObject({ completed: false, remaining: 4 });
 
       await api('patch', `/green-moderation/certifications/${item.cert}`, staff).send({ decision: 'APPROVED' }).expect(200);
       await api('patch', `/green-moderation/claims/${item.claim}`, staff).send({ decision: 'APPROVED' }).expect(200);
+      const durabilityPath = `/green-moderation/evidences/${item.durability}`;
+      await api('patch', durabilityPath, seller).send({ decision: 'APPROVED', score: 85 }).expect(403);
+      for (const score of [-1, 101, 84.5, '85', null]) {
+        await api('patch', durabilityPath, staff).send({ decision: 'APPROVED', score }).expect(400);
+      }
+      await api('patch', durabilityPath, staff).send({ decision: 'APPROVED', score: 85 }).expect(200);
       const last = await api('patch', `/green-moderation/evidences/${item.material}`, staff)
-        .send({ decision: 'APPROVED' })
+        .send({ decision: 'APPROVED', score: 90 })
         .expect(200);
       expect(last.body.data.round).toMatchObject({
         completed: true,
         productStatus: 'ACTIVE',
-        evaluation: { version: 1, status: 'PUBLISHED', score: 50 },
+        evaluation: { version: 1, status: 'PUBLISHED', score: 62 },
       });
       await api('patch', `/green-moderation/evidences/${item.material}`, staff).send({ decision: 'REJECTED', reviewNote: 'Đổi ý sau khi đã duyệt' }).expect(409);
     });
 
     it('Storefront hiển thị Green Score, chứng nhận, minh chứng, tuyên bố đã duyệt còn hiệu lực', async () => {
       const detail = (await api('get', `/products/${productId}`).expect(200)).body.data;
-      expect(detail.greenScore).toBe(50);
+      expect(detail.greenScore).toBe(62);
       expect(detail.approvedCertifications).toEqual([expect.objectContaining({ certificateNumber: `FSC-${RUN}-1` })]);
       expect(detail.greenClaims).toEqual([expect.objectContaining({ type: 'RECYCLED' })]);
-      expect(detail.greenEvidences.map((row: { criterionCode: string }) => row.criterionCode)).toEqual([
-        `E2E_${RUN}_MATERIAL`,
+      expect(detail.greenEvidences.map((row: { criterionCode: string }) => row.criterionCode).sort()).toEqual([
+        `E2E_${RUN}_DURABILITY`, `E2E_${RUN}_MATERIAL`,
       ]);
       expect(detail.greenBreakdown.criteria).toHaveLength(3);
+      expect(detail.greenBreakdown.criteria).toEqual(expect.arrayContaining([
+        expect.objectContaining({ code: `E2E_${RUN}_DURABILITY`, score: 85, weight: 20, weightedScore: 17 }),
+        expect.objectContaining({ code: `E2E_${RUN}_MATERIAL`, score: 90, weight: 50, weightedScore: 45 }),
+        expect.objectContaining({ code: `E2E_${RUN}_PACKAGING`, score: 0, weight: 30, weightedScore: 0 }),
+      ]));
       const listed = (await api('get', `/products?search=${run}`).expect(200)).body.data;
       expect(listed.items.map((row: { id: string }) => row.id)).toEqual([productId]);
 
@@ -387,7 +399,7 @@ describe('Kiểm duyệt xanh & quản lý danh mục — luồng khép kín (e2
       const reviewed = await api('patch', `/green-moderation/evidences/${again.body.data.id}`, staff)
         .send({ decision: 'APPROVED' })
         .expect(200);
-      expect(reviewed.body.data.round.evaluation).toMatchObject({ version: 2, score: 80, status: 'PUBLISHED' });
+      expect(reviewed.body.data.round.evaluation).toMatchObject({ version: 2, score: 92, status: 'PUBLISHED' });
 
       const own = await dossier();
       expect(own.evaluations.map((row: { version: number; status: string }) => [row.version, row.status])).toEqual([
@@ -398,20 +410,20 @@ describe('Kiểm duyệt xanh & quản lý danh mục — luồng khép kín (e2
 
     it('đổi bộ tiêu chí → rule_version mới, phiên bản cũ đóng; đánh giá lịch sử giữ trọng số cũ', async () => {
       const before = createdRuleVersions[0];
-      const next = await publishCriteria({ MATERIAL: 40, PACKAGING: 40, CARBON: 20 });
+      const next = await publishCriteria({ MATERIAL: 40, PACKAGING: 40, DURABILITY: 20 });
       expect(next.ruleVersion).toBe(before + 1);
       const old = await db.greenCriterion.findMany({ where: { ruleVersion: before } });
       expect(old.every((row) => !row.isActive && row.effectiveTo !== null)).toBe(true);
 
       const recomputed = await api('post', `/green-moderation/products/${productId}/complete`, staff).expect(200);
-      expect(recomputed.body.data.evaluation).toMatchObject({ version: 3, score: 80 }); // 40 + 40 theo bộ mới
+      expect(recomputed.body.data.evaluation).toMatchObject({ version: 3, score: 93 }); // 36 + 40 + 17 theo bộ mới
 
       const own = await dossier();
       const v2 = own.evaluations.find((row: { version: number }) => row.version === 2);
       expect(
         v2.details.map((row: { code: string; weight: number; ruleVersion: number }) => [row.code.replace(`E2E_${RUN}_`, ''), row.weight, row.ruleVersion]),
       ).toEqual([
-        ['CARBON', 20, before],
+        ['DURABILITY', 20, before],
         ['MATERIAL', 50, before],
         ['PACKAGING', 30, before],
       ]);
@@ -479,9 +491,9 @@ describe('Kiểm duyệt xanh & quản lý danh mục — luồng khép kín (e2
       const done = await api('patch', `/green-moderation/evidences/${renewed.body.data.id}`, staff)
         .send({ decision: 'APPROVED' })
         .expect(200);
-      expect(done.body.data.round).toMatchObject({ completed: true, productStatus: 'ACTIVE', evaluation: { score: 80 } });
+      expect(done.body.data.round).toMatchObject({ completed: true, productStatus: 'ACTIVE', evaluation: { score: 97 } });
       const detail = (await api('get', `/products/${productId}`).expect(200)).body.data;
-      expect(detail.greenScore).toBe(80);
+      expect(detail.greenScore).toBe(97);
       expect((await dossier()).product.suspendedReason).toBeNull();
     });
 

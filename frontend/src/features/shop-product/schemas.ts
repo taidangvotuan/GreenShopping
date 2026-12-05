@@ -138,13 +138,37 @@ export type CriteriaFormInput = z.input<typeof criteriaSchema>;
 export type CriteriaFormValues = z.output<typeof criteriaSchema>;
 
 // ---- UC-11 <<extend>>: hồ sơ xanh
+export const maxCertificationPdfBytes = 5 * 1024 * 1024;
+
+export function certificationDocumentLink(value: string | null) {
+  if (!value || /[\s\\]/.test(value)) return null;
+  if (/^\/[^/]/.test(value)) return value;
+  if (!/^https?:\/\//i.test(value)) return null;
+  try {
+    const url = new URL(value);
+    return url.username || url.password ? null : url.href;
+  } catch {
+    return null;
+  }
+}
+
 export const certificationSubmitSchema = z
   .object({
     certificationId: z.string().min(1, 'Chọn loại chứng nhận'),
     certificateNumber: z.string().trim().min(1, 'Nhập số hiệu chứng nhận').max(150),
     issuedAt: dateField('ngày cấp'),
     expiresAt: dateField('ngày hết hạn'),
-    documentUrl: requiredUrl,
+    documentUrl: z.string().trim().max(2000)
+      .refine((value) => value === '' || certificationDocumentLink(value) !== null, URL_MESSAGE),
+    document: z.file()
+      .min(1, 'Tệp PDF trống')
+      .max(maxCertificationPdfBytes, 'Tệp PDF tối đa 5 MiB')
+      .refine((file) => /\.pdf$/i.test(file.name), 'Chọn tệp có đuôi .pdf')
+      .optional(),
+  })
+  .refine((value) => Boolean(value.documentUrl) !== Boolean(value.document), {
+    path: ['documentUrl'],
+    message: 'Chọn một tệp PDF hoặc nhập một URL tài liệu.',
   })
   .refine((value) => value.expiresAt > value.issuedAt, { path: ['expiresAt'], message: 'Ngày hết hạn phải sau ngày cấp' })
   .refine((value) => value.issuedAt <= todayIso(), { path: ['issuedAt'], message: 'Ngày cấp không được ở tương lai' })

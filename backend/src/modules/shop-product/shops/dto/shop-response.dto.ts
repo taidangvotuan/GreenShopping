@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { ShopStatus } from '../../../../generated/prisma/client';
+import { type ProductStatus, ShopStatus } from '../../../../generated/prisma/client';
 
 export class ShopResponseDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
@@ -11,8 +11,19 @@ export class ShopResponseDto {
   @ApiProperty({ type: Date, nullable: true }) verifiedAt!: Date | null;
   @ApiProperty() createdAt!: Date;
   @ApiProperty({ enum: ShopStatus }) status!: ShopStatus;
+  @ApiProperty() rating!: number;
+  @ApiProperty() shippingFee!: string;
 }
 
-export class OwnShopResponseDto extends ShopResponseDto {
+export class ShopOwnerResponseDto extends ShopResponseDto {
+  @ApiProperty({ format: 'uuid' }) ownerId!: string;
+  @ApiProperty({ type: String, nullable: true }) reviewNote!: string | null;
   @ApiProperty({ type: String, nullable: true }) rejectionReason!: string | null;
+}
+
+export type ShopProductCounts = Partial<Record<ProductStatus, number>> & { total: number };
+
+export class OwnShopResponseDto extends ShopOwnerResponseDto {
+  @ApiProperty({ type: 'object', example: { total: 3, ACTIVE: 2, DRAFT: 1 }, additionalProperties: { type: 'integer' } })
+  productCounts!: ShopProductCounts;
 }

@@ -45,6 +45,16 @@ export class CertificationsService {
     return rows.map(({ _count, ...row }) => ({ ...row, usageCount: _count.products }));
   }
 
+  async download(user: AuthenticatedUser, id: string): Promise<Uint8Array> {
+    const reviewer = user.roles.some((role) => role === 'STAFF' || role === 'ADMIN');
+    const row = await this.db.productCertification.findUnique({
+      where: { id, documentUrl: null, ...(reviewer ? {} : { product: { shop: { ownerId: user.userId } } }) },
+      select: { documentPdf: true },
+    });
+    if (!row?.documentPdf) throw new NotFoundException('Không tìm thấy tệp PDF của chứng nhận');
+    return row.documentPdf;
+  }
+
   async create(actor: AuthenticatedUser, dto: CreateCertificationTypeDto): Promise<CertificationType> {
     await this.assertUnique(dto.name, dto.standardCode);
     return this.db.$transaction(async (tx) => {

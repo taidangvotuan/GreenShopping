@@ -14,7 +14,7 @@ import {
   type EvaluationSummary,
 } from '../green-evaluation/green-evaluation.service';
 import { decimalToNumber, SHOP_PRODUCT_AUDIT, writeAudit } from '../shop-product.shared';
-import type { ReviewGreenClaimDto, ReviewGreenItemDto } from './dto/review-certification.dto';
+import type { ReviewGreenClaimDto, ReviewGreenEvidenceDto, ReviewGreenItemDto } from './dto/review-certification.dto';
 import {
   certificationItemSelect,
   claimItemSelect,
@@ -50,7 +50,7 @@ export interface ModerationQueueItem {
 }
 
 const pendingCount = {
-  certifications: { where: { verificationStatus: 'PENDING' } },
+  certifications: { where: { currentVersion: true, verificationStatus: 'PENDING' } },
   greenEvidences: { where: { verificationStatus: 'PENDING' } },
   greenClaims: { where: { status: 'PENDING' } },
 } as const satisfies Prisma.ProductCountOutputTypeSelect;
@@ -78,7 +78,7 @@ export class CertificationModerationService {
         {
           status: { in: ['ACTIVE', 'HIDDEN'] },
           OR: [
-            { certifications: { some: { verificationStatus: 'PENDING' } } },
+            { certifications: { some: { currentVersion: true, verificationStatus: 'PENDING' } } },
             { greenEvidences: { some: { verificationStatus: 'PENDING' } } },
             { greenClaims: { some: { status: 'PENDING' } } },
           ],
@@ -124,10 +124,12 @@ export class CertificationModerationService {
     return this.db.$transaction(async (tx) => {
       const productId = await this.productOf(tx.productCertification.findUnique({ where: { id }, select: { productId: true } }), 'chứng nhận');
       await this.lockReviewable(tx, productId);
-      const item = await tx.productCertification.findUniqueOrThrow({
+      const item = await tx.productCertification.findUnique({
         where: { id },
-        select: { verificationStatus: true, expiresAt: true },
+        select: { verificationStatus: true, expiresAt: true, currentVersion: true },
       });
+      if (!item) throw new NotFoundException('Không tìm thấy hồ sơ chứng nhận');
+      if (!item.currentVersion) throw new ConflictException('Chỉ kiểm duyệt được phiên bản chứng nhận hiện tại');
       this.assertPending(item.verificationStatus);
       if (dto.decision === 'APPROVED' && item.expiresAt.getTime() <= now.getTime()) {
         throw new BadRequestException('Chứng nhận đã hết hạn nên không thể duyệt. Hãy từ chối để Seller nộp lại');
@@ -153,10 +155,14 @@ export class CertificationModerationService {
       });
       const round = await this.finishRoundIfDone(tx, productId, actor, now);
       return { item: toCertificationItem(updated, now) as CertificationItem, round };
-    });
+    }, { isolationLevel: 'ReadCommitted' });
   }
 
-  reviewEvidence(actor: AuthenticatedUser, id: string, dto: ReviewGreenItemDto, now = new Date()) {
+  reviewEvidence(actor: AuthenticatedUser, id: string, dto: ReviewGreenEvidenceDto, now = new Date()) {
+    if (dto.decision !== 'APPROVED' && dto.score !== undefined) {
+      throw new BadRequestException('Chỉ có thể chấm điểm khi duyệt minh chứng');
+    }
+    const verifiedScore = dto.score ?? null;
     return this.db.$transaction(async (tx) => {
       const productId = await this.productOf(tx.productGreenEvidence.findUnique({ where: { id }, select: { productId: true } }), 'minh chứng');
       await this.lockReviewable(tx, productId);
@@ -175,6 +181,7 @@ export class CertificationModerationService {
           reviewedById: actor.userId,
           reviewedAt: now,
           reviewNote: dto.reviewNote ?? null,
+          verifiedScore,
         },
         select: evidenceItemSelect,
       });
@@ -184,7 +191,7 @@ export class CertificationModerationService {
         entityType: 'ProductGreenEvidence',
         entityId: id,
         oldValue: { verificationStatus: 'PENDING' },
-        newValue: { verificationStatus: dto.decision, productId },
+        newValue: { verificationStatus: dto.decision, productId, verifiedScore },
         note: dto.reviewNote ?? null,
       });
       const round = await this.finishRoundIfDone(tx, productId, actor, now);
@@ -281,7 +288,7 @@ export class CertificationModerationService {
 
   private async pendingTotal(tx: Prisma.TransactionClient, productId: string): Promise<number> {
     const [certifications, evidences, claims] = await Promise.all([
-      tx.productCertification.count({ where: { productId, verificationStatus: 'PENDING' } }),
+      tx.productCertification.count({ where: { productId, currentVersion: true, verificationStatus: 'PENDING' } }),
       tx.productGreenEvidence.count({ where: { productId, verificationStatus: 'PENDING' } }),
       tx.greenClaim.count({ where: { productId, status: 'PENDING' } }),
     ]);

@@ -31,7 +31,7 @@ const summarySelect = {
   images: { select: { imageUrl: true }, orderBy: { sortOrder: 'asc' }, take: 1 },
   _count: {
     select: {
-      certifications: { where: { verificationStatus: 'PENDING' } },
+      certifications: { where: { currentVersion: true, verificationStatus: 'PENDING' } },
       greenEvidences: { where: { verificationStatus: 'PENDING' } },
       greenClaims: { where: { status: 'PENDING' } },
     },
@@ -261,7 +261,7 @@ export class SellerProductsService {
 
       const [expiredCerts, expiredEvidences] = await Promise.all([
         tx.productCertification.count({
-          where: { productId, verificationStatus: 'PENDING', expiresAt: { lte: now } },
+          where: { productId, currentVersion: true, verificationStatus: 'PENDING', expiresAt: { lte: now } },
         }),
         tx.productGreenEvidence.count({
           where: { productId, verificationStatus: 'PENDING', validTo: { lte: now } },

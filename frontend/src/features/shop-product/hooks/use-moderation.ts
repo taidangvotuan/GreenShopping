@@ -53,15 +53,17 @@ export function useReviewGreenItem() {
       id,
       decision,
       reviewNote,
+      score,
     }: {
       target: ReviewTarget;
       id: string;
       decision: ReviewDecision;
       reviewNote?: string;
+      score?: number;
     }): Promise<{ round: ReviewRound }> => {
       const body = { decision, reviewNote: reviewNote || undefined };
       if (target === 'certification') return moderationApi.reviewCertification(id, body);
-      if (target === 'evidence') return moderationApi.reviewEvidence(id, body);
+      if (target === 'evidence') return moderationApi.reviewEvidence(id, { ...body, score });
       return moderationApi.reviewClaim(id, body);
     },
     onSuccess: async ({ round }) => {

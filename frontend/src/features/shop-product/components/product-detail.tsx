@@ -69,20 +69,37 @@ function GreenInformation({ product }: { product: ProductDetailData }) {
       {greenBreakdown && (
         <details className="rounded-lg border border-gray-200 p-3">
           <summary className="cursor-pointer font-semibold">Cách tính Green Score</summary>
+          {greenEvidences.some((evidence) => evidence.source === 'Dữ liệu minh họa') && (
+            <p className="mt-2 text-xs font-medium text-amber-800">Dữ liệu minh họa</p>
+          )}
           <p className="mt-2 text-xs text-gray-600">
-            Tổng trọng số tiêu chí đạt ÷ tổng trọng số × 100
+            Green Score bằng tổng điểm đóng góp của từng tiêu chí
             {greenBreakdown.ruleVersion ? ` · bộ tiêu chí phiên bản ${greenBreakdown.ruleVersion}` : ''}
           </p>
-          <ul className="mt-2 space-y-1">
-            {greenBreakdown.criteria.map((criterion) => (
-              <li key={criterion.code} className="flex justify-between gap-3">
-                <span>
-                  {criterion.result === 'PASS' ? '✔' : '✘'} {criterion.name}
-                </span>
-                <span className="tabular-nums text-gray-600">{criterion.weight}%</span>
-              </li>
-            ))}
-          </ul>
+          <div className="mt-2 overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="text-gray-600">
+                <tr>
+                  <th scope="col" className="py-2 pr-3">Tiêu chí</th>
+                  <th scope="col" className="p-2 text-right">Điểm</th>
+                  <th scope="col" className="p-2 text-right">Trọng số</th>
+                  <th scope="col" className="py-2 pl-2 text-right">Đóng góp</th>
+                </tr>
+              </thead>
+              <tbody>
+                {greenBreakdown.criteria.map((criterion) => (
+                  <tr key={criterion.code} className="border-t border-gray-200">
+                    <th scope="row" className="py-2 pr-3 font-medium">{criterion.name}</th>
+                    <td className="p-2 text-right tabular-nums">{criterion.score.toLocaleString('vi-VN')}/100</td>
+                    <td className="p-2 text-right tabular-nums">{criterion.weight.toLocaleString('vi-VN')}%</td>
+                    <td className="py-2 pl-2 text-right tabular-nums">
+                      {criterion.weightedScore.toLocaleString('vi-VN', { maximumFractionDigits: 2 })} điểm
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </details>
       )}
     </div>

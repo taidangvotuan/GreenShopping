@@ -9,6 +9,7 @@ import {
   Matches,
   MaxLength,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
 import type { GreenClaimType } from '../../../../generated/prisma/client';
 import { collapseSpaces, trimValue } from '../../../auth-user/auth/auth.constants';
@@ -40,11 +41,12 @@ export class SubmitCertificationDto {
   @IsDateOnly({ message: 'Ngày hết hạn phải có dạng YYYY-MM-DD' })
   expiresAt: string;
 
-  @ApiProperty({ example: 'https://example.com/fsc.pdf' })
+  @ApiPropertyOptional({ example: 'https://example.com/fsc.pdf', description: 'Dùng khi không gửi tệp PDF' })
   @Transform(trimValue)
+  @ValidateIf((_dto, value: unknown) => value !== undefined)
   @Matches(URL_OR_PATH_REGEX, { message: URL_OR_PATH_MESSAGE })
   @MaxLength(2000)
-  documentUrl: string;
+  documentUrl?: string;
 }
 
 /** POST /seller/products/:productId/evidences — minh chứng cho một tiêu chí đang áp dụng (mỗi tiêu chí một hồ sơ). */

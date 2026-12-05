@@ -49,7 +49,7 @@ export class GreenExpiryScheduler {
   async sweep(now = new Date()): Promise<ExpirySweepResult> {
     const [certifications, evidences] = await Promise.all([
       this.db.productCertification.findMany({
-        where: { verificationStatus: 'APPROVED', expiresAt: { lte: now } },
+        where: { currentVersion: true, verificationStatus: 'APPROVED', expiresAt: { lte: now } },
         select: { productId: true },
         distinct: ['productId'],
         take: BATCH,
@@ -73,7 +73,7 @@ export class GreenExpiryScheduler {
       const changed = await this.db.$transaction(async (tx) => {
         await lockProduct(tx, productId);
         const certs = await tx.productCertification.updateMany({
-          where: { productId, verificationStatus: 'APPROVED', expiresAt: { lte: now } },
+          where: { productId, currentVersion: true, verificationStatus: 'APPROVED', expiresAt: { lte: now } },
           data: { verificationStatus: 'EXPIRED' },
         });
         const evs = await tx.productGreenEvidence.updateMany({

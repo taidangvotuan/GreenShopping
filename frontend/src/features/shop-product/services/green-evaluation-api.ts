@@ -42,7 +42,7 @@ export const moderationApi = {
   dossier: (productId: string) => apiRequest<ProductDossier>('get', `/green-moderation/products/${productId}`),
   reviewCertification: (id: string, body: ReviewBody) =>
     apiRequest<{ item: CertificationRecord; round: ReviewRound }>('patch', `/green-moderation/certifications/${id}`, body),
-  reviewEvidence: (id: string, body: ReviewBody) =>
+  reviewEvidence: (id: string, body: ReviewBody & { score?: number }) =>
     apiRequest<{ item: EvidenceRecord; round: ReviewRound }>('patch', `/green-moderation/evidences/${id}`, body),
   reviewClaim: (id: string, body: ReviewBody) =>
     apiRequest<{ item: ClaimRecord; round: ReviewRound }>('patch', `/green-moderation/claims/${id}`, body),

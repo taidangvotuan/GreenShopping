@@ -51,6 +51,27 @@ describe('computeGreenScore — công thức Green Score (UC-09)', () => {
     expect(result.explanation).toContain('Thiếu tiêu chí bắt buộc: Vật liệu tái chế');
   });
 
+  it('dùng điểm đã chấm theo từng tiêu chí và áp dụng trọng số 20% cho độ bền', () => {
+    const durability = { ...criteria[2], code: 'DURABILITY_REPAIR', name: 'Độ bền và khả năng sửa chữa' };
+    const result = computeGreenScore(
+      [criteria[0], criteria[1], durability],
+      [
+        { ...evidence('e1', 'MATERIAL'), verifiedScore: 0 },
+        { ...evidence('e2', 'PACKAGING'), verifiedScore: 75 },
+        { ...evidence('e3', durability.code), verifiedScore: 85 },
+        evidence('older-unscored', durability.code, 'APPROVED', day(-30), day(120)),
+      ],
+      NOW,
+    );
+
+    expect(result).toMatchObject({ status: 'PUBLISHED', score: 39.5, missingRequired: [] });
+    expect(result.details).toEqual([
+      expect.objectContaining({ code: durability.code, score: 85, weightedScore: 17, result: 'PARTIAL', evidenceId: 'e3' }),
+      expect.objectContaining({ code: 'MATERIAL', score: 0, weightedScore: 0, result: 'FAIL', evidenceId: 'e1' }),
+      expect.objectContaining({ code: 'PACKAGING', score: 75, weightedScore: 22.5, result: 'PARTIAL' }),
+    ]);
+  });
+
   it('bỏ qua minh chứng PENDING/REJECTED/EXPIRED, hết hạn (valid_to <= now) hoặc chưa hiệu lực (valid_from > now)', () => {
     const result = computeGreenScore(
       criteria,

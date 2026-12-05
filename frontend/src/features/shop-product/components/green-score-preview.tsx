@@ -1,14 +1,16 @@
-import { CheckCircle2, Clock, XCircle } from 'lucide-react';
+import { CheckCircle2, CircleMinus, Clock, XCircle } from 'lucide-react';
 import { dateTime, panel } from '../../cart-order/components/checkout-summary';
 import type { EvaluationRecord, GreenScorePreview, GreenScoreResult } from '../types';
 import { evaluationMeta, MetaBadge } from './green-status';
+
+const formatScore = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
 
 function ScoreValue({ result, label }: { result: GreenScoreResult; label: string }) {
   return (
     <div className="rounded-lg bg-gray-50 p-3">
       <p className="text-xs font-medium uppercase tracking-wide text-gray-600">{label}</p>
       <p className="mt-1 text-3xl font-bold text-primary-900">
-        {result.weightedScore === null ? '—' : result.weightedScore}
+        {result.weightedScore === null ? '—' : formatScore.format(result.weightedScore)}
         <span className="text-base font-medium text-gray-600">/100</span>
       </p>
       <p className={`text-xs ${result.status === 'PUBLISHED' ? 'text-primary-800' : 'text-amber-800'}`}>
@@ -32,8 +34,8 @@ export function GreenScorePreviewCard({ preview }: { preview: GreenScorePreview 
         </h2>
         <p className="text-sm text-gray-600">
           {preview.ruleVersion ? `Theo bộ tiêu chí phiên bản ${preview.ruleVersion}. ` : ''}
-          Điểm chỉ được công bố sau khi Staff duyệt minh chứng; trang sản phẩm chỉ hiển thị điểm khi có ít nhất một chứng
-          nhận hợp lệ.
+          Minh chứng đang chờ duyệt được tính theo mức tối đa để xem trước. Điểm công bố dựa trên điểm kiểm duyệt và
+          chứng nhận hợp lệ.
         </p>
       </header>
       {projected.details.length === 0 ? (
@@ -53,12 +55,12 @@ export function GreenScorePreviewCard({ preview }: { preview: GreenScorePreview 
           <ul className="divide-y divide-gray-100 text-sm">
             {projected.details.map((item) => (
               <li key={item.criterionId} className="flex items-start gap-2 py-2">
-                {item.result === 'PASS' ? (
-                  item.pending ? (
-                    <Clock className="mt-0.5 size-4 shrink-0 text-amber-700" aria-label="Chờ duyệt" />
-                  ) : (
-                    <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-primary-800" aria-label="Đạt" />
-                  )
+                {item.pending ? (
+                  <Clock className="mt-0.5 size-4 shrink-0 text-amber-700" aria-label="Chờ duyệt" />
+                ) : item.result === 'PASS' ? (
+                  <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-primary-800" aria-label="Đạt" />
+                ) : item.result === 'PARTIAL' ? (
+                  <CircleMinus className="mt-0.5 size-4 shrink-0 text-primary-800" aria-label="Đạt một phần" />
                 ) : (
                   <XCircle className="mt-0.5 size-4 shrink-0 text-gray-400" aria-label="Chưa đạt" />
                 )}
@@ -66,7 +68,10 @@ export function GreenScorePreviewCard({ preview }: { preview: GreenScorePreview 
                   <p className="font-medium">
                     {item.name}
                     {item.isRequired && <span className="ml-1 text-xs text-red-700">(bắt buộc)</span>}
-                    <span className="ml-1 text-gray-600">· {item.weight}%</span>
+                    <span className="ml-1 text-gray-600">· {formatScore.format(item.weight)}%</span>
+                  </p>
+                  <p className="tabular-nums text-gray-700">
+                    {formatScore.format(item.score)}/100 · Đóng góp {formatScore.format(item.weightedScore)} điểm
                   </p>
                   <p className="text-xs text-gray-600">{item.explanation}</p>
                 </div>
@@ -93,7 +98,7 @@ export function EvaluationHistory({ evaluations }: { evaluations: EvaluationReco
             <span className="ml-1 inline-flex flex-wrap items-center gap-2">
               <b>Phiên bản {evaluation.version}</b>
               <MetaBadge meta={evaluationMeta[evaluation.status]} />
-              <span>{evaluation.score === null ? 'Không công bố điểm' : `${evaluation.score}/100`}</span>
+              <span>{evaluation.score === null ? 'Không công bố điểm' : `${formatScore.format(evaluation.score)}/100`}</span>
               <span className="text-gray-600">
                 {dateTime(evaluation.evaluatedAt)} · {evaluation.evaluatedBy?.fullName ?? 'Hệ thống (tác vụ định kỳ)'}
               </span>
@@ -103,8 +108,9 @@ export function EvaluationHistory({ evaluations }: { evaluations: EvaluationReco
           <ul className="mt-2 space-y-1">
             {evaluation.details.map((detail) => (
               <li key={detail.criterionId} className="flex flex-wrap justify-between gap-2 text-xs">
-                <span>
-                  {detail.result === 'PASS' ? '✔' : '✘'} {detail.name} · trọng số {detail.weight}% (v{detail.ruleVersion})
+                <span>{detail.name} · trọng số {formatScore.format(detail.weight)}% (v{detail.ruleVersion})</span>
+                <span className="tabular-nums">
+                  {formatScore.format(detail.score)}/100 · Đóng góp {formatScore.format(detail.weightedScore)} điểm
                 </span>
                 <span className="text-gray-600">{detail.explanation}</span>
               </li>

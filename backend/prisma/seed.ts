@@ -12,6 +12,7 @@
  * - Không in mật khẩu ra stdout (mật khẩu demo ghi trong README.md, chỉ dùng cho máy phát triển).
  */
 import 'dotenv/config';
+import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PrismaMariaDb } from '@prisma/adapter-mariadb';
@@ -23,6 +24,8 @@ import {
   ProductStatus,
 } from '../src/generated/prisma/client';
 import { hashPassword } from '../src/common/utils/password.util';
+import { lockProduct } from '../src/modules/shop-product/green-evaluation/green-evaluation.service';
+import { computeGreenScore } from '../src/modules/shop-product/green-evaluation/green-score';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -196,6 +199,7 @@ async function main(): Promise<void> {
   await seedCatalog();
   await seedPromotions();
   await seedGreenCriteria();
+  await seedGreenScoreExample();
 }
 
 /**
@@ -232,6 +236,91 @@ async function seedGreenCriteria() {
     })),
   });
   console.log(`✔ Bộ tiêu chí xanh v1 (${DEMO_GREEN_CRITERIA.length} tiêu chí, tổng trọng số 100)`);
+}
+
+async function seedGreenScoreExample() {
+  const productId = '1f6cf027-8a54-498a-89e9-f0fdc6e4b236'; // Bình giữ nhiệt inox 500ml
+  const points: Record<string, number> = {
+    RECYCLED_MATERIAL: 90,
+    ECO_PACKAGING: 90,
+    LOW_CARBON_PRODUCTION: 75,
+    DURABILITY_REPAIR: 85,
+  };
+  const now = new Date();
+  await prisma.$transaction(async (tx) => {
+    await lockProduct(tx, productId);
+    const product = await tx.product.findFirst({
+      where: {
+        id: productId,
+        greenScore: 86,
+        greenEvaluationStatus: 'PUBLISHED',
+        greenEvaluations: { none: {} },
+        greenEvidences: { none: {} },
+      },
+      select: {
+        certifications: {
+          where: { currentVersion: true },
+          select: { certificateNumber: true, expiresAt: true, verificationStatus: true },
+        },
+      },
+    });
+    const certificate = product?.certifications[0];
+    if (product?.certifications.length !== 1 || certificate?.certificateNumber !== 'DEMO-ISO14001-0001' ||
+        certificate.verificationStatus !== 'APPROVED' || certificate.expiresAt <= now) return;
+
+    const active = await tx.greenCriterion.findMany({ where: { isActive: true } });
+    if (active.length !== DEMO_GREEN_CRITERIA.length || DEMO_GREEN_CRITERIA.some((expected) =>
+      !active.some((row) => row.ruleVersion === 1 && row.code === expected.code &&
+        Number(row.weight) === expected.weight && row.isRequired === expected.isRequired))) return;
+
+    const criteria = active.map((item) => ({ ...item, weight: Number(item.weight) }));
+    const validFrom = dateOnly(now.toISOString().slice(0, 10));
+    const evidences = criteria.map((item) => ({
+      id: randomUUID(),
+      criterionCode: item.code,
+      status: 'APPROVED' as const,
+      verifiedScore: points[item.code],
+      validFrom,
+      validTo: certificate.expiresAt,
+    }));
+    const result = computeGreenScore(criteria, evidences, now);
+    await tx.productGreenEvidence.createMany({
+      data: criteria.map((item, index) => ({
+        id: evidences[index].id,
+        productId,
+        criterionId: item.id,
+        documentUrl: `https://example.com/demo/green-score/${item.code.toLowerCase()}`,
+        source: 'Dữ liệu minh họa',
+        description: 'Ví dụ tính điểm cho sản phẩm mẫu.',
+        verificationStatus: 'APPROVED',
+        verifiedScore: evidences[index].verifiedScore,
+        validFrom,
+        validTo: certificate.expiresAt,
+        reviewedAt: now,
+      })),
+    });
+    await tx.greenEvaluation.create({
+      data: {
+        productId,
+        version: 1,
+        score: result.score,
+        status: result.status,
+        explanation: `Dữ liệu minh họa. ${result.explanation}`,
+        details: { create: result.details.map((detail) => ({
+          criterionId: detail.criterionId,
+          score: detail.score,
+          weightSnapshot: detail.weight,
+          result: detail.result,
+          evidenceId: detail.evidenceId,
+          explanation: detail.explanation,
+        })) },
+      },
+    });
+    await tx.product.update({ where: { id: productId }, data: {
+      greenScore: result.score,
+      greenEvaluationStatus: result.status,
+    } });
+  });
 }
 
 /** 4) Tài khoản mẫu + UserRole + GreenPointAccount — chỉ TẠO MỚI, không ghi đè tài khoản đã có. */
@@ -378,14 +467,18 @@ async function seedCatalog() {
       description: product.description,
       price: product.price,
       status: product.status,
-      greenScore: product.greenScore,
-      greenEvaluationStatus: product.greenEvaluationStatus,
       createdAt: new Date(product.createdAt),
     };
-    // Tồn kho do luồng đặt hàng trừ/hoàn → chỉ đặt khi tạo mới, chạy lại seed không ghi đè
+    // Tồn kho và điểm đã kiểm duyệt được giữ khi chạy lại seed.
     await prisma.product.upsert({
       where: { id: product.id },
-      create: { id: product.id, ...data, stock: product.stock },
+      create: {
+        id: product.id,
+        ...data,
+        stock: product.stock,
+        greenScore: product.greenScore,
+        greenEvaluationStatus: product.greenEvaluationStatus,
+      },
       update: data,
     });
 
@@ -400,10 +493,16 @@ async function seedCatalog() {
       where: { productId: product.id, sortOrder: { gte: product.images.length } },
     });
 
-    const declared: string[] = [];
+    const existingCertifications = await prisma.productCertification.findMany({
+      where: { productId: product.id },
+      select: { certificationId: true },
+      distinct: ['certificationId'],
+    });
+    const existingTypes = new Set(existingCertifications.map(({ certificationId }) => certificationId));
     for (const certification of product.certifications) {
       const certificationId = lookup(certificationIds, certification.code, 'chứng nhận');
-      declared.push(certificationId);
+      // Chỉ tạo chứng nhận mẫu còn thiếu. Chạy seed lại không thay hồ sơ đã nộp hoặc đã duyệt.
+      if (existingTypes.has(certificationId)) continue;
       const issuedAt = dateOnly(certification.issuedAt);
       const reviewed = certification.status === 'APPROVED' || certification.status === 'REJECTED';
       const certificationData = {
@@ -422,12 +521,9 @@ async function seedCatalog() {
           productId_certificationId_versionNo: { productId: product.id, certificationId, versionNo: 1 },
         },
         create: { productId: product.id, certificationId, versionNo: 1, ...certificationData },
-        update: certificationData,
+        update: {},
       });
     }
-    await prisma.productCertification.deleteMany({
-      where: { productId: product.id, certificationId: { notIn: declared } },
-    });
   }
 
   // 5) Yêu thích của tài khoản mẫu (khóa chính user_id + product_id)
