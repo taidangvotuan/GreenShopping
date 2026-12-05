@@ -31,6 +31,13 @@ export class UsersController {
     return this.usersService.findAll(filter);
   }
 
+  @Get('me/green-coins')
+  @Roles('CUSTOMER')
+  @ApiOperation({ summary: 'Số dư Green Coins của khách hàng đang đăng nhập' })
+  greenCoins(@CurrentUser('userId') userId: string) {
+    return this.usersService.greenCoins(userId);
+  }
+
   @Patch('me')
   @ResponseMessage('Đã cập nhật thông tin cá nhân')
   @ApiOperation({ summary: 'Cập nhật tên hiển thị của tài khoản đang đăng nhập' })

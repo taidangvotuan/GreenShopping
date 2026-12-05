@@ -270,6 +270,7 @@ export function SellerProductEditor({ productId }: { productId: string }) {
                 description: product.description,
                 price: Number(product.price),
                 stock: product.stock,
+                weightGrams: product.weightGrams,
                 categoryId: product.categoryId,
                 images: product.images.map((image) => image.imageUrl),
               }}

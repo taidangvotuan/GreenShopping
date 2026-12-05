@@ -153,8 +153,8 @@ export function GreenCriteriaManager({ canEdit }: { canEdit: boolean }) {
         <div>
           <h1 className="text-3xl font-bold">Tiêu chí xanh</h1>
           <p className="mt-1 text-sm text-gray-600">
-            Green Score = tổng trọng số tiêu chí có minh chứng được duyệt còn hiệu lực ÷ tổng trọng số × 100. Thiếu tiêu
-            chí bắt buộc thì không công bố điểm.
+            Mỗi tiêu chí được chấm từ 0 đến 100 dựa trên minh chứng còn hiệu lực. Green Score là tổng điểm đóng góp sau
+            khi nhân điểm từng tiêu chí với trọng số. Ví dụ, điểm 85 với trọng số 20% đóng góp 17 điểm.
           </p>
         </div>
         {canEdit && active.data && !editing && <Button onClick={() => setEditing(true)}>Tạo phiên bản mới</Button>}

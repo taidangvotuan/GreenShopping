@@ -1,6 +1,7 @@
 'use client';
 
 import { zodResolver } from '@hookform/resolvers/zod';
+import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { ErrorMessage } from '../../../shared/components/feedback/error-message';
 import { Button } from '../../../shared/components/ui/button';
@@ -35,17 +36,34 @@ interface FormProps<T> {
 /** UC-11 <<extend>>: khai báo ProductCertification (loại, số hiệu, ngày cấp/hết hạn, tài liệu). */
 export function CertificationSubmitForm({ isPending, error, onSubmit }: FormProps<CertificationSubmission>) {
   const types = useCertificationTypes();
+  const [documentType, setDocumentType] = useState<'URL' | 'PDF'>('URL');
   const {
     register,
     handleSubmit,
     reset,
+    setValue,
+    clearErrors,
     formState: { errors },
   } = useForm<CertificationSubmitInput>({
     resolver: zodResolver(certificationSubmitSchema),
     defaultValues: { certificationId: '', certificateNumber: '', issuedAt: '', expiresAt: '', documentUrl: '' },
   });
+  function changeDocumentType(type: 'URL' | 'PDF') {
+    setDocumentType(type);
+    setValue('documentUrl', '');
+    setValue('document', undefined);
+    clearErrors(['documentUrl', 'document']);
+  }
+
   return (
-    <form noValidate className="grid gap-3 sm:grid-cols-2" onSubmit={handleSubmit((values) => onSubmit(values, () => reset()))}>
+    <form
+      noValidate
+      className="grid gap-3 sm:grid-cols-2"
+      onSubmit={handleSubmit((values) => onSubmit(values, () => {
+        reset();
+        setDocumentType('URL');
+      }))}
+    >
       <Select label="Loại chứng nhận" required error={errors.certificationId?.message} {...register('certificationId')}>
         <option value="">— Chọn loại —</option>
         {types.data?.map((type) => (
@@ -58,15 +76,47 @@ export function CertificationSubmitForm({ isPending, error, onSubmit }: FormProp
       <Input label="Số hiệu chứng nhận" required error={errors.certificateNumber?.message} {...register('certificateNumber')} />
       <Input label="Ngày cấp" type="date" required error={errors.issuedAt?.message} {...register('issuedAt')} />
       <Input label="Ngày hết hạn" type="date" required error={errors.expiresAt?.message} {...register('expiresAt')} />
-      <div className="sm:col-span-2">
-        <Input
-          label="Tài liệu chứng nhận (URL)"
-          required
-          placeholder="https://…/chung-nhan.pdf"
-          error={errors.documentUrl?.message}
-          {...register('documentUrl')}
-        />
-      </div>
+      <fieldset className="space-y-2 sm:col-span-2" disabled={isPending}>
+        <legend className="text-sm font-semibold">Tài liệu chứng nhận</legend>
+        <p className="text-xs text-gray-600">Mỗi loại chứng nhận có một tài liệu hiện hành.</p>
+        <div className="flex gap-4 text-sm">
+          {(['URL', 'PDF'] as const).map((type) => (
+            <label key={type} className="flex items-center gap-2">
+              <input
+                type="radio"
+                name="documentType"
+                value={type}
+                checked={documentType === type}
+                onChange={() => changeDocumentType(type)}
+              />
+              {type === 'URL' ? 'Nhập URL' : 'Tải tệp PDF'}
+            </label>
+          ))}
+        </div>
+        {documentType === 'URL' ? (
+          <Input
+            label="URL tài liệu"
+            required
+            placeholder="https://…/chung-nhan.pdf"
+            error={errors.documentUrl?.message}
+            {...register('documentUrl')}
+          />
+        ) : (
+          <Input
+            label="Tệp PDF"
+            type="file"
+            accept="application/pdf,.pdf"
+            required
+            className="py-2"
+            hint="Chọn một tệp PDF, tối đa 5 MiB."
+            error={errors.document?.message ?? errors.documentUrl?.message}
+            onChange={(event) => {
+              clearErrors('documentUrl');
+              setValue('document', event.currentTarget.files?.[0], { shouldValidate: true });
+            }}
+          />
+        )}
+      </fieldset>
       <div className="space-y-2 sm:col-span-2">
         <ErrorMessage error={error} />
         <Button type="submit" size="sm" isLoading={isPending}>

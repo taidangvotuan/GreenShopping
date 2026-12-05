@@ -17,6 +17,7 @@ export interface ProductFormDefaults {
   description: string;
   price: number;
   stock: number;
+  weightGrams: number | null;
   categoryId: string | null;
   images: string[];
 }
@@ -55,6 +56,7 @@ export function ProductForm({
       description: defaults?.description ?? '',
       price: defaults?.price ?? Number.NaN,
       stock: defaults?.stock ?? 0,
+      weightGrams: defaults?.weightGrams ?? null,
       categoryId: defaults?.categoryId ?? '',
       images: (defaults?.images.length ? defaults.images : ['']).map((url) => ({ url })),
     },
@@ -66,6 +68,7 @@ export function ProductForm({
       description: values.description,
       price: values.price,
       stock: values.stock,
+      weightGrams: values.weightGrams,
       categoryId: values.categoryId || null,
       images: values.images.map((item) => item.url.trim()),
     });
@@ -78,7 +81,7 @@ export function ProductForm({
       <fieldset className="space-y-4" disabled={disabled}>
         <Input label="Tên sản phẩm" required error={errors.name?.message} {...register('name')} />
         <Textarea label="Mô tả" required rows={5} error={errors.description?.message} {...register('description')} />
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-2">
           <Input
             label="Giá bán (VND)"
             type="number"
@@ -97,6 +100,19 @@ export function ProductForm({
             required
             error={errors.stock?.message}
             {...register('stock', { valueAsNumber: true })}
+          />
+          <Input
+            label="Khối lượng giao hàng (g)"
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={1_000_000}
+            step={1}
+            hint="Khối lượng của một sản phẩm sau đóng gói. Bỏ trống nếu chưa xác định."
+            error={errors.weightGrams?.message}
+            {...register('weightGrams', {
+              setValueAs: (value: string | number | null) => value === '' || value === null ? null : Number(value),
+            })}
           />
           <Select label="Danh mục" error={errors.categoryId?.message} hint="Bắt buộc trước khi gửi duyệt" {...register('categoryId')}>
             <option value="">— Chưa phân loại —</option>

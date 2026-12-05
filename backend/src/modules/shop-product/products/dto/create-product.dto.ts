@@ -21,6 +21,7 @@ import { trimText, URL_OR_PATH_MESSAGE, URL_OR_PATH_REGEX } from '../../shop-pro
 
 export const MAX_PRICE = 1_000_000_000;
 export const MAX_STOCK = 1_000_000;
+export const MAX_WEIGHT_GRAMS = 1_000_000;
 export const MAX_IMAGES = 8;
 
 const trimEach = ({ value }: { value: unknown }) =>
@@ -59,6 +60,19 @@ export class CreateProductDto {
   @Min(0, { message: 'Tồn kho không được âm' })
   @Max(MAX_STOCK)
   stock: number;
+
+  @ApiPropertyOptional({
+    type: Number,
+    example: 450,
+    minimum: 1,
+    maximum: MAX_WEIGHT_GRAMS,
+    nullable: true,
+  })
+  @IsOptional()
+  @IsInt({ message: 'Khối lượng vận chuyển phải là số nguyên (g)' })
+  @Min(1, { message: 'Khối lượng vận chuyển tối thiểu 1 g' })
+  @Max(MAX_WEIGHT_GRAMS, { message: 'Khối lượng vận chuyển tối đa 1.000.000 g' })
+  weightGrams?: number | null;
 
   @ApiPropertyOptional({ format: 'uuid', nullable: true })
   @IsOptional()

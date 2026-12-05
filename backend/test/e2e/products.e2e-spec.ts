@@ -48,7 +48,7 @@ describe('Danh sách sản phẩm, bộ lọc và thả tim (e2e)', () => {
   let otherBuyer: string;
   let seller: string;
 
-  function api(method: 'get' | 'post' | 'patch', path: string, token?: string) {
+  function api(method: 'get' | 'post' | 'patch' | 'delete', path: string, token?: string) {
     const call = request(app.getHttpServer())[method](`/api${path}`);
     return token ? call.set('Authorization', `Bearer ${token}`) : call;
   }
@@ -179,7 +179,9 @@ describe('Danh sách sản phẩm, bộ lọc và thả tim (e2e)', () => {
       await db.shop.deleteMany({ where: { id: { in: shopIds } } });
       for (const id of categoryIds) await db.category.deleteMany({ where: { id } });
       if (certificationId) await db.certification.deleteMany({ where: { id: certificationId } });
-      await db.auditLog.deleteMany({ where: { entityId: { in: [...userIds, ...shopIds] } } });
+      await db.auditLog.deleteMany({
+        where: { OR: [{ entityId: { in: [...userIds, ...shopIds] } }, { actorUserId: { in: userIds } }] },
+      });
       await db.user.deleteMany({ where: { id: { in: userIds } } });
     } finally {
       await app?.close();
@@ -193,7 +195,7 @@ describe('Danh sách sản phẩm, bộ lọc và thả tim (e2e)', () => {
     const shop = { name: '  Gian   hàng kiểm thử ', description: 'Sản phẩm gia dụng' };
 
     await api('post', '/shops').send(shop).expect(401);
-    await api('post', '/shops', buyer).send(shop).expect(403);
+    await api('post', '/shops', buyer).send({ description: shop.description }).expect(400);
     await api('post', '/shops', admin).send(shop).expect(403);
     await api('post', '/shops', seller).send({ ...shop, status: 'ACTIVE' }).expect(400);
 
@@ -245,6 +247,21 @@ describe('Danh sách sản phẩm, bộ lọc và thả tim (e2e)', () => {
   });
 
   describe('Guest — chỉ sản phẩm ACTIVE của shop ACTIVE', () => {
+    it('danh sách cửa hàng công khai chỉ trả cửa hàng đang hoạt động', async () => {
+      const { body } = await api('get', '/shops?limit=100').expect(200);
+      expect(body.data.meta).toMatchObject({ page: 1, limit: 100 });
+      expect(body.data.items).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: shopIds[0], status: 'ACTIVE' }),
+        expect.objectContaining({ id: shopIds[1], status: 'ACTIVE' }),
+      ]));
+      for (const shop of body.data.items) {
+        expect(shop.status).toBe('ACTIVE');
+        expect(shop).not.toHaveProperty('ownerId');
+        expect(shop).not.toHaveProperty('reviewNote');
+      }
+      expect(body.data.items).not.toContainEqual(expect.objectContaining({ id: shopIds[2] }));
+    });
+
     it('ẩn DRAFT/PENDING_REVIEW/HIDDEN/SUSPENDED và shop không ACTIVE; isFavorited luôn false', async () => {
       const body = await list('');
       expect(names(body).sort()).toEqual(['P1', 'P2', 'P3', 'P4']);
@@ -402,6 +419,131 @@ describe('Danh sách sản phẩm, bộ lọc và thả tim (e2e)', () => {
     it('id không tồn tại → 404; id sai định dạng → 400', async () => {
       await api('post', `/products/${randomUUID()}/favorite`, buyer).expect(404);
       await api('post', '/products/khong-phai-uuid/favorite', buyer).expect(400);
+    });
+  });
+
+  describe('Tài liệu chứng nhận hiện hành', () => {
+    const objects = [
+      '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
+      '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
+      '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> >>\nendobj\n',
+    ];
+    let content = '%PDF-1.4\n';
+    const offsets = objects.map((object) => {
+      const offset = content.length;
+      content += object;
+      return `${String(offset).padStart(10, '0')} 00000 n \n`;
+    });
+    const pdf = Buffer.from(
+      `${content}xref\n0 4\n0000000000 65535 f \n${offsets.join('')}` +
+        `trailer\n<< /Root 1 0 R /Size 4 >>\nstartxref\n${content.length}\n%%EOF\n`,
+    );
+    const documentUrl = 'https://example.com/certificate.pdf';
+
+    function submit(productId: string, token: string, certificateNumber = 'E2E-CERT-NEW') {
+      return api('post', `/seller/products/${productId}/certifications`, token).field({
+        certificationId,
+        certificateNumber,
+        issuedAt: new Date(Date.now() - DAY).toISOString().slice(0, 10),
+        expiresAt: new Date(Date.now() + 30 * DAY).toISOString().slice(0, 10),
+      });
+    }
+
+    it('chặn dữ liệu thiếu, hai nguồn cùng lúc, sai định dạng, quá 5 MiB và nộp chéo shop', async () => {
+      const outsider = (await createUser('SELLER')).token;
+      await submit(ids.P2, buyer).field('documentUrl', documentUrl).expect(403);
+      await submit(ids.P2, outsider).field('documentUrl', documentUrl).expect(403);
+      await submit(ids.P2, seller).expect(400);
+      await submit(ids.P2, seller)
+        .field('documentUrl', documentUrl)
+        .attach('document', pdf, 'evidence.pdf')
+        .expect(400);
+      await submit(ids.P2, seller)
+        .attach('document', pdf, 'evidence.pdf')
+        .attach('document', pdf, 'second.pdf')
+        .expect(400);
+      await submit(ids.P2, seller).field('documentUrl', 'file:///certificate.pdf').expect(400);
+      await submit(ids.P2, seller)
+        .attach('document', Buffer.from('not a PDF'), 'invalid.pdf')
+        .expect(400);
+      await submit(ids.P2, seller)
+        .attach('document', Buffer.alloc(5 * 1024 * 1024 + 1), 'large.pdf')
+        .expect(413);
+      expect(await db.productCertification.count({ where: { productId: ids.P2 } })).toBe(0);
+    });
+
+    it('cho tải PDF riêng tư, duyệt đúng bản và thay thế bằng URL trong cùng loại chứng nhận', async () => {
+      const staff = (await createUser('STAFF')).token;
+      const outsider = (await createUser('SELLER')).token;
+      const productPath = `/products/${ids.P1}`;
+      const before = await api('get', productPath).expect(200);
+      const originalId = before.body.data.approvedCertifications[0].id as string;
+      const uploaded = await submit(ids.P1, seller).attach('document', pdf, 'evidence.pdf').expect(201);
+      const record = uploaded.body.data;
+      expect(record).toMatchObject({
+        productId: ids.P1, certificationId, documentType: 'PDF', documentUrl: null,
+        verificationStatus: 'PENDING', versionNo: 2,
+      });
+      expect(record).not.toHaveProperty('documentPdf');
+      expect((await api('get', productPath).expect(200)).body.data.approvedCertifications).toEqual([]);
+
+      const pdfPath = `/certifications/${record.id as string}/document`;
+      await api('get', pdfPath).expect(401);
+      await api('get', pdfPath, buyer).expect(403);
+      await api('get', pdfPath, outsider).expect(404);
+      for (const token of [seller, staff]) {
+        const file = await api('get', pdfPath, token)
+          .buffer(true)
+          .parse((response, done) => {
+            const chunks: Buffer[] = [];
+            response.on('data', (chunk: Buffer) => chunks.push(chunk));
+            response.on('end', () => done(null, Buffer.concat(chunks)));
+          })
+          .expect('Content-Type', /application\/pdf/)
+          .expect('Content-Disposition', /attachment/)
+          .expect(200);
+        expect(file.body).toEqual(pdf);
+      }
+      const dossierPath = `/green-moderation/products/${ids.P1}`;
+      const dossier = await api('get', dossierPath, staff).expect(200);
+      expect(dossier.body.data.certifications).toContainEqual(expect.objectContaining({ id: record.id, documentType: 'PDF' }));
+      const approve = () => api('patch', `/green-moderation/certifications/${record.id as string}`, staff)
+        .send({ decision: 'APPROVED' });
+      await approve().expect(200);
+      const published = (await api('get', productPath).expect(200)).body.data.approvedCertifications;
+      expect(published).toEqual([expect.objectContaining({ id: record.id })]);
+      expect(published[0]).not.toHaveProperty('documentUrl');
+      await api('get', pdfPath).expect(401);
+
+      const replacement = await submit(ids.P1, seller).field('documentUrl', documentUrl).expect(201);
+      expect(replacement.body.data).toMatchObject({ documentType: 'URL', documentUrl, versionNo: 3 });
+      await approve().expect(409);
+      await api('get', pdfPath, seller).expect(200);
+      const versions = await db.productCertification.findMany({
+        where: { productId: ids.P1, certificationId }, orderBy: { versionNo: 'asc' },
+        select: { id: true, currentVersion: true, documentUrl: true },
+      });
+      expect(versions).toEqual([
+        { id: originalId, currentVersion: null, documentUrl: 'https://example.com/e2e.pdf' },
+        { id: record.id, currentVersion: null, documentUrl: null },
+        { id: replacement.body.data.id, currentVersion: true, documentUrl },
+      ]);
+      await api('delete', `/seller/products/${ids.P1}/certifications/${replacement.body.data.id}`, seller).expect(200);
+      const restored = (await api('get', productPath).expect(200)).body.data.approvedCertifications;
+      expect(restored).toEqual([expect.objectContaining({ id: record.id })]);
+    });
+
+    it('hai yêu cầu cùng loại chạy song song vẫn chỉ có một bản hiện hành', async () => {
+      const requests = ['CERT-A', 'CERT-B'].map((number) =>
+        submit(ids.P2, seller, number).field('documentUrl', documentUrl),
+      );
+      const responses = await Promise.all(requests);
+      expect(responses.map((response) => response.status).sort()).toEqual([201, 409]);
+      const versions = await db.productCertification.findMany({
+        where: { productId: ids.P2, certificationId }, orderBy: { versionNo: 'asc' },
+        select: { versionNo: true, currentVersion: true },
+      });
+      expect(versions).toEqual([{ versionNo: 1, currentVersion: true }]);
     });
   });
 });

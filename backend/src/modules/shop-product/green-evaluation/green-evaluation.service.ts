@@ -69,6 +69,7 @@ export class GreenEvaluationService {
         select: {
           id: true,
           verificationStatus: true,
+          verifiedScore: true,
           validFrom: true,
           validTo: true,
           submittedAt: true,
@@ -80,6 +81,7 @@ export class GreenEvaluationService {
       id: item.id,
       criterionCode: item.criterion.code,
       status: item.verificationStatus,
+      verifiedScore: item.verifiedScore,
       validFrom: item.validFrom,
       validTo: item.validTo,
       submittedAt: item.submittedAt,

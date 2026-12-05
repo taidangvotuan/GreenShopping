@@ -17,7 +17,11 @@ import { Roles } from '../../../common/decorators/roles.decorator';
 import type { AuthenticatedUser } from '../../../common/interfaces/authenticated-request.interface';
 import { PaginationQueryDto } from '../../../common/utils/pagination.util';
 import { CertificationModerationService } from '../certifications/certification-moderation.service';
-import { ReviewGreenClaimDto, ReviewGreenItemDto } from '../certifications/dto/review-certification.dto';
+import {
+  ReviewGreenClaimDto,
+  ReviewGreenEvidenceDto,
+  ReviewGreenItemDto,
+} from '../certifications/dto/review-certification.dto';
 import { GreenDossierService } from '../certifications/green-dossier.service';
 import { GreenExpiryScheduler } from '../green-evaluation/green-expiry.scheduler';
 import {
@@ -75,11 +79,11 @@ export class GreenModerationController {
 
   @Patch('evidences/:id')
   @ResponseMessage('Đã ghi nhận kết quả duyệt minh chứng')
-  @ApiOperation({ summary: 'Duyệt/từ chối một ProductGreenEvidence (từ chối bắt buộc review_note)' })
+  @ApiOperation({ summary: 'Duyệt và chấm điểm minh chứng từ 0 đến 100, hoặc từ chối kèm lý do' })
   reviewEvidence(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: ReviewGreenItemDto,
+    @Body() dto: ReviewGreenEvidenceDto,
   ) {
     return this.moderation.reviewEvidence(user, id, dto);
   }

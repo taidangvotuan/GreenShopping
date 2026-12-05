@@ -26,6 +26,7 @@ const certRow = {
   documentUrl: 'https://example.com/fsc.pdf',
   verificationStatus: 'APPROVED',
   versionNo: 1,
+  currentVersion: true,
   submittedAt: NOW,
   verifiedAt: NOW,
   reviewNote: null,
@@ -36,11 +37,13 @@ const certRow = {
 function setup({
   productStatus = 'PENDING_REVIEW',
   itemStatus = 'PENDING',
+  currentVersion = true,
   expiresAt = new Date('2027-01-01'),
   pending = [0, 0, 0],
 }: {
   productStatus?: string;
   itemStatus?: string;
+  currentVersion?: boolean | null;
   expiresAt?: Date;
   pending?: number[];
 } = {}) {
@@ -51,8 +54,9 @@ function setup({
       update: jest.fn(),
     },
     productCertification: {
-      findUnique: jest.fn().mockResolvedValue({ productId: PRODUCT_ID }),
-      findUniqueOrThrow: jest.fn().mockResolvedValue({ verificationStatus: itemStatus, expiresAt }),
+      findUnique: jest.fn()
+        .mockResolvedValueOnce({ productId: PRODUCT_ID })
+        .mockResolvedValue({ verificationStatus: itemStatus, expiresAt, currentVersion }),
       update: jest.fn().mockResolvedValue(certRow),
       count: jest.fn().mockResolvedValue(pending[0]),
     },
@@ -114,6 +118,14 @@ describe('CertificationModerationService — kiểm duyệt từng hồ sơ (UC-
     await expect(
       setup({ expiresAt: new Date('2026-11-29') }).service.reviewCertification(STAFF, CERT_ID, { decision: 'APPROVED' }, NOW),
     ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('chứng nhận cũ đã được thay thế → 409', async () => {
+    const { tx, service } = setup({ currentVersion: null });
+    await expect(service.reviewCertification(STAFF, CERT_ID, { decision: 'APPROVED' }, NOW)).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    expect(tx.productCertification.update).not.toHaveBeenCalled();
   });
 
   it('sản phẩm DRAFT/SUSPENDED (chưa gửi duyệt) → 409, không ghi gì', async () => {

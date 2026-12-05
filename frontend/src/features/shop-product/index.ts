@@ -5,7 +5,6 @@ export { ProductCard, ProductCardSkeleton } from './components/product-card';
 export { ProductDetail } from './components/product-detail';
 export { PublicShop } from './components/public-shop';
 export { ShopApprovalPanel } from './components/shop-approval-panel';
-export { SellerShopLink, SellerShops } from './components/shop-form';
 export { ActiveFilterChips, ProductFilter, ProductSortSelect } from './components/product-filter';
 export { ProductCatalog, ProductCatalogFallback, ProductGrid } from './components/product-grid';
 export { productKeys, useProductDetail, useProductList, useToggleFavorite } from './hooks/use-products';
@@ -20,7 +19,6 @@ export { SellerDashboard, SellerGreenAlerts } from './components/seller-green-al
 export { SellerProductCreate, SellerProductEditor } from './components/seller-product-editor';
 export { SellerProductList } from './components/seller-product-list';
 export { OpenShopPanel, SellerShopManager } from './components/seller-shop-panel';
-export { ShopApprovalPanel } from './components/shop-approval-panel';
 export { categoryApi } from './services/category-api';
 export { certificationApi } from './services/certification-api';
 export { greenCriteriaApi, moderationApi } from './services/green-evaluation-api';

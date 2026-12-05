@@ -9,8 +9,8 @@ import { pageArgs, pageMeta, type Paged } from '../../../common/utils/pagination
 import type { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { SHOP_PRODUCT_AUDIT, writeAudit } from '../shop-product.shared';
-import { shopSelect, toShopView, type ShopView } from '../shops/shops.service';
-import type { ShopApprovalFilterDto } from './dto/review-shop.dto';
+import { lockShopOwner, shopSelect, toShopView, type ShopView } from '../shops/shops.service';
+import type { ReviewShopDto, ShopApprovalFilterDto } from './dto/review-shop.dto';
 
 export interface ShopApprovalItem extends ShopView {
   owner: { id: string; fullName: string; email: string; phone: string | null };
@@ -33,7 +33,7 @@ const approvalSelect = {
  *    (giữ nguyên vai trò cũ như CUSTOMER để không mất lịch sử mua hàng); JwtStrategy đọc vai trò từ CSDL
  *    ở mỗi request nên quyền SELLER có hiệu lực ngay ở API.
  *  - PENDING → REJECTED: bắt buộc lý do (review_note).
- * Khóa dòng shop (FOR UPDATE) → hai Staff thao tác cùng lúc không ghi đè nhau; chỉ hồ sơ PENDING mới được xử lý.
+ * Khóa chủ shop cùng với luồng đăng ký và sửa hồ sơ → chỉ xử lý nội dung đang ở trạng thái PENDING.
  */
 @Injectable()
 export class ShopApprovalService {
@@ -59,83 +59,85 @@ export class ShopApprovalService {
   }
 
   approve(actor: AuthenticatedUser, shopId: string): Promise<ShopReviewResult> {
-    return this.db.$transaction(async (tx) => {
-      const current = await this.lockPending(tx, shopId);
-      const shop = await tx.shop.update({
-        where: { id: shopId },
-        data: { status: 'ACTIVE', verifiedAt: new Date(), reviewNote: null },
-        select: shopSelect,
-      });
+    return this.applyReview(actor.userId, shopId, 'ACTIVE');
+  }
 
-      const sellerRole = await tx.role.findUnique({ where: { name: 'SELLER' }, select: { id: true } });
-      if (!sellerRole) throw new InternalServerErrorException('Hệ thống chưa khởi tạo vai trò SELLER');
-      const existing = await tx.userRole.findUnique({
-        where: { userId_roleId: { userId: current.ownerId, roleId: sellerRole.id } },
-        select: { userId: true },
-      });
-      const grantedSellerRole = !existing;
-      if (grantedSellerRole) {
-        const before = await tx.userRole.findMany({
-          where: { userId: current.ownerId },
-          select: { role: { select: { name: true } } },
-        });
-        await tx.userRole.create({ data: { userId: current.ownerId, roleId: sellerRole.id } });
-        const previousRoles = before.map((item) => item.role.name).sort();
-        await writeAudit(tx, {
-          actorUserId: actor.userId,
-          action: SHOP_PRODUCT_AUDIT.ROLE_GRANT,
-          entityType: 'User',
-          entityId: current.ownerId,
-          oldValue: { roles: previousRoles },
-          newValue: { roles: [...previousRoles, 'SELLER'].sort() },
-          note: `Duyệt shop ${shopId}`,
-        });
+  reject(actor: AuthenticatedUser, shopId: string, reason: string): Promise<ShopReviewResult> {
+    return this.applyReview(actor.userId, shopId, 'REJECTED', reason);
+  }
+
+  reviewLegacy(actorId: string, shopId: string, dto: ReviewShopDto): Promise<ShopReviewResult> {
+    return this.applyReview(actorId, shopId, dto.status, dto.note, dto);
+  }
+
+  private async applyReview(
+    actorId: string,
+    shopId: string,
+    status: ReviewShopDto['status'],
+    note?: string,
+    expected?: Pick<ReviewShopDto, 'expectedName' | 'expectedDescription'>,
+  ): Promise<ShopReviewResult> {
+    const shopOwner = await this.db.shop.findUnique({ where: { id: shopId }, select: { ownerId: true } });
+    if (!shopOwner) throw new NotFoundException('Không tìm thấy cửa hàng');
+
+    return this.db.$transaction(async (tx) => {
+      await lockShopOwner(tx, shopOwner.ownerId);
+      const current = await tx.shop.findUnique({ where: { id: shopId }, select: shopSelect });
+      if (!current) throw new NotFoundException('Không tìm thấy cửa hàng');
+      if (expected && (current.name !== expected.expectedName || current.description !== expected.expectedDescription)) {
+        throw new ConflictException('Hồ sơ cửa hàng đã thay đổi. Vui lòng xem lại trước khi duyệt.');
+      }
+      if (current.status !== 'PENDING') {
+        if (expected && current.status === status) return { shop: toShopView(current), grantedSellerRole: false };
+        throw new ConflictException('Hồ sơ shop không ở trạng thái chờ duyệt (có thể đã được xử lý)');
       }
 
+      const activated = status === 'ACTIVE';
+      const reviewNote = activated ? null : note ?? null;
+      const shop = await tx.shop.update({
+        where: { id: shopId },
+        data: { status, verifiedAt: activated ? new Date() : null, reviewNote, rejectionReason: reviewNote },
+        select: shopSelect,
+      });
+      const grantedSellerRole = activated && (await this.grantSellerRole(tx, actorId, shopId, current.ownerId));
+      const action = expected
+        ? SHOP_PRODUCT_AUDIT.SHOP_REVIEW
+        : activated
+          ? SHOP_PRODUCT_AUDIT.SHOP_APPROVE
+          : SHOP_PRODUCT_AUDIT.SHOP_REJECT;
       await writeAudit(tx, {
-        actorUserId: actor.userId,
-        action: SHOP_PRODUCT_AUDIT.SHOP_APPROVE,
+        actorUserId: actorId,
+        action,
         entityType: 'Shop',
         entityId: shopId,
         oldValue: { status: current.status },
-        newValue: { status: 'ACTIVE', verifiedAt: shop.verifiedAt?.toISOString() ?? null, grantedSellerRole },
+        newValue: { status, reviewNote, verifiedAt: shop.verifiedAt?.toISOString() ?? null, grantedSellerRole },
+        note,
       });
       return { shop: toShopView(shop), grantedSellerRole };
     });
   }
 
-  reject(actor: AuthenticatedUser, shopId: string, reason: string): Promise<ShopReviewResult> {
-    return this.db.$transaction(async (tx) => {
-      const current = await this.lockPending(tx, shopId);
-      const shop = await tx.shop.update({
-        where: { id: shopId },
-        data: { status: 'REJECTED', reviewNote: reason },
-        select: shopSelect,
-      });
-      await writeAudit(tx, {
-        actorUserId: actor.userId,
-        action: SHOP_PRODUCT_AUDIT.SHOP_REJECT,
-        entityType: 'Shop',
-        entityId: shopId,
-        oldValue: { status: current.status },
-        newValue: { status: 'REJECTED' },
-        note: reason,
-      });
-      return { shop: toShopView(shop), grantedSellerRole: false };
+  private async grantSellerRole(tx: Prisma.TransactionClient, actorId: string, shopId: string, ownerId: string) {
+    const sellerRole = await tx.role.findUnique({ where: { name: 'SELLER' }, select: { id: true } });
+    if (!sellerRole) throw new InternalServerErrorException('Hệ thống chưa khởi tạo vai trò SELLER');
+    const before = await tx.userRole.findMany({
+      where: { userId: ownerId },
+      select: { role: { select: { name: true } } },
     });
-  }
+    const previousRoles = before.map((item) => item.role.name).sort();
+    if (previousRoles.includes('SELLER')) return false;
 
-  private async lockPending(tx: Prisma.TransactionClient, shopId: string) {
-    const locked = await tx.$queryRaw<{ shop_id: string }[]>`
-      SELECT shop_id FROM shop WHERE shop_id = ${shopId} FOR UPDATE`;
-    if (!locked.length) throw new NotFoundException('Không tìm thấy shop');
-    const current = await tx.shop.findUniqueOrThrow({
-      where: { id: shopId },
-      select: { status: true, ownerId: true },
+    await tx.userRole.create({ data: { userId: ownerId, roleId: sellerRole.id } });
+    await writeAudit(tx, {
+      actorUserId: actorId,
+      action: SHOP_PRODUCT_AUDIT.ROLE_GRANT,
+      entityType: 'User',
+      entityId: ownerId,
+      oldValue: { roles: previousRoles },
+      newValue: { roles: [...previousRoles, 'SELLER'].sort() },
+      note: `Duyệt shop ${shopId}`,
     });
-    if (current.status !== 'PENDING') {
-      throw new ConflictException('Hồ sơ shop không ở trạng thái chờ duyệt (có thể đã được xử lý)');
-    }
-    return current;
+    return true;
   }
 }

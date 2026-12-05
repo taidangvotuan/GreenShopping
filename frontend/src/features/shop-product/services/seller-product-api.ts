@@ -1,4 +1,5 @@
-import { apiRequest } from '../../../shared/lib/api-client';
+import { apiClient, apiRequest } from '../../../shared/lib/api-client';
+import type { ApiSuccessResponse } from '../../../shared/types/api-response.types';
 import type {
   CertificationRecord,
   CertificationSubmission,
@@ -37,8 +38,18 @@ export const sellerProductApi = {
   preview: (productId: string) =>
     apiRequest<GreenScorePreview>('get', `/seller/products/${productId}/green-score-preview`),
 
-  submitCertification: (productId: string, input: CertificationSubmission) =>
-    apiRequest<CertificationRecord>('post', `/seller/products/${productId}/certifications`, input),
+  submitCertification: async (productId: string, { document, documentUrl, ...fields }: CertificationSubmission) => {
+    const endpoint = `/seller/products/${productId}/certifications`;
+    if (!document) return apiRequest<CertificationRecord>('post', endpoint, { ...fields, documentUrl });
+
+    const form = new FormData();
+    for (const [key, value] of Object.entries(fields)) form.set(key, value);
+    form.set('document', document);
+    const response = await apiClient.post<ApiSuccessResponse<CertificationRecord>>(endpoint, form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return response.data.data;
+  },
   withdrawCertification: (productId: string, itemId: string) =>
     apiRequest<{ id: string }>('delete', `/seller/products/${productId}/certifications/${itemId}`),
   submitEvidence: (productId: string, input: EvidenceSubmission) =>

@@ -1,6 +1,6 @@
 import type { ProductStatus, ShopStatus } from '../shop-product/types';
 
-export type PaymentMethod = 'MOCK' | 'COD';
+export type PaymentMethod = 'MOCK' | 'COD' | 'VNPAY';
 export type ShippingMethod = 'STANDARD' | 'GREEN';
 
 export interface ShippingSelection {
@@ -12,6 +12,8 @@ export interface ShippingOption {
   method: ShippingMethod;
   shippingFee: number;
 }
+
+export type GreenShippingUnavailableReason = 'UNKNOWN_WEIGHT' | 'OVER_WEIGHT_LIMIT';
 
 /** PENDING_MANUAL_RECONCILIATION: COD đã giao đủ, chờ đối soát tiền thu hộ (backend không tự SUCCEEDED). */
 export type PaymentStatus =
@@ -96,6 +98,8 @@ export interface Quote extends Totals {
     shopName: string;
     shippingMethod: ShippingMethod;
     shippingOptions: ShippingOption[];
+    shipmentWeightGrams: number | null;
+    greenShippingUnavailableReason: GreenShippingUnavailableReason | null;
     items: {
       productId: string;
       name: string;
@@ -124,7 +128,6 @@ export interface CheckoutInput extends QuoteInput {
   expectedTotal: number;
   address: DeliveryAddress;
   paymentMethod: PaymentMethod;
-  ecoShopIds: string[];
 }
 
 export interface PaymentSummary {
@@ -160,6 +163,7 @@ export interface ShipmentTracking {
   provider: ShipmentProvider | null;
   dispatchStatus: DispatchStatus | null;
   dispatchStartedAt: string | null;
+  createdAt: string;
 }
 
 export interface ShipmentEvent {
@@ -209,6 +213,7 @@ export interface ManagedPayment extends PaymentSummary {
   id: string;
   amount: string;
   createdAt: string;
+  vnpayTransactionNo: string | null;
   hasStagingShipment: boolean;
   masterOrder: { id: string; recipientName: string; status: OrderStatus };
   events: { id: number; status: PaymentStatus; createdAt: string }[];

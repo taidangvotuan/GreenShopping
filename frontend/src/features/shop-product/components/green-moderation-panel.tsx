@@ -31,8 +31,8 @@ export function GreenModerationQueue() {
         <div>
           <h1 className="text-3xl font-bold">Kiểm duyệt thông tin xanh</h1>
           <p className="mt-1 text-sm text-gray-600">
-            Duyệt riêng từng chứng nhận, minh chứng, tuyên bố. Khi không còn hồ sơ chờ, hệ thống tự tính Green Score và mở
-            bán sản phẩm chờ duyệt.
+            Chấm điểm từng tiêu chí khi duyệt minh chứng xanh. Hệ thống tính Green Score theo trọng số khi các hồ sơ đã
+            được xử lý.
           </p>
         </div>
         <Button variant="outline" isLoading={sweep.isPending} onClick={() => sweep.mutate()}>
@@ -92,7 +92,7 @@ export function GreenModerationDossier({ productId }: { productId: string }) {
   const actions: DossierActions = {
     mode: reviewable ? 'staff' : 'readonly',
     pendingId: review.isPending ? review.variables?.id : null,
-    onReview: (target, id, decision, reviewNote) => review.mutate({ target, id, decision, reviewNote }),
+    onReview: (target, id, decision, reviewNote, score) => review.mutate({ target, id, decision, reviewNote, score }),
   };
 
   return (
@@ -131,7 +131,11 @@ export function GreenModerationDossier({ productId }: { productId: string }) {
           </section>
           <section className={`${panel} space-y-3`}>
             <h2 className="text-lg font-semibold">Minh chứng theo tiêu chí ({query.data.evidences.length})</h2>
-            <EvidenceRecords items={query.data.evidences} actions={actions} />
+            <EvidenceRecords
+              items={query.data.evidences}
+              actions={actions}
+              weights={new Map(query.data.preview.current.details.map(({ code, weight }) => [code, weight]))}
+            />
           </section>
           <section className={`${panel} space-y-3`}>
             <h2 className="text-lg font-semibold">Tuyên bố xanh ({query.data.claims.length})</h2>

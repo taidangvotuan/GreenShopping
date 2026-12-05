@@ -2,7 +2,6 @@ import { apiRequest } from '../../../shared/lib/api-client';
 import type {
   ManagedShipment,
   PageResult,
-  ShipmentEventSource,
   ShipmentProvider,
   ShipmentStatus,
 } from '../../cart-order/types';
@@ -17,14 +16,17 @@ export const shipmentApi = {
     id: string,
     expectedStatus: ShipmentStatus,
     status: ShipmentStatus,
-    source: Exclude<ShipmentEventSource, 'AHAMOVE'>,
+    // Nguồn mốc giao hàng do server suy ra; client chỉ báo đây có phải cập nhật ngoại lệ hay không.
+    override: boolean,
     note: string,
   ) =>
     apiRequest<ManagedShipment>('patch', `/shipments/${id}/status`, {
       expectedStatus,
       status,
-      source,
+      override,
       note,
     }),
   dispatch: (id: string) => apiRequest<ManagedShipment>('post', `/shipments/${id}/dispatch`),
+  fallbackToSimulation: (id: string, note: string) =>
+    apiRequest<ManagedShipment>('post', `/shipments/${id}/fallback-simulation`, { note }),
 };

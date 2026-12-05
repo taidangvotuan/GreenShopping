@@ -1,11 +1,12 @@
 /**
  * Lõi tính Green Score (UC-09, Bảng 3.2 bước 6) — HÀM THUẦN, không truy cập CSDL để kiểm thử đơn vị trực tiếp.
  *
- *   Green Score = (Σ trọng số tiêu chí có minh chứng APPROVED còn hiệu lực / Σ trọng số tiêu chí đang áp dụng) × 100
+ *   Green Score = Σ (điểm tiêu chí × trọng số) / Σ trọng số tiêu chí đang áp dụng
  *
  *  - "Còn hiệu lực": valid_from <= now < valid_to (cùng quy ước expires_at > now của chứng nhận).
  *  - Minh chứng khớp tiêu chí theo `code` ổn định giữa các rule_version.
- *  - Thiếu bất kỳ tiêu chí is_required → INCOMPLETE, score = null (không công bố, không bao giờ suy ra 0).
+ *  - Thiếu minh chứng cho tiêu chí is_required → INCOMPLETE, score = null (không công bố).
+ *  - Minh chứng còn hiệu lực dùng điểm Staff chấm; lượt duyệt cũ chưa có điểm vẫn tính 100.
  *  - Không có bộ tiêu chí đang áp dụng → INCOMPLETE với giải thích, không ném lỗi (sản phẩm vẫn được duyệt bán).
  *  - Số học theo phần trăm (×100) bằng số nguyên → không sai số dấu phẩy động; điểm làm tròn 2 chữ số.
  */
@@ -33,6 +34,7 @@ export interface EvidenceInput {
   validFrom: Date;
   validTo: Date;
   submittedAt?: Date;
+  verifiedScore?: number | null;
 }
 
 export interface CriterionScore {
@@ -41,10 +43,12 @@ export interface CriterionScore {
   name: string;
   weight: number;
   isRequired: boolean;
-  result: 'PASS' | 'FAIL';
-  /** Điểm của tiêu chí 0–100 (BINARY_EVIDENCE: 100 hoặc 0) */
+  result: 'PASS' | 'FAIL' | 'PARTIAL';
+  /** Điểm của tiêu chí 0–100. */
   score: number;
-  /** Minh chứng làm căn cứ (null khi FAIL) */
+  /** Số điểm đóng góp theo trọng số, làm tròn 2 chữ số. */
+  weightedScore: number;
+  /** Minh chứng làm căn cứ, nếu còn hiệu lực. */
   evidenceId: string | null;
   /** true khi đạt nhờ minh chứng còn chờ duyệt (chỉ có ở chế độ dự kiến) */
   pending: boolean;
@@ -73,6 +77,10 @@ export interface ComputeOptions {
 const cents = (value: number) => Math.round(value * 100);
 const fromCents = (value: number) => value / 100;
 
+export function criterionWeightedScore(score: number, weight: number): number {
+  return fromCents(Math.round((cents(weight) * cents(score)) / 10_000));
+}
+
 export const formatDate = (date: Date) => {
   const iso = date.toISOString().slice(0, 10);
   return `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
@@ -82,12 +90,13 @@ export function isWithinValidity(evidence: Pick<EvidenceInput, 'validFrom' | 'va
   return evidence.validFrom.getTime() <= now.getTime() && evidence.validTo.getTime() > now.getTime();
 }
 
-/** Minh chứng tốt nhất cho một tiêu chí: APPROVED trước PENDING, rồi hạn xa nhất, rồi nộp mới nhất. */
+/** Ưu tiên minh chứng đã duyệt, đã chấm điểm, có hạn xa nhất, rồi nộp mới nhất. */
 function pickEvidence(candidates: EvidenceInput[]): EvidenceInput | null {
   return (
     [...candidates].sort(
       (a, b) =>
         Number(b.status === 'APPROVED') - Number(a.status === 'APPROVED') ||
+        Number(b.verifiedScore != null) - Number(a.verifiedScore != null) ||
         b.validTo.getTime() - a.validTo.getTime() ||
         (b.submittedAt?.getTime() ?? 0) - (a.submittedAt?.getTime() ?? 0) ||
         a.id.localeCompare(b.id),
@@ -120,41 +129,43 @@ export function computeGreenScore(
 
   const ordered = [...criteria].sort((a, b) => a.code.localeCompare(b.code));
   let totalCents = 0;
-  let achievedCents = 0;
+  let weightedTotal = 0;
   const details = ordered.map<CriterionScore>((criterion) => {
     const weightCents = cents(criterion.weight);
     totalCents += weightCents;
     const evidence = pickEvidence(usable.filter((item) => item.criterionCode === criterion.code));
-    const pass = evidence !== null;
-    if (pass) achievedCents += weightCents;
     const pending = evidence?.status === 'PENDING';
+    const score = evidence ? (evidence.verifiedScore ?? 100) : 0;
+    weightedTotal += weightCents * score;
     return {
       criterionId: criterion.id,
       code: criterion.code,
       name: criterion.name,
       weight: fromCents(weightCents),
       isRequired: criterion.isRequired,
-      result: pass ? 'PASS' : 'FAIL',
-      score: pass ? 100 : 0,
+      result: score === 100 ? 'PASS' : score === 0 ? 'FAIL' : 'PARTIAL',
+      score,
+      weightedScore: criterionWeightedScore(score, criterion.weight),
       evidenceId: evidence?.id ?? null,
       pending,
-      explanation: pass
+      explanation: evidence
         ? `${pending ? 'Minh chứng đang chờ duyệt' : 'Minh chứng đã được duyệt'}, hiệu lực đến ${formatDate(evidence.validTo)}.`
         : 'Chưa có minh chứng được duyệt còn hiệu lực.',
     };
   });
 
-  const weightedScore = totalCents === 0 ? 0 : Math.round((achievedCents * 10_000) / totalCents) / 100;
+  const weightedScore = totalCents === 0 ? 0 : fromCents(Math.round((weightedTotal * 100) / totalCents));
+  const achievedWeight = fromCents(Math.round(weightedTotal / 100));
   const missingRequired = details
-    .filter((item) => item.isRequired && item.result === 'FAIL')
+    .filter((item) => item.isRequired && item.evidenceId === null)
     .map(({ code, name }) => ({ code, name }));
   const status = missingRequired.length ? 'INCOMPLETE' : 'PUBLISHED';
   const ruleVersion = Math.max(...ordered.map((item) => item.ruleVersion));
-  const passed = details.filter((item) => item.result === 'PASS').length;
+  const documented = details.filter((item) => item.evidenceId !== null).length;
 
   const summary =
-    `Bộ tiêu chí v${ruleVersion}: đạt ${passed}/${details.length} tiêu chí, ` +
-    `${fromCents(achievedCents)}/${fromCents(totalCents)} trọng số`;
+    `Bộ tiêu chí v${ruleVersion}: có minh chứng cho ${documented}/${details.length} tiêu chí, ` +
+    `${achievedWeight}/${fromCents(totalCents)} điểm theo trọng số`;
   const explanation =
     status === 'PUBLISHED'
       ? `${summary} → Green Score ${weightedScore}/100.`
@@ -166,7 +177,7 @@ export function computeGreenScore(
     weightedScore,
     ruleVersion,
     totalWeight: fromCents(totalCents),
-    achievedWeight: fromCents(achievedCents),
+    achievedWeight,
     missingRequired,
     details,
     explanation,

@@ -12,6 +12,8 @@ import {
   lockProduct,
   type GreenScorePreview,
 } from '../green-evaluation/green-evaluation.service';
+import { GREEN_SCORE_GUIDANCE } from '../green-evaluation/green-score-rubric';
+import { criterionWeightedScore } from '../green-evaluation/green-score';
 import {
   decimalToNumber,
   isAdmin,
@@ -20,6 +22,7 @@ import {
   toDateOnly,
   writeAudit,
 } from '../shop-product.shared';
+import { validateCertificationDocument, type CertificationPdfUpload } from './certification-document';
 import type {
   SubmitCertificationDto,
   SubmitClaimDto,
@@ -39,6 +42,7 @@ export const certificationItemSelect = {
   documentUrl: true,
   verificationStatus: true,
   versionNo: true,
+  currentVersion: true,
   submittedAt: true,
   verifiedAt: true,
   reviewNote: true,
@@ -58,6 +62,7 @@ export const evidenceItemSelect = {
   validTo: true,
   reviewedAt: true,
   reviewNote: true,
+  verifiedScore: true,
   criterion: {
     select: { id: true, code: true, name: true, ruleVersion: true, isActive: true, isRequired: true },
   },
@@ -86,6 +91,7 @@ export type ClaimItem = Prisma.GreenClaimGetPayload<{ select: typeof claimItemSe
 export type CertificationItem = Omit<CertificationRow, 'issuedAt' | 'expiresAt'> & {
   issuedAt: string;
   expiresAt: string;
+  documentType: 'URL' | 'PDF';
   /** expires_at <= hiện tại (dù trạng thái lưu là gì) */
   isExpired: boolean;
 };
@@ -93,12 +99,14 @@ export type EvidenceItem = Omit<EvidenceRow, 'validFrom' | 'validTo'> & {
   validFrom: string;
   validTo: string;
   isExpired: boolean;
+  scoreGuidance: string | null;
 };
 
 export const toCertificationItem = (row: CertificationRow, now: Date): CertificationItem => ({
   ...row,
   issuedAt: toDateOnly(row.issuedAt),
   expiresAt: toDateOnly(row.expiresAt),
+  documentType: row.documentUrl === null ? 'PDF' : 'URL',
   isExpired: row.expiresAt.getTime() <= now.getTime(),
 });
 
@@ -107,6 +115,9 @@ export const toEvidenceItem = (row: EvidenceRow, now: Date): EvidenceItem => ({
   validFrom: toDateOnly(row.validFrom),
   validTo: toDateOnly(row.validTo),
   isExpired: row.validTo.getTime() <= now.getTime(),
+  scoreGuidance: Object.hasOwn(GREEN_SCORE_GUIDANCE, row.criterion.code)
+    ? GREEN_SCORE_GUIDANCE[row.criterion.code] ?? null
+    : null,
 });
 
 const dossierSelect = {
@@ -117,6 +128,7 @@ const dossierSelect = {
   description: true,
   price: true,
   stock: true,
+  weightGrams: true,
   status: true,
   greenScore: true,
   greenEvaluationStatus: true,
@@ -189,6 +201,7 @@ export interface ProductDossier {
       ruleVersion: number;
       weight: number;
       score: number;
+      weightedScore: number;
       result: string;
       explanation: string | null;
       evidenceId: string | null;
@@ -242,7 +255,7 @@ export class GreenDossierService {
     const { certifications, greenEvidences, greenClaims, greenEvaluations, shop, price, greenScore, ...product } =
       row;
     const pending = {
-      certifications: certifications.filter((item) => item.verificationStatus === 'PENDING').length,
+      certifications: certifications.filter((item) => item.currentVersion && item.verificationStatus === 'PENDING').length,
       evidences: greenEvidences.filter((item) => item.verificationStatus === 'PENDING').length,
       claims: greenClaims.filter((item) => item.status === 'PENDING').length,
       total: 0,
@@ -270,6 +283,7 @@ export class GreenDossierService {
             ruleVersion: detail.criterion.ruleVersion,
             weight: Number(detail.weightSnapshot),
             score: Number(detail.score),
+            weightedScore: criterionWeightedScore(Number(detail.score), Number(detail.weightSnapshot)),
             result: detail.result,
             explanation: detail.explanation,
             evidenceId: detail.evidenceId,
@@ -286,8 +300,10 @@ export class GreenDossierService {
     actor: AuthenticatedUser,
     productId: string,
     dto: SubmitCertificationDto,
+    file?: CertificationPdfUpload,
     now = new Date(),
   ): Promise<CertificationItem> {
+    const document = validateCertificationDocument(dto.documentUrl, file);
     const issuedAt = parseDateOnly(dto.issuedAt)!;
     const expiresAt = parseDateOnly(dto.expiresAt)!;
     if (expiresAt <= issuedAt) throw new BadRequestException('Ngày hết hạn phải sau ngày cấp');
@@ -305,24 +321,33 @@ export class GreenDossierService {
       if (!type?.isActive) {
         throw new BadRequestException('Loại chứng nhận không tồn tại hoặc đã ngưng sử dụng');
       }
-      const versions = await tx.productCertification.findMany({
-        where: { productId, certificationId: dto.certificationId },
-        select: { versionNo: true, verificationStatus: true },
+      const pair = { productId, certificationId: dto.certificationId };
+      const current = await tx.productCertification.findFirst({
+        where: { ...pair, currentVersion: true },
+        select: { id: true, verificationStatus: true },
       });
-      if (versions.some((item) => item.verificationStatus === 'PENDING')) {
+      if (current?.verificationStatus === 'PENDING') {
         throw new ConflictException(
           `Chứng nhận ${type.name} đang có hồ sơ chờ duyệt. Hãy rút hồ sơ cũ trước khi nộp bản mới`,
         );
       }
-      const versionNo = Math.max(0, ...versions.map((item) => item.versionNo)) + 1;
+      const latest = await tx.productCertification.findFirst({
+        where: pair,
+        orderBy: { versionNo: 'desc' },
+        select: { versionNo: true },
+      });
+      if (current) {
+        await tx.productCertification.update({ where: { id: current.id }, data: { currentVersion: null } });
+      }
+      const versionNo = (latest?.versionNo ?? 0) + 1;
       const created = await tx.productCertification.create({
         data: {
-          productId,
-          certificationId: dto.certificationId,
+          ...pair,
+          ...document,
           certificateNumber: dto.certificateNumber,
           issuedAt,
           expiresAt,
-          documentUrl: dto.documentUrl,
+          currentVersion: true,
           versionNo,
           submittedAt: now,
         },
@@ -349,14 +374,22 @@ export class GreenDossierService {
     return this.db.$transaction(async (tx) => {
       await this.lockOwned(tx, productId, actor);
       const item = await tx.productCertification.findFirst({
-        where: { id: itemId, productId },
-        select: { verificationStatus: true, certificateNumber: true, versionNo: true },
+        where: { id: itemId, productId, currentVersion: true },
+        select: { verificationStatus: true, certificationId: true, certificateNumber: true, versionNo: true },
       });
       if (!item) throw new NotFoundException('Không tìm thấy hồ sơ chứng nhận');
       if (item.verificationStatus !== 'PENDING') {
         throw new ConflictException('Chỉ rút được hồ sơ đang chờ duyệt');
       }
       await tx.productCertification.delete({ where: { id: itemId } });
+      const previous = await tx.productCertification.findFirst({
+        where: { productId, certificationId: item.certificationId, verificationStatus: { not: 'PENDING' } },
+        orderBy: { versionNo: 'desc' },
+        select: { id: true },
+      });
+      if (previous) {
+        await tx.productCertification.update({ where: { id: previous.id }, data: { currentVersion: true } });
+      }
       await writeAudit(tx, {
         actorUserId: actor.userId,
         action: SHOP_PRODUCT_AUDIT.GREEN_CERT_WITHDRAW,
@@ -552,10 +585,9 @@ export class GreenDossierService {
         suspendedReason: true,
         shop: { select: { name: true } },
         certifications: {
+          where: { currentVersion: true },
           select: {
             id: true,
-            certificationId: true,
-            versionNo: true,
             verificationStatus: true,
             expiresAt: true,
             reviewNote: true,
@@ -596,12 +628,7 @@ export class GreenDossierService {
         });
       }
 
-      const latestCert = new Map<string, (typeof product.certifications)[number]>();
       for (const item of product.certifications) {
-        const current = latestCert.get(item.certificationId);
-        if (!current || item.versionNo > current.versionNo) latestCert.set(item.certificationId, item);
-      }
-      for (const item of latestCert.values()) {
         const type = this.alertType(item.verificationStatus, item.expiresAt, now, soon);
         if (!type) continue;
         alerts.push({

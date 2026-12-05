@@ -3,6 +3,7 @@ import {
   Controller,
   DefaultValuePipe,
   Get,
+  Header,
   HttpCode,
   NotFoundException,
   Param,
@@ -11,9 +12,13 @@ import {
   ParseUUIDPipe,
   Post,
   Query,
+  Req,
+  Res,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiExcludeEndpoint, ApiTags } from '@nestjs/swagger';
+import type { Request, Response } from 'express';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
+import { Public } from '../../../common/decorators/public.decorator';
 import { Roles } from '../../../common/decorators/roles.decorator';
 import { PaymentStatus } from '../../../generated/prisma/client';
 import { MockPaymentResultDto } from './dto/payment-callback.dto';
@@ -42,6 +47,39 @@ export class PaymentsController {
     @Param('orderId', ParseUUIDPipe) orderId: string,
   ) {
     return this.service.reconcileCod(orderId, adminId);
+  }
+
+  @Roles('CUSTOMER')
+  @Post(':orderId/vnpay-url')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  vnpayUrl(
+    @CurrentUser('userId') userId: string,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+    @Req() request: Request,
+  ) {
+    return this.service.createVnpayUrl(
+      userId,
+      orderId,
+      request.socket.remoteAddress ?? '',
+    );
+  }
+
+  @Public()
+  @Get('vnpay/ipn')
+  @ApiExcludeEndpoint()
+  async vnpayIpn(@Req() request: Request, @Res() response: Response) {
+    const result = await this.service.vnpayIpn(request.query);
+    // VNPAY đọc JSON trực tiếp, không dùng envelope của API GreenShopping.
+    response.set('Cache-Control', 'no-store').status(200).json(result);
+  }
+
+  @Public()
+  @Get('vnpay/return')
+  @ApiExcludeEndpoint()
+  vnpayReturn(@Req() request: Request, @Res() response: Response) {
+    const url = this.service.vnpayReturnUrl(request.query);
+    response.set('Cache-Control', 'no-store').redirect(302, url);
   }
 
   @Roles('CUSTOMER')

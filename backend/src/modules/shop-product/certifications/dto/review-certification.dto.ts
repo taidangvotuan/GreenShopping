@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsIn, IsNotEmpty, IsString, MaxLength, MinLength, ValidateIf } from 'class-validator';
+import { IsIn, IsInt, IsNotEmpty, IsString, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
 import { trimText } from '../../shop-product.shared';
 
 export const ITEM_DECISIONS = ['APPROVED', 'REJECTED'] as const;
@@ -27,6 +27,16 @@ export class ReviewGreenItemDto {
   @MinLength(5, { message: NOTE_REQUIRED })
   @MaxLength(1000)
   reviewNote?: string;
+}
+
+/** Chỉ nhận điểm khi Staff duyệt minh chứng. */
+export class ReviewGreenEvidenceDto extends ReviewGreenItemDto {
+  @ApiPropertyOptional({ minimum: 0, maximum: 100, example: 85 })
+  @ValidateIf((dto: ReviewGreenEvidenceDto) => dto.score !== undefined)
+  @IsInt({ message: 'Điểm tiêu chí phải là số nguyên' })
+  @Min(0, { message: 'Điểm tiêu chí không được nhỏ hơn 0' })
+  @Max(100, { message: 'Điểm tiêu chí không được vượt quá 100' })
+  score?: number;
 }
 
 /** PATCH /green-moderation/claims/:id — REJECTED và NEEDS_INFO bắt buộc phản hồi cho Seller. */

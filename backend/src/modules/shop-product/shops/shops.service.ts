@@ -1,10 +1,21 @@
-import { randomUUID } from 'node:crypto';
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  pageArgs,
+  pageMeta,
+  type Paged,
+  type PaginationQueryDto,
+} from '../../../common/utils/pagination.util';
+import { slugify, uniqueSlug } from '../../../common/utils/slug.util';
 import { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
-import type { ReviewShopDto } from '../shop-approval/dto/review-shop.dto';
+import { SHOP_PRODUCT_AUDIT, writeAudit } from '../shop-product.shared';
 import type { CreateShopDto } from './dto/create-shop.dto';
-import type { OwnShopResponseDto, ShopResponseDto } from './dto/shop-response.dto';
+import type {
+  OwnShopResponseDto,
+  ShopOwnerResponseDto,
+  ShopProductCounts,
+  ShopResponseDto,
+} from './dto/shop-response.dto';
 import type { UpdateShopDto } from './dto/update-shop.dto';
 
 const shopFields = {
@@ -14,16 +25,68 @@ const shopFields = {
   description: true,
   logoUrl: true,
   brandColor: true,
+  rating: true,
+  shippingFee: true,
   verifiedAt: true,
   createdAt: true,
   status: true,
-} satisfies Prisma.ShopSelect;
+} as const satisfies Prisma.ShopSelect;
 
-const SHOP_REVIEW_ACTION = 'SHOP_REVIEW';
+export const shopSelect = {
+  ...shopFields,
+  ownerId: true,
+  reviewNote: true,
+  rejectionReason: true,
+} as const satisfies Prisma.ShopSelect;
+
+type PublicShopRow = Prisma.ShopGetPayload<{ select: typeof shopFields }>;
+type ShopRow = Prisma.ShopGetPayload<{ select: typeof shopSelect }>;
+export type ShopView = ShopOwnerResponseDto;
+
+const publicShop = ({ rating, shippingFee, ...shop }: PublicShopRow): ShopResponseDto => ({
+  ...shop,
+  rating: Number(rating),
+  shippingFee: shippingFee.toString(),
+});
+
+export const toShopView = ({ ownerId, reviewNote, rejectionReason, ...shop }: ShopRow): ShopView => ({
+  ...publicShop(shop),
+  ownerId,
+  reviewNote: reviewNote ?? rejectionReason,
+  rejectionReason: rejectionReason ?? reviewNote,
+});
+
+/** Đăng ký, đổi trạng thái hồ sơ và cấp vai trò dùng cùng thứ tự khóa chủ shop → shop. */
+export async function lockShopOwner(tx: Prisma.TransactionClient, ownerId: string) {
+  const locked = await tx.$queryRaw<{ user_id: string }[]>`
+    SELECT user_id FROM \`user\` WHERE user_id = ${ownerId} FOR UPDATE`;
+  if (!locked.length) throw new NotFoundException('Không tìm thấy tài khoản');
+}
+
+async function requireNoPendingShop(tx: Prisma.TransactionClient, ownerId: string) {
+  const pending = await tx.shop.findFirst({ where: { ownerId, status: 'PENDING' }, select: { id: true } });
+  if (pending) throw new ConflictException('Bạn đã có hồ sơ cửa hàng đang chờ duyệt');
+}
 
 @Injectable()
 export class ShopsService {
   constructor(private readonly db: PrismaService) {}
+
+  async publicList(query: PaginationQueryDto): Promise<Paged<ShopResponseDto>> {
+    const { page, limit, skip, take } = pageArgs(query);
+    const where = { status: 'ACTIVE' } as const;
+    const [items, total] = await this.db.$transaction([
+      this.db.shop.findMany({
+        where,
+        select: shopFields,
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
+        skip,
+        take,
+      }),
+      this.db.shop.count({ where }),
+    ]);
+    return { items: items.map(publicShop), meta: pageMeta(total, page, limit) };
+  }
 
   async publicDetail(id: string): Promise<ShopResponseDto> {
     const shop = await this.db.shop.findUnique({
@@ -31,105 +94,98 @@ export class ShopsService {
       select: shopFields,
     });
     if (!shop) throw new NotFoundException('Không tìm thấy cửa hàng');
-    return shop;
+    return publicShop(shop);
   }
 
-  mine(ownerId: string): Promise<OwnShopResponseDto[]> {
-    return this.db.shop.findMany({
-      where: { ownerId },
-      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
-      select: { ...shopFields, rejectionReason: true },
-    });
+  async mine(ownerId: string): Promise<OwnShopResponseDto[]> {
+    const groupProductsByStatus = {
+      by: ['shopId', 'status'],
+      where: { shop: { ownerId } },
+      _count: { _all: true },
+    } satisfies Prisma.ProductGroupByArgs;
+    const [shops, grouped] = await this.db.$transaction([
+      this.db.shop.findMany({
+        where: { ownerId },
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+        select: shopSelect,
+      }),
+      this.db.product.groupBy(groupProductsByStatus),
+    ]);
+    const counts = new Map<string, ShopProductCounts>();
+    for (const { shopId, status, _count } of grouped) {
+      const byStatus = counts.get(shopId) ?? { total: 0 };
+      byStatus[status] = _count._all;
+      byStatus.total += _count._all;
+      counts.set(shopId, byStatus);
+    }
+    return shops.map((shop) => ({ ...toShopView(shop), productCounts: counts.get(shop.id) ?? { total: 0 } }));
   }
 
-  create(ownerId: string, dto: CreateShopDto): Promise<ShopResponseDto> {
-    const id = randomUUID();
-    const readableSlug = dto.name
-      .toLowerCase()
-      .normalize('NFD')
-      .replace(/\p{M}/gu, '')
-      .replace(/đ/g, 'd')
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '');
-
-    return this.db.shop.create({
-      data: {
-        id,
-        ownerId,
-        name: dto.name,
-        slug: `${readableSlug || 'shop'}-${id}`,
-        description: dto.description || null,
-      },
-      select: shopFields,
-    });
-  }
-
-  async update(ownerId: string, id: string, dto: UpdateShopDto): Promise<ShopResponseDto> {
-    const shop = await this.db.shop.findUnique({ where: { id, ownerId }, select: { status: true } });
-    if (!shop) throw new NotFoundException('Không tìm thấy cửa hàng của bạn');
-
+  async create(ownerId: string, dto: CreateShopDto): Promise<ShopView> {
     try {
-      return await this.db.shop.update({
-        where: { id, ownerId, status: shop.status },
-        data: {
-          name: dto.name,
-          ...(dto.description === undefined ? {} : { description: dto.description || null }),
-          ...(shop.status === 'REJECTED' ? { status: 'PENDING', rejectionReason: null } : {}),
-        },
-        select: shopFields,
+      return await this.db.$transaction(async (tx) => {
+        await lockShopOwner(tx, ownerId);
+        await requireNoPendingShop(tx, ownerId);
+        const slug = await uniqueSlug(
+          slugify(dto.name, 220) || 'shop',
+          async (candidate) => !!(await tx.shop.findUnique({ where: { slug: candidate }, select: { id: true } })),
+          220,
+        );
+        const shop = await tx.shop.create({
+          data: { ownerId, name: dto.name, slug, description: dto.description || null },
+          select: shopSelect,
+        });
+        await writeAudit(tx, {
+          actorUserId: ownerId,
+          action: SHOP_PRODUCT_AUDIT.SHOP_REGISTER,
+          entityType: 'Shop',
+          entityId: shop.id,
+          newValue: { status: shop.status, name: shop.name, description: shop.description },
+        });
+        return toShopView(shop);
       });
     } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
-        throw new ConflictException('Cửa hàng vừa thay đổi trạng thái. Vui lòng tải lại và thử lại.');
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new ConflictException('Đường dẫn cửa hàng vừa được sử dụng. Vui lòng thử lại.');
       }
       throw error;
     }
   }
 
-  pending(): Promise<ShopResponseDto[]> {
-    return this.db.shop.findMany({
+  update(ownerId: string, id: string, dto: UpdateShopDto): Promise<ShopView> {
+    return this.db.$transaction(async (tx) => {
+      await lockShopOwner(tx, ownerId);
+      const current = await tx.shop.findUnique({ where: { id, ownerId }, select: shopSelect });
+      if (!current) throw new NotFoundException('Không tìm thấy cửa hàng của bạn');
+      const resubmitting = current.status === 'REJECTED';
+      if (resubmitting) await requireNoPendingShop(tx, ownerId);
+      const shop = await tx.shop.update({
+        where: { id, ownerId },
+        data: {
+          name: dto.name,
+          ...(dto.description === undefined ? {} : { description: dto.description || null }),
+          ...(resubmitting ? { status: 'PENDING', reviewNote: null, rejectionReason: null } : {}),
+        },
+        select: shopSelect,
+      });
+      await writeAudit(tx, {
+        actorUserId: ownerId,
+        action: resubmitting ? SHOP_PRODUCT_AUDIT.SHOP_RESUBMIT : SHOP_PRODUCT_AUDIT.SHOP_UPDATE,
+        entityType: 'Shop',
+        entityId: id,
+        oldValue: { status: current.status, name: current.name, description: current.description },
+        newValue: { status: shop.status, name: shop.name, description: shop.description },
+      });
+      return toShopView(shop);
+    });
+  }
+
+  async pending(): Promise<ShopResponseDto[]> {
+    const rows = await this.db.shop.findMany({
       where: { status: 'PENDING' },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       select: shopFields,
     });
-  }
-
-  review(actorUserId: string, id: string, dto: ReviewShopDto): Promise<ShopResponseDto> {
-    return this.db.$transaction(async (tx) => {
-      // Giữ nguyên nội dung từ lúc đối chiếu đến lúc ghi kết quả duyệt.
-      await tx.$queryRaw`SELECT shop_id FROM shop WHERE shop_id = ${id} FOR UPDATE`;
-      const current = await tx.shop.findUnique({ where: { id }, select: shopFields });
-      if (!current) throw new NotFoundException('Không tìm thấy cửa hàng');
-      if (current.name !== dto.expectedName || current.description !== dto.expectedDescription) {
-        throw new ConflictException('Hồ sơ cửa hàng đã thay đổi. Vui lòng xem lại trước khi duyệt.');
-      }
-      if (current.status !== 'PENDING') {
-        if (current.status === dto.status) return current;
-        throw new ConflictException('Cửa hàng không còn chờ duyệt');
-      }
-
-      const shop = await tx.shop.update({
-        where: { id },
-        data: {
-          status: dto.status,
-          verifiedAt: dto.status === 'ACTIVE' ? new Date() : null,
-          rejectionReason: dto.status === 'REJECTED' ? dto.note : null,
-        },
-        select: shopFields,
-      });
-
-      await tx.auditLog.create({
-        data: {
-          actorUserId,
-          action: SHOP_REVIEW_ACTION,
-          entityType: 'Shop',
-          entityId: id,
-          oldValue: { status: 'PENDING' },
-          newValue: { status: dto.status },
-          note: dto.note,
-        },
-      });
-      return shop;
-    });
+    return rows.map(publicShop);
   }
 }

@@ -127,6 +127,8 @@ model Product {
   description           String                 @db.Text
   price                 Decimal                @db.Decimal(12, 0)
   stock                 Int                    @default(0)
+  /// Khối lượng vận chuyển của một sản phẩm, tính bằng gram.
+  weightGrams           Int?                   @map("weight_grams") @db.UnsignedInt
   status                ProductStatus          @default(DRAFT)
   /// Điểm xanh 0–100; NULL khi chưa đủ dữ liệu. Không đồng nhất với Green Coins.
   greenScore            Decimal?               @map("green_score") @db.Decimal(5, 2)
@@ -182,7 +184,7 @@ model Certification {
   @@map("certification")
 }
 
-/// Chứng nhận cụ thể của một sản phẩm. Chỉ bản ghi APPROVED và expires_at > hiện tại
+/// Chứng nhận cụ thể của một sản phẩm. Chỉ bản hiện hành APPROVED và expires_at > hiện tại
 /// mới được hiển thị là nhãn xanh hợp lệ (FR-04, UC-04).
 model ProductCertification {
   id                 String                          @id @default(uuid()) @map("product_certification_id") @db.Char(36)
@@ -191,12 +193,15 @@ model ProductCertification {
   certificateNumber  String                          @map("certificate_number") @db.VarChar(150)
   issuedAt           DateTime                        @map("issued_at") @db.Date
   expiresAt          DateTime                        @map("expires_at") @db.Date
-  documentUrl        String                          @map("document_url") @db.Text
+  documentUrl        String?                         @map("document_url") @db.Text
+  documentPdf        Bytes?                          @map("document_pdf") @db.LongBlob
   verificationStatus CertificationVerificationStatus @default(PENDING) @map("verification_status")
   verifiedById       String?                         @map("verified_by") @db.Char(36)
   verifiedAt         DateTime?                       @map("verified_at") @db.Timestamp(0)
   submittedAt        DateTime                        @default(now()) @map("submitted_at") @db.Timestamp(0)
   versionNo          Int                             @default(1) @map("version_no")
+  /// true cho bản hiện hành, NULL cho bản lưu lịch sử. MySQL cho phép nhiều NULL trong khóa duy nhất.
+  currentVersion     Boolean?                        @default(true) @map("current_version")
   reviewNote         String?                         @map("review_note") @db.Text
 
   product       Product       @relation(fields: [productId], references: [id], onDelete: Cascade)
@@ -204,6 +209,7 @@ model ProductCertification {
   verifiedBy    User?         @relation(fields: [verifiedById], references: [id], onDelete: SetNull)
 
   @@unique([productId, certificationId, versionNo])
+  @@unique([productId, certificationId, currentVersion], map: "uq_product_certification_current")
   @@index([productId, verificationStatus, expiresAt])
   @@index([certificationId])
   @@index([verifiedById])
@@ -240,7 +246,7 @@ model GreenCriterion {
   name          String    @db.VarChar(150)
   description   String?   @db.Text
   weight        Decimal   @db.Decimal(5, 2)
-  /// Quy tắc chấm, hiện hỗ trợ { "type": "BINARY_EVIDENCE" } (có minh chứng APPROVED còn hạn → đạt đủ trọng số).
+  /// Quy tắc mặc định { "type": "BINARY_EVIDENCE" } áp dụng cho minh chứng chưa có điểm do Staff chấm.
   scoringRule   Json      @map("scoring_rule")
   /// Thiếu tiêu chí bắt buộc → GreenEvaluation INCOMPLETE, không công bố Green Score (UC-09, UC-20).
   isRequired    Boolean   @default(false) @map("is_required")
@@ -276,6 +282,8 @@ model ProductGreenEvidence {
   reviewedById       String?                    @map("reviewed_by") @db.Char(36)
   reviewedAt         DateTime?                  @map("reviewed_at") @db.Timestamp(0)
   reviewNote         String?                    @map("review_note") @db.Text
+  /// Điểm 0–100 do Staff chấm khi duyệt. NULL với hồ sơ cũ chưa có điểm cụ thể.
+  verifiedScore      Int?                       @map("verified_score") @db.UnsignedTinyInt
 
   product           Product                 @relation(fields: [productId], references: [id], onDelete: Cascade)
   criterion         GreenCriterion          @relation(fields: [criterionId], references: [id], onDelete: Restrict)

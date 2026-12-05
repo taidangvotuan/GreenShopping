@@ -10,6 +10,7 @@ import { MAX_POINTS, MAX_TOTAL, type QuoteDto } from './dto/checkout.dto';
 import { splitDiscounts } from './order-split.service';
 
 export const POINT_VALUE = 100;
+const GREEN_SHIPMENT_WEIGHT_LIMIT = 10_000;
 
 export interface QuoteLine {
   cartItemId: string | null;
@@ -19,6 +20,7 @@ export interface QuoteLine {
   imageUrl: string | null;
   quantity: number;
   unitPrice: number;
+  weightGrams: number | null;
 }
 type ShopGroup = {
   shopId: string;
@@ -26,8 +28,14 @@ type ShopGroup = {
   shippingMethod: ShippingMethod;
   shippingFee: number;
   subtotal: number;
+  shipmentWeightGrams: number | null;
   items: QuoteLine[];
 };
+
+function greenShippingUnavailableReason(weightGrams: number | null) {
+  if (weightGrams === null) return 'UNKNOWN_WEIGHT';
+  return weightGrams > GREEN_SHIPMENT_WEIGHT_LIMIT ? 'OVER_WEIGHT_LIMIT' : null;
+}
 
 @Injectable()
 export class CheckoutValidationService {
@@ -72,12 +80,17 @@ export class CheckoutValidationService {
           shippingMethod: shippingSelections.get(shop.id) ?? ShippingMethod.STANDARD,
           subtotal: 0,
           shippingFee: Number(shop.shippingFee),
+          shipmentWeightGrams: 0,
           items: [],
         };
         groups.set(shop.id, group);
       }
       const unitPrice = Number(product.price);
       group.subtotal += unitPrice * row.quantity;
+      group.shipmentWeightGrams =
+        group.shipmentWeightGrams !== null && product.weightGrams !== null
+          ? group.shipmentWeightGrams + product.weightGrams * row.quantity
+          : null;
       group.items.push({
         cartItemId: row.id,
         cartRevision: row.revision,
@@ -87,6 +100,7 @@ export class CheckoutValidationService {
         imageUrl: product.images[0]?.imageUrl ?? null,
         quantity: row.quantity,
         unitPrice,
+        weightGrams: product.weightGrams,
       });
     }
 
@@ -131,13 +145,16 @@ export class CheckoutValidationService {
     const pricedShops = splitDiscounts(shops, subtotal, promo.discount, pointDiscount);
 
     return {
-      shops: pricedShops.map((shop) => ({
-        ...shop,
-        shippingOptions: Object.values(ShippingMethod).map((method) => ({
-          method,
-          shippingFee: shop.shippingFee,
-        })),
-      })),
+      shops: pricedShops.map((shop) => {
+        const unavailableReason = greenShippingUnavailableReason(shop.shipmentWeightGrams);
+        const methods = unavailableReason ? [ShippingMethod.STANDARD] : Object.values(ShippingMethod);
+        return {
+          ...shop,
+          shippingMethod: unavailableReason ? ShippingMethod.STANDARD : shop.shippingMethod,
+          greenShippingUnavailableReason: unavailableReason,
+          shippingOptions: methods.map((method) => ({ method, shippingFee: shop.shippingFee })),
+        };
+      }),
       subtotal,
       shippingFee,
       voucherCode: promo.code,

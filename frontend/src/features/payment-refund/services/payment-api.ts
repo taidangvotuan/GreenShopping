@@ -8,6 +8,7 @@ import type {
 } from '../../cart-order/types';
 
 export const paymentApi = {
+  vnpayUrl: (id: string) => apiRequest<{ url: string }>('post', `/payments/${id}/vnpay-url`),
   resolve: (id: string, outcome: MockOutcome) =>
     apiRequest<PaymentSummary>('post', `/payments/${id}/mock-result`, { outcome }),
   manage: (page: number, status: PaymentStatus | '') =>

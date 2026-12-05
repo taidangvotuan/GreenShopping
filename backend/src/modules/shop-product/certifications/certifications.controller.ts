@@ -1,5 +1,6 @@
-import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Res } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiProduces, ApiResponse, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { Public } from '../../../common/decorators/public.decorator';
 import { ResponseMessage } from '../../../common/decorators/response-message.decorator';
@@ -30,6 +31,23 @@ export class CertificationsController {
   @ApiOperation({ summary: 'Mọi loại chứng nhận kèm số hồ sơ đang tham chiếu (STAFF, ADMIN)' })
   listManaged() {
     return this.service.listManaged();
+  }
+
+  @Roles('SELLER', 'STAFF', 'ADMIN')
+  @Get(':id/document')
+  @ApiProduces('application/pdf')
+  @ApiOperation({ summary: 'Tải tệp PDF chứng nhận (chủ shop hoặc nhân viên kiểm duyệt)' })
+  async download(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Res() response: Response,
+  ): Promise<void> {
+    const pdf = await this.service.download(user, id);
+    response.setHeader('Content-Type', 'application/pdf');
+    response.setHeader('Content-Disposition', 'attachment; filename="chung-nhan.pdf"');
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.setHeader('Cache-Control', 'private, no-store');
+    response.send(Buffer.from(pdf));
   }
 
   @Roles('STAFF', 'ADMIN')

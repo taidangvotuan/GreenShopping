@@ -9,14 +9,18 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { ResponseMessage } from '../../../common/decorators/response-message.decorator';
 import { Roles } from '../../../common/decorators/roles.decorator';
 import { ShopOwnershipGuard } from '../../../common/guards/shop-ownership.guard';
 import type { AuthenticatedUser } from '../../../common/interfaces/authenticated-request.interface';
+import { MAX_CERTIFICATION_PDF_BYTES, type CertificationPdfUpload } from './certification-document';
 import {
   SubmitCertificationDto,
   SubmitClaimDto,
@@ -43,12 +47,32 @@ export class SellerGreenDossierController {
   @Post('products/:productId/certifications')
   @ResponseMessage('Đã khai báo chứng nhận, chờ kiểm duyệt')
   @ApiOperation({ summary: 'Khai báo chứng nhận (PENDING); nộp lại cùng loại → version_no tăng' })
+  @ApiConsumes('application/json', 'multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['certificationId', 'certificateNumber', 'issuedAt', 'expiresAt'],
+      oneOf: [{ required: ['document'] }, { required: ['documentUrl'] }],
+      properties: {
+        certificationId: { type: 'string', format: 'uuid' },
+        certificateNumber: { type: 'string', maxLength: 150 },
+        issuedAt: { type: 'string', format: 'date' },
+        expiresAt: { type: 'string', format: 'date' },
+        documentUrl: { type: 'string', maxLength: 2000 },
+        document: { type: 'string', format: 'binary', description: 'Một tệp PDF tối đa 5 MiB' },
+      },
+    },
+  })
+  @UseInterceptors(FileInterceptor('document', {
+    limits: { files: 1, fields: 5, parts: 7, fieldSize: 8192, fileSize: MAX_CERTIFICATION_PDF_BYTES + 1 },
+  }))
   submitCertification(
     @CurrentUser() user: AuthenticatedUser,
     @Param('productId', ParseUUIDPipe) productId: string,
     @Body() dto: SubmitCertificationDto,
+    @UploadedFile() file?: CertificationPdfUpload,
   ) {
-    return this.service.submitCertification(user, productId, dto);
+    return this.service.submitCertification(user, productId, dto, file);
   }
 
   @UseGuards(ShopOwnershipGuard)

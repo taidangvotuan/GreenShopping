@@ -10,6 +10,7 @@ import {
   orderCode,
   paymentDisplayStatus,
   paymentLabels,
+  paymentMethodLabels,
   paymentStatusLabel,
   paymentTone,
   StatusBadge,
@@ -48,7 +49,13 @@ export function PaymentManagement() {
   }, [selected]);
   return (
     <section className="mx-auto max-w-7xl space-y-5">
-      <h1 className="text-3xl font-bold">Quản lý thanh toán</h1>
+      <header className="space-y-2">
+        <h1 className="text-3xl font-bold">Quản lý thanh toán</h1>
+        <p className="max-w-3xl text-sm text-gray-700">
+          Với COD, đơn vị vận chuyển thu tiền khi giao hàng. Sau khi giao đủ, quản trị viên GreenShopping
+          đối chiếu khoản thu hộ đã chuyển về nền tảng rồi xác nhận tại đây.
+        </p>
+      </header>
       <label className="flex flex-wrap items-center gap-3 text-sm font-medium">
         Trạng thái
         <select
@@ -91,7 +98,13 @@ export function PaymentManagement() {
                     <p className="text-xs text-gray-600">{dateTime(payment.createdAt)}</p>
                   </td>
                   <td className="p-3">
-                    {payment.method === 'COD' ? 'COD' : 'Online mô phỏng'}
+                    {paymentMethodLabels[payment.method]}
+                    {payment.vnpayTransactionNo && (
+                      <p className="text-xs text-gray-600">Mã VNPAY {payment.vnpayTransactionNo}</p>
+                    )}
+                    {payment.vnpayTransactionNo && payment.status !== 'SUCCEEDED' && (
+                      <p className="text-xs font-medium text-amber-800">Xác nhận đến muộn, cần đối soát</p>
+                    )}
                     {payment.hasStagingShipment && <p className="text-xs text-gray-600">Ahamove Staging</p>}
                   </td>
                   <td className="p-3 font-medium">{money(payment.amount)}</td>
@@ -105,7 +118,7 @@ export function PaymentManagement() {
                         : paymentTone[paymentDisplayStatus(payment, payment.amount)]}
                     />
                     {payment.codReconciledAt && (
-                      <p className="mt-1 text-xs text-gray-600">{dateTime(payment.codReconciledAt)}</p>
+                      <p className="mt-1 text-xs text-gray-600">Quản trị xác nhận · {dateTime(payment.codReconciledAt)}</p>
                     )}
                   </td>
                   <td className="p-3">
@@ -141,6 +154,9 @@ export function PaymentManagement() {
                           Đối soát COD
                         </Button>
                       )}
+                    {payment.method === 'COD' && payment.hasStagingShipment && (
+                      <p className="text-xs text-gray-600">Vận đơn thử nghiệm, không có khoản tiền thu hộ để đối soát.</p>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -169,8 +185,9 @@ export function PaymentManagement() {
           <div className="space-y-4">
             <h2 id={dialogTitle} className="text-lg font-semibold">Xác nhận đối soát COD</h2>
             <p className="text-sm text-gray-700">
-              Đơn {orderCode(selected.masterOrder.id)} đã giao đủ. Xác nhận sau khi đã kiểm tra
-              bên vận chuyển thu hộ và nền tảng nhận đủ <strong>{money(selected.amount)}</strong>.
+              Đơn {orderCode(selected.masterOrder.id)} đã giao đủ. Đối chiếu sao kê hoặc báo cáo
+              thu hộ của đơn vị vận chuyển. Chỉ xác nhận sau khi nền tảng đã nhận đủ{' '}
+              <strong>{money(selected.amount)}</strong>.
             </p>
             <ErrorMessage error={reconcile.error} />
             <div className="flex flex-wrap justify-end gap-2">

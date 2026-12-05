@@ -2,24 +2,6 @@
 export type ProductStatus = 'DRAFT' | 'PENDING_REVIEW' | 'ACTIVE' | 'HIDDEN' | 'SUSPENDED';
 export type ShopStatus = 'PENDING' | 'ACTIVE' | 'SUSPENDED' | 'REJECTED';
 
-export interface Shop {
-  id: string;
-  name: string;
-  slug: string;
-  description: string | null;
-  logoUrl: string | null;
-  brandColor: string | null;
-  verifiedAt: string | null;
-  createdAt: string;
-  status: ShopStatus;
-  rejectionReason?: string | null;
-}
-
-export interface ShopFields {
-  name: string;
-  description?: string;
-}
-
 export type ProductSort = 'newest' | 'favorite_desc' | 'price_asc' | 'price_desc';
 
 /** Chứng nhận xanh hợp lệ: backend chỉ trả bản ghi APPROVED còn hạn (FR-04). */
@@ -98,7 +80,7 @@ export interface PublicGreenBreakdown {
   version: number;
   ruleVersion: number | null;
   evaluatedAt: string;
-  criteria: { code: string; name: string; weight: number; result: CriterionResult }[];
+  criteria: { code: string; name: string; weight: number; result: CriterionResult; score: number; weightedScore: number }[];
 }
 
 /** GET /products/:id */
@@ -300,6 +282,7 @@ export interface SellerProduct {
   name: string;
   price: string;
   stock: number;
+  weightGrams: number | null;
   status: ProductStatus;
   greenScore: number | null;
   greenEvaluationStatus: GreenEvaluationStatus | null;
@@ -315,6 +298,7 @@ export interface ProductInput {
   description?: string;
   price?: number;
   stock?: number;
+  weightGrams?: number | null;
   categoryId?: string | null;
   images?: string[];
 }
@@ -328,7 +312,9 @@ export interface CertificationRecord {
   issuedAt: string;
   /** YYYY-MM-DD */
   expiresAt: string;
-  documentUrl: string;
+  documentType: 'PDF' | 'URL';
+  documentUrl: string | null;
+  currentVersion: boolean | null;
   verificationStatus: VerificationStatus;
   versionNo: number;
   submittedAt: string;
@@ -351,6 +337,8 @@ export interface EvidenceRecord {
   validTo: string;
   reviewedAt: string | null;
   reviewNote: string | null;
+  verifiedScore: number | null;
+  scoreGuidance: string | null;
   criterion: { id: string; code: string; name: string; ruleVersion: number; isActive: boolean; isRequired: boolean };
   reviewedBy: UserRef | null;
   isExpired: boolean;
@@ -377,8 +365,9 @@ export interface CriterionScore {
   name: string;
   weight: number;
   isRequired: boolean;
-  result: 'PASS' | 'FAIL';
+  result: CriterionResult;
   score: number;
+  weightedScore: number;
   evidenceId: string | null;
   pending: boolean;
   explanation: string;
@@ -417,6 +406,7 @@ export interface EvaluationRecord {
     ruleVersion: number;
     weight: number;
     score: number;
+    weightedScore: number;
     result: CriterionResult;
     explanation: string | null;
     evidenceId: string | null;
@@ -433,6 +423,7 @@ export interface ProductDossier {
     description: string;
     price: string;
     stock: number;
+    weightGrams: number | null;
     status: ProductStatus;
     greenScore: number | null;
     greenEvaluationStatus: GreenEvaluationStatus | null;
@@ -455,7 +446,8 @@ export interface CertificationSubmission {
   certificateNumber: string;
   issuedAt: string;
   expiresAt: string;
-  documentUrl: string;
+  documentUrl?: string;
+  document?: File;
 }
 
 export interface EvidenceSubmission {

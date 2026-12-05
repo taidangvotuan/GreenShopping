@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomInt, randomUUID } from 'node:crypto';
 import { jest } from '@jest/globals';
 import type { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -8,6 +8,7 @@ import type { App } from 'supertest/types';
 import { AppModule } from '../../src/app.module';
 import { setupApp } from '../../src/common/config/app-setup';
 import { hashPassword } from '../../src/common/utils/password.util';
+import { VnpaySandboxAdapter } from '../../src/modules/payment-refund/payments/vnpay-sandbox.adapter';
 import {
   AhamoveStagingAdapter,
   AhamoveStagingError,
@@ -24,6 +25,16 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
     createOrder: jest.fn<AhamoveStagingAdapter['createOrder']>(),
     findOrderByTrackingNumber: jest.fn<AhamoveStagingAdapter['findOrderByTrackingNumber']>(),
   };
+  const vnpayTmnCode = 'DEMO2E2E';
+  const vnpaySecret = 'local-vnpay-e2e-signing-key';
+  const vnpay = new VnpaySandboxAdapter(new ConfigService({
+    NODE_ENV: 'test',
+    VNPAY_SANDBOX_ENABLED: true,
+    VNPAY_SANDBOX_TMN_CODE: vnpayTmnCode,
+    VNPAY_SANDBOX_HASH_SECRET: vnpaySecret,
+    VNPAY_SANDBOX_RETURN_URL: 'https://api.example.com/api/payments/vnpay/return',
+    FRONTEND_URL: 'https://store.example.com',
+  }));
   const run = randomUUID().slice(0, 12);
   const userIds: string[] = [];
   const shopIds: string[] = [];
@@ -88,6 +99,8 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(AhamoveStagingAdapter)
       .useValue(adapter)
+      .overrideProvider(VnpaySandboxAdapter)
+      .useValue(vnpay)
       .compile();
     app = moduleRef.createNestApplication();
     setupApp(app);
@@ -120,6 +133,7 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
           shopId: shop.id,
           price,
           stock: 20,
+          weightGrams: name === 'A' ? 5_000 : null,
           description: 'E2E',
           status: 'ACTIVE',
         },
@@ -129,6 +143,95 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
     }
     await api('post', '/promotions', staff).send(voucher).expect(403);
     await api('post', '/promotions', admin).send(voucher).expect(201);
+  });
+
+  describe('VNPAY Sandbox', () => {
+    const ipn = '/payments/vnpay/ipn';
+
+    function signedCallback(orderId: string, changes: Record<string, string> = {}) {
+      const fields: Record<string, string> = {
+        vnp_TmnCode: vnpayTmnCode,
+        vnp_TxnRef: orderId.replaceAll('-', ''),
+        vnp_Amount: '51999900',
+        vnp_ResponseCode: '00',
+        vnp_TransactionStatus: '00',
+        vnp_TransactionNo: String(randomInt(10_000_000_000_000, 99_999_999_999_999)),
+        ...changes,
+      };
+      const query = new URLSearchParams(Object.entries(fields).sort(([a], [b]) => a.localeCompare(b)));
+      const hash = createHmac('sha512', vnpaySecret).update(query.toString()).digest('hex');
+      return { ...fields, vnp_SecureHash: hash };
+    }
+
+    async function placeVnpay() {
+      const item = await api('post', '/cart/items', otherCustomer)
+        .send({ productId: primaryProduct, quantity: 1 })
+        .expect(201);
+      const cartItemIds = [item.body.data.id];
+      const quote = await api('post', '/checkout/quote', otherCustomer).send({ cartItemIds }).expect(201);
+      expect(quote.body.data.paymentMethods).toContain('VNPAY');
+      const { body } = await api('post', '/checkout', otherCustomer)
+        .send({
+          requestId: randomUUID(), address, cartItemIds,
+          paymentMethod: 'VNPAY', expectedTotal: 519_999,
+        })
+        .expect(201);
+      return body.data.id as string;
+    }
+
+    it('tạo liên kết của chủ đơn; Return chỉ chuyển hướng; IPN hợp lệ xử lý đúng một lần', async () => {
+      const orderId = await placeVnpay();
+      const urlPath = `/payments/${orderId}/vnpay-url`;
+      await api('post', urlPath).expect(401);
+      await api('post', urlPath, outsider).expect(403);
+      await api('post', `/payments/${orderId}/mock-result`, otherCustomer).send({ outcome: 'SUCCEEDED' }).expect(404);
+      const { body } = await api('post', urlPath, otherCustomer).expect(200);
+      const paymentUrl = new URL(body.data.url);
+      expect(paymentUrl.origin).toBe('https://sandbox.vnpayment.vn');
+      expect(paymentUrl.searchParams.get('vnp_Amount')).toBe('51999900');
+      expect(paymentUrl.searchParams.get('vnp_TxnRef')).toBe(orderId.replaceAll('-', ''));
+
+      const valid = signedCallback(orderId);
+      const resultUrl = new URL((await api('get', '/payments/vnpay/return').query(valid).expect(302)).headers.location);
+      expect(resultUrl.origin).toBe('https://store.example.com');
+      expect(resultUrl.pathname).toBe('/checkout/result');
+      expect(resultUrl.searchParams.get('order')).toBe(orderId);
+      expect((await api('get', `/orders/${orderId}`, otherCustomer).expect(200)).body.data)
+        .toMatchObject({ status: 'AWAITING_PAYMENT', payment: { method: 'VNPAY', status: 'PENDING' } });
+      expect((await api('get', ipn).query({ ...valid, vnp_Amount: '52000000' }).expect(200)).body.RspCode).toBe('97');
+      expect((await api('get', ipn).query(signedCallback(orderId, { vnp_Amount: '52000000' })).expect(200)).body.RspCode).toBe('04');
+      expect((await api('get', ipn).query(signedCallback(randomUUID())).expect(200)).body.RspCode).toBe('01');
+      const callbacks = await Promise.all([
+        api('get', ipn).query(valid).expect(200),
+        api('get', ipn).query(valid).expect(200),
+      ]);
+      expect(callbacks.map(({ body }) => body.RspCode).sort()).toEqual(['00', '02']);
+      const order = (await api('get', `/orders/${orderId}`, otherCustomer).expect(200)).body.data;
+      expect(order).toMatchObject({ status: 'PROCESSING', payment: { method: 'VNPAY', status: 'SUCCEEDED' } });
+      expect((await api('get', '/cart', otherCustomer).expect(200)).body.data).toEqual([]);
+      const payment = await db.payment.findUniqueOrThrow({
+        where: { masterOrderId: orderId },
+        include: { events: { orderBy: { id: 'asc' } } },
+      });
+      expect(payment.vnpayTransactionNo).toBe(valid.vnp_TransactionNo);
+      expect(payment.events.map(({ status }) => status)).toEqual(['PENDING', 'SUCCEEDED']);
+      await api('post', urlPath, otherCustomer).expect(409);
+    });
+
+    it('IPN hủy đơn hoàn tồn kho và giữ giỏ hàng', async () => {
+      const stock = (await db.product.findUniqueOrThrow({ where: { id: primaryProduct } })).stock;
+      const orderId = await placeVnpay();
+      const cancelled = signedCallback(orderId, {
+        vnp_ResponseCode: '24', vnp_TransactionStatus: '02', vnp_TransactionNo: '0',
+      });
+      expect((await api('get', ipn).query(cancelled).expect(200)).body.RspCode).toBe('00');
+      expect((await api('get', ipn).query(cancelled).expect(200)).body.RspCode).toBe('02');
+      expect((await api('get', `/orders/${orderId}`, otherCustomer).expect(200)).body.data)
+        .toMatchObject({ status: 'CANCELLED', payment: { status: 'CANCELLED' } });
+      expect((await db.product.findUniqueOrThrow({ where: { id: primaryProduct } })).stock).toBe(stock);
+      expect((await api('get', '/cart', otherCustomer).expect(200)).body.data)
+        .toEqual([expect.objectContaining({ productId: primaryProduct })]);
+    });
   });
 
   afterAll(async () => {
@@ -328,6 +431,26 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
     await quote([{ shopId: randomUUID(), method: 'GREEN' }]).expect(400);
     await quote([{ shopId: greenShopId, method: 'OTHER' }]).expect(400);
 
+    const greenForQuantity = (quantity: number) => ({
+      buyNow: { productId: primaryProduct, quantity },
+      shippingSelections,
+    });
+    const atLimit = await api('post', '/checkout/quote', buyer.token).send(greenForQuantity(2)).expect(201);
+    expect(atLimit.body.data.shops).toMatchObject([
+      { shippingMethod: 'GREEN', shipmentWeightGrams: 10_000, greenShippingUnavailableReason: null },
+    ]);
+    const tooHeavy = greenForQuantity(3);
+    const heavyQuote = await api('post', '/checkout/quote', buyer.token).send(tooHeavy).expect(201);
+    expect(heavyQuote.body.data.shops).toMatchObject([{
+      shippingMethod: 'STANDARD', shipmentWeightGrams: 15_000,
+      greenShippingUnavailableReason: 'OVER_WEIGHT_LIMIT',
+      shippingOptions: [{ method: 'STANDARD', shippingFee: 20_000 }],
+    }]);
+    await api('post', '/checkout', buyer.token).send({
+      ...tooHeavy, paymentMethod: 'COD', requestId: randomUUID(),
+      expectedTotal: heavyQuote.body.data.grandTotal, address,
+    }).expect(409);
+
     const quoted = (await quote(shippingSelections).expect(201)).body.data;
     expect(quoted).toMatchObject({ shippingFee: 30_000, grandTotal: 530_000 });
     expect(quoted.shops).toEqual(
@@ -345,6 +468,9 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
           shopId: standardShopId,
           shippingMethod: 'STANDARD',
           shippingFee: 10_000,
+          shipmentWeightGrams: null,
+          greenShippingUnavailableReason: 'UNKNOWN_WEIGHT',
+          shippingOptions: [{ method: 'STANDARD', shippingFee: 10_000 }],
         }),
       ]),
     );
@@ -359,6 +485,12 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
     };
     const place = (orderInput: typeof input) =>
       api('post', '/checkout', buyer.token).send(orderInput);
+    await db.product.update({ where: { id: primaryProduct }, data: { weightGrams: 10_001 } });
+    try {
+      await place(input).expect(409);
+    } finally {
+      await db.product.update({ where: { id: primaryProduct }, data: { weightGrams: 5_000 } });
+    }
     const id = (await place(input).expect(201)).body.data.id as string;
     expect((await place(input).expect(201)).body.data.id).toBe(id);
     await place({ ...input, shippingSelections: [] }).expect(409);
@@ -407,23 +539,28 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
       target: string,
       expectedStatus: string,
       status: string,
-      context?: { source: 'SELLER' | 'SIMULATION' | 'MANUAL'; note?: string },
+      context?: { override?: boolean; note?: string },
     ) => api('patch', `/shipments/${target}/status`, token)
       .send({ expectedStatus, status, ...context });
     const reconcile = (token: string) => api('post', `/payments/${id}/reconcile-cod`, token);
     await move(outsider, first.id, 'PROCESSING', 'READY').expect(404);
-    await move(staff, second.id, 'PROCESSING', 'READY', { source: 'SIMULATION' }).expect(400);
-    await move(staff, second.id, 'PROCESSING', 'READY', { source: 'MANUAL' }).expect(400);
+    // Server tự suy ra nguồn: client gửi source → 400; Staff đổi READY phải bật override và ghi lý do
+    await api('patch', `/shipments/${second.id}/status`, staff)
+      .send({ expectedStatus: 'PROCESSING', status: 'READY', source: 'MANUAL', note: 'Thử' })
+      .expect(400);
+    await move(staff, second.id, 'PROCESSING', 'READY').expect(403);
+    await move(staff, second.id, 'PROCESSING', 'READY', { override: true }).expect(400);
     await reconcile(admin).expect(409);
-    for (const [target, token, context] of [
-      [first.id, seller, { source: 'SELLER' }],
-      [second.id, staff, { source: 'MANUAL', note: 'Hỗ trợ người bán bàn giao đơn.' }],
+    for (const [target, token, context, source] of [
+      [first.id, seller, {}, 'SELLER'],
+      [second.id, staff, { override: true, note: 'Hỗ trợ người bán bàn giao đơn.' }, 'MANUAL'],
     ] as const) {
       const ready = await move(token, target, 'PROCESSING', 'READY', context).expect(200);
       expect(ready.body.data.shipment.trackingCode).toMatch(/^SIM-/);
-      expect(ready.body.data.history.at(-1).source).toBe(context.source);
-      await move(seller, target, 'READY', 'IN_TRANSIT', { source: 'SIMULATION' }).expect(403);
-      const picked = await move(staff, target, 'READY', 'IN_TRANSIT', { source: 'SIMULATION' }).expect(200);
+      expect(ready.body.data.history.at(-1).source).toBe(source);
+      await move(seller, target, 'READY', 'IN_TRANSIT').expect(403);
+      await move(seller, target, 'READY', 'IN_TRANSIT', { override: true, note: 'Thử' }).expect(403);
+      const picked = await move(staff, target, 'READY', 'IN_TRANSIT').expect(200);
       expect(picked.body.data.history.at(-1).source).toBe('SIMULATION');
       await move(staff, target, 'IN_TRANSIT', 'OUT_FOR_DELIVERY').expect(200);
     }
@@ -534,7 +671,7 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
         return { orderId: carrierId, trackingNumber: partnerOrderId, trackingUrl: null };
       });
       const result = await api('patch', `/shipments/${subOrderId}/status`, seller)
-        .send({ expectedStatus: 'PROCESSING', status: 'READY', source: 'SELLER' })
+        .send({ expectedStatus: 'PROCESSING', status: 'READY' })
         .expect(200);
       expect(result.body.data).toMatchObject({
         status: 'IN_TRANSIT',
@@ -544,7 +681,7 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
       await api('post', `/shipments/${subOrderId}/dispatch`, seller).expect(200);
       expect(adapter.createOrder).toHaveBeenCalledTimes(1);
       await api('patch', `/shipments/${subOrderId}/status`, staff)
-        .send({ expectedStatus: 'IN_TRANSIT', status: 'OUT_FOR_DELIVERY', source: 'SIMULATION' })
+        .send({ expectedStatus: 'IN_TRANSIT', status: 'OUT_FOR_DELIVERY' })
         .expect(409);
 
       await api('post', callbackPath).send(delivered).expect(401);
@@ -614,6 +751,57 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
       expect(adapter.findOrderByTrackingNumber).not.toHaveBeenCalled();
       expect(await db.shipment.findUniqueOrThrow({ where: { subOrderId } })).toMatchObject({
         trackingCode: carrierId, dispatchStatus: 'CREATED',
+      });
+    });
+
+    it('vận đơn kẹt được Admin/Staff chuyển sang giao mô phỏng, webhook cũ bị bỏ qua', async () => {
+      const { buyer, orderId, subOrderId } = await placeOrder();
+      const carrierId = `AHD${run.replace(/-/g, '').toUpperCase()}`;
+      adapter.createOrder.mockResolvedValueOnce({
+        orderId: carrierId, trackingNumber: subOrderId, trackingUrl: null,
+      });
+      const fallback = (token: string, note?: string) =>
+        api('post', `/shipments/${subOrderId}/fallback-simulation`, token).send(note === undefined ? {} : { note });
+
+      await api('patch', `/shipments/${subOrderId}/status`, seller)
+        .send({ expectedStatus: 'PROCESSING', status: 'READY' })
+        .expect(200);
+      // Vận đơn vừa tạo, chưa lỗi và chưa quá 1 giờ → chưa được chuyển
+      await fallback(staff, 'Chưa có tài xế').expect(409);
+      await db.shipment.update({
+        where: { subOrderId }, data: { createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000) },
+      });
+      await fallback(seller, 'Chưa có tài xế').expect(403);
+      await fallback(staff).expect(400);
+      await fallback(staff, '   ').expect(400);
+      const moved = await fallback(staff, 'Chưa có tài xế sau 2 giờ').expect(200);
+      expect(moved.body.data).toMatchObject({
+        status: 'READY',
+        shipment: { provider: 'SIMULATION', trackingCode: `SIM-${subOrderId.toUpperCase()}` },
+      });
+      expect(moved.body.data.history.at(-1)).toMatchObject({
+        status: 'READY',
+        source: 'MANUAL',
+        note: `Chuyển sang giao mô phỏng (vận đơn Ahamove cũ: ${carrierId}). Lý do: Chưa có tài xế sau 2 giờ`,
+      });
+      await fallback(staff, 'Lần hai').expect(409);
+
+      // Webhook của vận đơn Ahamove cũ không còn tác dụng
+      await sendCallback({ _id: carrierId, status: 'COMPLETED', complete_time: Math.floor(Date.now() / 1000) })
+        .expect(200);
+      expect((await db.subOrder.findUniqueOrThrow({ where: { id: subOrderId } })).status).toBe('READY');
+
+      for (const [from, to] of [
+        ['READY', 'IN_TRANSIT'], ['IN_TRANSIT', 'OUT_FOR_DELIVERY'], ['OUT_FOR_DELIVERY', 'DELIVERED'],
+      ]) {
+        await api('patch', `/shipments/${subOrderId}/status`, staff)
+          .send({ expectedStatus: from, status: to })
+          .expect(200);
+      }
+      const detail = await api('get', `/orders/${orderId}`, buyer.token).expect(200);
+      expect(detail.body.data).toMatchObject({
+        status: 'COMPLETED',
+        payment: { status: 'PENDING_MANUAL_RECONCILIATION' },
       });
     });
   });

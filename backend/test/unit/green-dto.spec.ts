@@ -2,6 +2,7 @@ import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import {
   ReviewGreenClaimDto,
+  ReviewGreenEvidenceDto,
   ReviewGreenItemDto,
 } from '../../src/modules/shop-product/certifications/dto/review-certification.dto';
 import { SubmitCertificationDto } from '../../src/modules/shop-product/certifications/dto/submit-certification.dto';
@@ -29,6 +30,17 @@ describe('DTO kiểm duyệt — <<extend>> nhập lý do từ chối (UC-09)', 
     expect(await errorsOf(ReviewGreenClaimDto, { decision: 'NEEDS_INFO' })).not.toHaveLength(0);
     expect(await errorsOf(ReviewGreenClaimDto, { decision: 'NEEDS_INFO', reviewNote: 'Bổ sung tỷ lệ tái chế' })).toEqual([]);
   });
+
+  it('điểm duyệt minh chứng là số nguyên từ 0 đến 100', async () => {
+    for (const score of [0, 85, 100]) {
+      expect(await errorsOf(ReviewGreenEvidenceDto, { decision: 'APPROVED', score })).toEqual([]);
+    }
+    for (const score of [-1, 70.5, 101, '85', null]) {
+      expect(await errorsOf(ReviewGreenEvidenceDto, { decision: 'APPROVED', score })).not.toHaveLength(0);
+    }
+    expect(await errorsOf(ReviewGreenEvidenceDto, { decision: 'APPROVED' })).toEqual([]);
+    expect(await errorsOf(ReviewGreenItemDto, { decision: 'APPROVED', score: 85 })).not.toHaveLength(0);
+  });
 });
 
 describe('DTO bộ tiêu chí (UC-20)', () => {
@@ -47,9 +59,9 @@ describe('DTO bộ tiêu chí (UC-20)', () => {
 });
 
 describe('DTO shop & chứng nhận (UC-15, UC-11)', () => {
-  it('brand_color phải #RRGGBB; slug chỉ chữ thường không dấu', async () => {
-    expect(await errorsOf(CreateShopDto, { name: 'Mộc Living', brandColor: '#2E7D32' })).toEqual([]);
-    expect(await errorsOf(CreateShopDto, { name: 'Mộc Living', brandColor: 'green' })).not.toHaveLength(0);
+  it('đăng ký shop nhận tên và giới thiệu; slug do hệ thống tạo', async () => {
+    expect(await errorsOf(CreateShopDto, { name: 'Mộc Living', description: 'Đồ dùng bền vững' })).toEqual([]);
+    expect(await errorsOf(CreateShopDto, { name: 'Mộc Living', brandColor: '#2E7D32' })).not.toHaveLength(0);
     expect(await errorsOf(CreateShopDto, { name: 'Mộc Living', slug: 'Mộc Living' })).not.toHaveLength(0);
   });
 

@@ -10,7 +10,7 @@ import { ShopIcon } from '../../../shared/components/ui/shop-icon';
 import { currentUserQueryKey, useCurrentUser } from '../hooks/use-current-user';
 import { userApi } from '../services/user-api';
 import type { AuthUser } from '../types';
-import { LogoutButton } from './logout-button';
+import { AccountNav } from './account-nav';
 
 export function AccountProfile() {
   const { user, isResolving, error, refetch } = useCurrentUser();
@@ -31,27 +31,7 @@ export function AccountProfile() {
         </p>
       ) : user ? (
         <div className="grid gap-4 sm:grid-cols-[12rem_minmax(0,1fr)] sm:items-start">
-          <nav
-            aria-label="Tài khoản"
-            className="flex flex-wrap gap-2 rounded-xl border border-gray-200 bg-white p-3 sm:flex-col"
-          >
-            <Link
-              href="/account/profile"
-              aria-current="page"
-              className="rounded-lg bg-primary-100 px-3 py-2 text-sm font-semibold text-primary-900"
-            >
-              Thông tin cá nhân
-            </Link>
-            {user.roles.includes('CUSTOMER') && (
-              <Link
-                href="/orders"
-                className="rounded-lg px-3 py-2 text-sm text-gray-700 hover:bg-primary-50"
-              >
-                Đơn hàng
-              </Link>
-            )}
-            <LogoutButton className="sm:self-start" />
-          </nav>
+          <AccountNav current="/account/profile" isCustomer={user.roles.includes('CUSTOMER')} />
           <ProfileForm key={user.userId} user={user} />
         </div>
       ) : error ? (
