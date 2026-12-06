@@ -108,8 +108,7 @@ export function MainHeader() {
               Bảng điều khiển
             </Link>
           )}
-          {/* UC-15: Khách hàng đăng ký mở shop; vai trò Người bán được cấp khi Staff duyệt */}
-          {isCustomer && !user?.roles.includes('SELLER') && (
+          {user?.roles.includes('SELLER') && (
             <Link href="/account/open-shop" className={navLink('/account/open-shop')}>
               Mở shop
             </Link>

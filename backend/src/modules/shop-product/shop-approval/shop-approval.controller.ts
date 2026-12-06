@@ -34,8 +34,8 @@ export class ShopApprovalController {
   @Post(':shopId/approve')
   @HttpCode(HttpStatus.OK)
   @ResponseMessage('Đã duyệt shop')
-  @ApiOperation({ summary: 'Duyệt shop: PENDING → ACTIVE, ghi verified_at, cấp vai trò SELLER nếu cần' })
-  @ApiResponse({ status: 409, description: 'Hồ sơ không còn ở trạng thái chờ duyệt' })
+  @ApiOperation({ summary: 'Duyệt hồ sơ chờ duyệt của chủ shop có vai trò Người bán' })
+  @ApiResponse({ status: 409, description: 'Hồ sơ đã xử lý hoặc chủ shop chưa có vai trò Người bán' })
   approve(@CurrentUser() user: AuthenticatedUser, @Param('shopId', ParseUUIDPipe) shopId: string) {
     return this.service.approve(user, shopId);
   }

@@ -33,6 +33,7 @@ export const PROTECTED_ROUTES: { pattern: string; roles: RoleName[] }[] = [
   { pattern: '/cart', roles: ['CUSTOMER'] },
   { pattern: '/checkout/**', roles: ['CUSTOMER'] },
   { pattern: '/orders/**', roles: ['CUSTOMER'] },
+  { pattern: '/account/open-shop', roles: ['SELLER'] },
   { pattern: '/account/green-coins', roles: ['CUSTOMER'] },
   { pattern: '/account/**', roles: [] },
 ];

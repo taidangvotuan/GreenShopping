@@ -272,7 +272,6 @@ export interface ShopApprovalItem extends Shop {
 
 export interface ShopReviewResult {
   shop: Shop;
-  grantedSellerRole: boolean;
 }
 
 // ---- UC-11: sản phẩm của Seller
