@@ -272,7 +272,11 @@ model ProductGreenEvidence {
   id                 String                     @id @default(uuid()) @map("evidence_id") @db.Char(36)
   productId          String                     @map("product_id") @db.Char(36)
   criterionId        String                     @map("criterion_id") @db.Char(36)
-  documentUrl        String                     @map("document_url") @db.Text
+  /// Đúng một trong hai: URL tài liệu hoặc tệp tải lên (PDF/JPEG/PNG/WebP, tối đa 5 MiB) — CHECK ở migration.
+  documentUrl        String?                    @map("document_url") @db.Text
+  documentFile       Bytes?                     @map("document_file") @db.LongBlob
+  /// MIME do server nhận diện từ chữ ký tệp, không lấy từ trình duyệt.
+  documentMime       String?                    @map("document_mime") @db.VarChar(50)
   description        String?                    @db.Text
   source             String?                    @db.VarChar(255)
   verificationStatus EvidenceVerificationStatus @default(PENDING) @map("verification_status")
@@ -304,7 +308,10 @@ model GreenClaim {
   claimType     GreenClaimType   @map("claim_type")
   claimTitle    String           @map("claim_title") @db.VarChar(200)
   claimContent  String           @map("claim_content") @db.Text
+  /// Không bắt buộc; nếu có thì là URL HOẶC tệp tải lên (PDF/JPEG/PNG/WebP) — CHECK ở migration.
   evidenceUrl   String?          @map("evidence_url") @db.Text
+  evidenceFile  Bytes?           @map("evidence_file") @db.LongBlob
+  evidenceMime  String?          @map("evidence_mime") @db.VarChar(50)
   status        GreenClaimStatus @default(PENDING)
   reviewedById  String?          @map("reviewed_by") @db.Char(36)
   reviewNote    String?          @map("review_note") @db.Text

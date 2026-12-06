@@ -25,6 +25,7 @@ import type {
   ClaimSubmission,
   EvidenceSubmission,
 } from '../types';
+import { DocumentSourceField, type DocumentMode } from './document-source-field';
 import { claimTypeLabels } from './green-status';
 
 interface FormProps<T> {
@@ -130,15 +131,24 @@ export function CertificationSubmitForm({ isPending, error, onSubmit }: FormProp
 /** UC-11 <<extend>>: minh chứng cho một tiêu chí thuộc bộ đang áp dụng (mỗi tiêu chí một hồ sơ chờ duyệt). */
 export function EvidenceSubmitForm({ isPending, error, onSubmit }: FormProps<EvidenceSubmission>) {
   const criteria = useGreenCriteria();
+  const [documentMode, setDocumentMode] = useState<DocumentMode>('URL');
   const {
     register,
     handleSubmit,
     reset,
+    setValue,
+    clearErrors,
     formState: { errors },
   } = useForm<EvidenceSubmitInput>({
     resolver: zodResolver(evidenceSubmitSchema),
     defaultValues: { criterionId: '', documentUrl: '', description: '', source: '', validFrom: '', validTo: '' },
   });
+  function changeDocumentMode(mode: DocumentMode) {
+    setDocumentMode(mode);
+    setValue('documentUrl', '');
+    setValue('document', undefined);
+    clearErrors(['documentUrl', 'document']);
+  }
   if (criteria.data && criteria.data.criteria.length === 0) {
     return <p className="text-sm text-gray-600">Chưa có bộ tiêu chí xanh đang áp dụng. Vui lòng quay lại sau.</p>;
   }
@@ -146,7 +156,10 @@ export function EvidenceSubmitForm({ isPending, error, onSubmit }: FormProps<Evi
     <form
       noValidate
       className="grid gap-3 sm:grid-cols-2"
-      onSubmit={handleSubmit((values) => onSubmit(blankToUndefined(values), () => reset()))}
+      onSubmit={handleSubmit((values) => onSubmit(blankToUndefined(values), () => {
+        reset();
+        setDocumentMode('URL');
+      }))}
     >
       <Select label="Tiêu chí" required error={errors.criterionId?.message} {...register('criterionId')}>
         <option value="">— Chọn tiêu chí —</option>
@@ -160,7 +173,20 @@ export function EvidenceSubmitForm({ isPending, error, onSubmit }: FormProps<Evi
       <Input label="Hiệu lực từ" type="date" required error={errors.validFrom?.message} {...register('validFrom')} />
       <Input label="Hiệu lực đến" type="date" required error={errors.validTo?.message} {...register('validTo')} />
       <div className="sm:col-span-2">
-        <Input label="Tài liệu minh chứng (URL)" required error={errors.documentUrl?.message} {...register('documentUrl')} />
+        <DocumentSourceField
+          legend="Tài liệu minh chứng"
+          required
+          disabled={isPending}
+          mode={documentMode}
+          onModeChange={changeDocumentMode}
+          url={register('documentUrl')}
+          urlError={errors.documentUrl?.message}
+          fileError={errors.document?.message}
+          onFileChange={(file) => {
+            clearErrors('documentUrl');
+            setValue('document', file, { shouldValidate: true });
+          }}
+        />
       </div>
       <div className="sm:col-span-2">
         <Textarea label="Mô tả minh chứng" rows={2} error={errors.description?.message} {...register('description')} />
@@ -183,10 +209,16 @@ export function ClaimSubmitForm({
   onSubmit,
   submitLabel = 'Gửi tuyên bố xanh',
 }: FormProps<ClaimSubmission> & { claim?: ClaimRecord; submitLabel?: string }) {
+  // Đang sửa tuyên bố có tệp đính kèm → mở sẵn chế độ tệp; không chọn tệp mới thì giữ tệp cũ
+  const initialMode: DocumentMode = claim?.evidenceMime ? 'FILE' : 'URL';
+  const [documentMode, setDocumentMode] = useState<DocumentMode>(initialMode);
+  const hasExisting = Boolean(claim?.evidenceUrl || claim?.evidenceMime);
   const {
     register,
     handleSubmit,
     reset,
+    setValue,
+    clearErrors,
     formState: { errors },
   } = useForm<ClaimSubmitInput, unknown, ClaimSubmitValues>({
     resolver: zodResolver(claimSubmitSchema),
@@ -197,11 +229,21 @@ export function ClaimSubmitForm({
       evidenceUrl: claim?.evidenceUrl ?? '',
     },
   });
+  function changeDocumentMode(mode: DocumentMode) {
+    setDocumentMode(mode);
+    // Quay lại chế độ URL của tuyên bố đang có URL → hiện lại URL cũ thay vì ô trống
+    setValue('evidenceUrl', mode === 'URL' ? (claim?.evidenceUrl ?? '') : '');
+    setValue('document', undefined);
+    clearErrors(['evidenceUrl', 'document']);
+  }
   return (
     <form
       noValidate
       className="grid gap-3 sm:grid-cols-2"
-      onSubmit={handleSubmit((values) => onSubmit(blankToUndefined(values), () => reset()))}
+      onSubmit={handleSubmit((values) => onSubmit(blankToUndefined(values), () => {
+        reset();
+        setDocumentMode(initialMode);
+      }))}
     >
       <Select label="Loại tuyên bố" required error={errors.claimType?.message} {...register('claimType')}>
         {Object.entries(claimTypeLabels).map(([value, label]) => (
@@ -215,7 +257,25 @@ export function ClaimSubmitForm({
         <Textarea label="Nội dung tuyên bố" required rows={3} error={errors.claimContent?.message} {...register('claimContent')} />
       </div>
       <div className="sm:col-span-2">
-        <Input label="Tài liệu minh chứng chính (URL, không bắt buộc)" error={errors.evidenceUrl?.message} {...register('evidenceUrl')} />
+        <DocumentSourceField
+          legend="Tài liệu minh chứng chính"
+          description={hasExisting ? 'Để trống để giữ tài liệu hiện tại; nhập URL mới hoặc chọn tệp mới để thay thế.' : undefined}
+          disabled={isPending}
+          mode={documentMode}
+          onModeChange={changeDocumentMode}
+          url={register('evidenceUrl')}
+          urlError={errors.evidenceUrl?.message}
+          fileError={errors.document?.message}
+          fileHint={
+            claim?.evidenceMime
+              ? 'Đang có tệp đã tải lên. Chọn tệp PDF, JPG, PNG hoặc WebP khác (tối đa 5 MiB) để thay.'
+              : undefined
+          }
+          onFileChange={(file) => {
+            clearErrors('evidenceUrl');
+            setValue('document', file, { shouldValidate: true });
+          }}
+        />
       </div>
       <div className="space-y-2 sm:col-span-2">
         <ErrorMessage error={error} />

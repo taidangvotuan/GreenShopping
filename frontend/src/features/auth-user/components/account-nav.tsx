@@ -9,7 +9,6 @@ export function AccountNav({ current, isCustomer }: { current: AccountDestinatio
     ...(isCustomer ? [
       { href: '/orders', title: 'Đơn hàng' },
       { href: '/account/green-coins', title: 'Green Coins' },
-      { href: '/shops', title: 'Cửa hàng' },
     ] : []),
   ];
 

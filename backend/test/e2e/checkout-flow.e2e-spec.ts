@@ -148,7 +148,8 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
   describe('VNPAY Sandbox', () => {
     const ipn = '/payments/vnpay/ipn';
 
-    function signedCallback(orderId: string, changes: Record<string, string> = {}) {
+    // Khai báo kiểu trả về: gộp Record với thuộc tính viết tay làm TS bỏ mất chữ ký chỉ mục (vnp_TransactionNo...)
+    function signedCallback(orderId: string, changes: Record<string, string> = {}): Record<string, string> {
       const fields: Record<string, string> = {
         vnp_TmnCode: vnpayTmnCode,
         vnp_TxnRef: orderId.replaceAll('-', ''),

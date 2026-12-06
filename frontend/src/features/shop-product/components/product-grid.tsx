@@ -89,15 +89,17 @@ export function ProductCatalog() {
   }
   // Đổi bất kỳ bộ lọc nào → quay về trang 1
   const update = (patch: Partial<CatalogFilters>) => navigate({ ...filters, ...patch, page: 1 });
-  const resetFilters = () => navigate({ ...filters, category: null, shop: null, cert: false, page: 1 });
+  const resetFilters = () => navigate({ ...filters, category: [], shop: [], cert: false, page: 1 });
   const showAll = () => navigate(DEFAULT_FILTERS);
   const goToPage = (page: number) => navigate({ ...filters, page }, true);
 
   const data = query.data;
   const total = data?.meta.total;
-  const shopCount = filters.shop
-    ? 1
-    : (data?.facets.shops.filter((shop) => shop.productCount > 0).length ?? 0);
+  // Facet cửa hàng đếm theo các bộ lọc KHÁC cửa hàng → chỉ tính các shop đang được chọn (nếu có) còn sản phẩm
+  const shopCount =
+    data?.facets.shops.filter(
+      (shop) => shop.productCount > 0 && (filters.shop.length === 0 || filters.shop.includes(shop.slug)),
+    ).length ?? 0;
   const hasConditions = activeFilterCount(filters) > 0 || filters.q !== '';
 
   let results;

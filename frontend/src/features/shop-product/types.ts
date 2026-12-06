@@ -324,10 +324,16 @@ export interface CertificationRecord {
   isExpired: boolean;
 }
 
+/** MIME do backend nhận diện từ chữ ký tệp minh chứng đã tải lên. */
+export type GreenDocumentMime = 'application/pdf' | 'image/jpeg' | 'image/png' | 'image/webp';
+
 export interface EvidenceRecord {
   id: string;
   productId: string;
-  documentUrl: string;
+  /** URL: mở documentUrl; FILE: tải tệp qua /green-documents/evidences/:id */
+  documentType: 'URL' | 'FILE';
+  documentUrl: string | null;
+  documentMime: GreenDocumentMime | null;
   description: string | null;
   source: string | null;
   verificationStatus: VerificationStatus;
@@ -350,6 +356,8 @@ export interface ClaimRecord {
   claimTitle: string;
   claimContent: string;
   evidenceUrl: string | null;
+  /** Khác null khi tài liệu minh chứng là tệp đã tải lên (khi đó evidenceUrl = null) */
+  evidenceMime: GreenDocumentMime | null;
   status: ClaimStatus;
   submittedAt: string;
   reviewedAt: string | null;
@@ -451,7 +459,9 @@ export interface CertificationSubmission {
 
 export interface EvidenceSubmission {
   criterionId: string;
-  documentUrl: string;
+  /** Đúng một trong hai: documentUrl hoặc document */
+  documentUrl?: string;
+  document?: File;
   description?: string;
   source?: string;
   validFrom: string;
@@ -462,7 +472,9 @@ export interface ClaimSubmission {
   claimType: ClaimType;
   claimTitle: string;
   claimContent: string;
+  /** Không bắt buộc; không gửi cùng document. Khi sửa: bỏ trống cả hai → giữ tài liệu cũ */
   evidenceUrl?: string;
+  document?: File;
 }
 
 export type AlertType = 'PRODUCT_SUSPENDED' | 'REJECTED' | 'NEEDS_INFO' | 'EXPIRED' | 'EXPIRING_SOON';

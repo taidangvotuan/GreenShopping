@@ -23,6 +23,7 @@ import {
   writeAudit,
 } from '../shop-product.shared';
 import { validateCertificationDocument, type CertificationPdfUpload } from './certification-document';
+import { resolveGreenDocument, type GreenDocumentMime, type GreenDocumentUpload } from './green-document';
 import type {
   SubmitCertificationDto,
   SubmitClaimDto,
@@ -54,6 +55,7 @@ export const evidenceItemSelect = {
   id: true,
   productId: true,
   documentUrl: true,
+  documentMime: true,
   description: true,
   source: true,
   verificationStatus: true,
@@ -76,6 +78,7 @@ export const claimItemSelect = {
   claimTitle: true,
   claimContent: true,
   evidenceUrl: true,
+  evidenceMime: true,
   status: true,
   submittedAt: true,
   reviewedAt: true,
@@ -98,6 +101,8 @@ export type CertificationItem = Omit<CertificationRow, 'issuedAt' | 'expiresAt'>
 export type EvidenceItem = Omit<EvidenceRow, 'validFrom' | 'validTo'> & {
   validFrom: string;
   validTo: string;
+  /** URL: mở documentUrl; FILE: tải qua GET /green-documents/evidences/:id (documentMime cho biết PDF hay ảnh) */
+  documentType: 'URL' | 'FILE';
   isExpired: boolean;
   scoreGuidance: string | null;
 };
@@ -114,11 +119,23 @@ export const toEvidenceItem = (row: EvidenceRow, now: Date): EvidenceItem => ({
   ...row,
   validFrom: toDateOnly(row.validFrom),
   validTo: toDateOnly(row.validTo),
+  documentType: row.documentUrl === null ? 'FILE' : 'URL',
   isExpired: row.validTo.getTime() <= now.getTime(),
   scoreGuidance: Object.hasOwn(GREEN_SCORE_GUIDANCE, row.criterion.code)
     ? GREEN_SCORE_GUIDANCE[row.criterion.code] ?? null
     : null,
 });
+
+export interface StoredGreenDocument {
+  file: Uint8Array;
+  mime: GreenDocumentMime;
+}
+
+/** Staff/Admin đọc mọi hồ sơ; Seller chỉ đọc hồ sơ thuộc shop của mình. */
+const ownerScope = (user: AuthenticatedUser) =>
+  user.roles.some((role) => role === 'STAFF' || role === 'ADMIN')
+    ? {}
+    : { product: { shop: { ownerId: user.userId } } };
 
 const dossierSelect = {
   id: true,
@@ -406,8 +423,11 @@ export class GreenDossierService {
     actor: AuthenticatedUser,
     productId: string,
     dto: SubmitEvidenceDto,
+    upload?: GreenDocumentUpload,
     now = new Date(),
   ): Promise<EvidenceItem> {
+    const document = resolveGreenDocument(dto.documentUrl, upload);
+    if (!document) throw new BadRequestException('Cần một tài liệu minh chứng: URL hoặc tệp PDF/ảnh.');
     const validFrom = parseDateOnly(dto.validFrom)!;
     const validTo = parseDateOnly(dto.validTo)!;
     if (validTo <= validFrom) throw new BadRequestException('Ngày hết hiệu lực phải sau ngày bắt đầu');
@@ -437,7 +457,9 @@ export class GreenDossierService {
         data: {
           productId,
           criterionId: dto.criterionId,
-          documentUrl: dto.documentUrl,
+          documentUrl: document.url,
+          documentFile: document.file,
+          documentMime: document.mime,
           description: dto.description || null,
           source: dto.source || null,
           validFrom,
@@ -451,7 +473,13 @@ export class GreenDossierService {
         action: SHOP_PRODUCT_AUDIT.GREEN_EVIDENCE_SUBMIT,
         entityType: 'ProductGreenEvidence',
         entityId: created.id,
-        newValue: { productId, criterionCode: criterion.code, validFrom: dto.validFrom, validTo: dto.validTo },
+        newValue: {
+          productId,
+          criterionCode: criterion.code,
+          validFrom: dto.validFrom,
+          validTo: dto.validTo,
+          documentType: document.file ? 'FILE' : 'URL',
+        },
       });
       return toEvidenceItem(created, now);
     });
@@ -481,7 +509,14 @@ export class GreenDossierService {
   }
 
   // ------------------------------------------------------------------ GreenClaim
-  submitClaim(actor: AuthenticatedUser, productId: string, dto: SubmitClaimDto, now = new Date()) {
+  submitClaim(
+    actor: AuthenticatedUser,
+    productId: string,
+    dto: SubmitClaimDto,
+    upload?: GreenDocumentUpload,
+    now = new Date(),
+  ) {
+    const evidence = resolveGreenDocument(dto.evidenceUrl, upload);
     return this.db.$transaction(async (tx) => {
       await this.lockOwned(tx, productId, actor);
       const created = await tx.greenClaim.create({
@@ -491,7 +526,9 @@ export class GreenDossierService {
           claimType: dto.claimType,
           claimTitle: dto.claimTitle,
           claimContent: dto.claimContent,
-          evidenceUrl: dto.evidenceUrl || null,
+          evidenceUrl: evidence?.url ?? null,
+          evidenceFile: evidence?.file ?? null,
+          evidenceMime: evidence?.mime ?? null,
           submittedAt: now,
         },
         select: claimItemSelect,
@@ -507,7 +544,16 @@ export class GreenDossierService {
     });
   }
 
-  updateClaim(actor: AuthenticatedUser, productId: string, itemId: string, dto: UpdateClaimDto, now = new Date()) {
+  /** Gửi URL hoặc tệp mới → thay tài liệu cũ (nguồn còn lại bị xóa); không gửi gì → giữ nguyên tài liệu. */
+  updateClaim(
+    actor: AuthenticatedUser,
+    productId: string,
+    itemId: string,
+    dto: UpdateClaimDto,
+    upload?: GreenDocumentUpload,
+    now = new Date(),
+  ) {
+    const evidence = resolveGreenDocument(dto.evidenceUrl, upload);
     return this.db.$transaction(async (tx) => {
       await this.lockOwned(tx, productId, actor);
       const item = await tx.greenClaim.findFirst({
@@ -524,7 +570,7 @@ export class GreenDossierService {
           claimType: dto.claimType,
           claimTitle: dto.claimTitle,
           claimContent: dto.claimContent,
-          evidenceUrl: dto.evidenceUrl === undefined ? undefined : dto.evidenceUrl || null,
+          ...(evidence && { evidenceUrl: evidence.url, evidenceFile: evidence.file, evidenceMime: evidence.mime }),
           status: 'PENDING',
           submittedAt: now,
         },
@@ -540,6 +586,26 @@ export class GreenDossierService {
       });
       return updated;
     });
+  }
+
+  // ------------------------------------------------------------------ Tệp minh chứng (riêng tư)
+  /** Chủ shop của sản phẩm hoặc Staff/Admin; người khác nhận 404 như khi tệp không tồn tại. */
+  async readEvidenceDocument(user: AuthenticatedUser, id: string): Promise<StoredGreenDocument> {
+    const row = await this.db.productGreenEvidence.findFirst({
+      where: { id, documentUrl: null, ...ownerScope(user) },
+      select: { documentFile: true, documentMime: true },
+    });
+    if (!row?.documentFile || !row.documentMime) throw new NotFoundException('Không tìm thấy tệp minh chứng');
+    return { file: row.documentFile, mime: row.documentMime as GreenDocumentMime };
+  }
+
+  async readClaimDocument(user: AuthenticatedUser, id: string): Promise<StoredGreenDocument> {
+    const row = await this.db.greenClaim.findFirst({
+      where: { id, evidenceUrl: null, ...ownerScope(user) },
+      select: { evidenceFile: true, evidenceMime: true },
+    });
+    if (!row?.evidenceFile || !row.evidenceMime) throw new NotFoundException('Không tìm thấy tệp minh chứng');
+    return { file: row.evidenceFile, mime: row.evidenceMime as GreenDocumentMime };
   }
 
   withdrawClaim(actor: AuthenticatedUser, productId: string, itemId: string) {

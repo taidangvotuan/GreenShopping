@@ -67,16 +67,18 @@ export function buildProductWhere(filter: ProductFilter, now: Date): Prisma.Prod
       category: { status: 'ACTIVE', OR: [{ id: filter.categoryId }, { parentId: filter.categoryId }] },
     });
   }
-  if (filter.categorySlug) {
+  if (filter.categorySlug?.length) {
+    // Chọn nhiều danh mục → OR; mỗi danh mục gồm cả danh mục con
+    const slugs = filter.categorySlug;
     and.push({
       category: {
         status: 'ACTIVE',
-        OR: [{ slug: filter.categorySlug }, { parent: { slug: filter.categorySlug } }],
+        OR: [{ slug: { in: slugs } }, { parent: { slug: { in: slugs } } }],
       },
     });
   }
   if (filter.shopId) and.push({ shopId: filter.shopId });
-  if (filter.shopSlug) and.push({ shop: { slug: filter.shopSlug } });
+  if (filter.shopSlug?.length) and.push({ shop: { slug: { in: filter.shopSlug } } });
   if (filter.hasGreenCert) and.push({ certifications: { some: validCertificationWhere(now) } });
   return { AND: and };
 }
