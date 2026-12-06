@@ -1,6 +1,5 @@
 'use client';
 
-import { ExternalLink } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Button } from '../../../shared/components/ui/button';
 import { Input } from '../../../shared/components/ui/input';
@@ -9,6 +8,7 @@ import { dateTime } from '../../cart-order/components/checkout-summary';
 import type { ReviewDecision } from '../types';
 import type { CertificationRecord, ClaimRecord, EvidenceRecord } from '../types';
 import { CertificationDocument } from './certification-document';
+import { GreenDocumentLink } from './green-document-link';
 import { claimStatusMeta, claimTypeLabels, MetaBadge, verificationMeta } from './green-status';
 import { ReasonForm } from './reason-form';
 
@@ -26,12 +26,6 @@ export interface DossierActions {
   onEditClaim?: (claim: ClaimRecord, close: () => void) => ReactNode;
   onReview?: (target: DossierTarget, id: string, decision: ReviewDecision, reviewNote?: string, score?: number) => void;
 }
-
-const DocLink = ({ href }: { href: string }) => (
-  <a href={href} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-primary-800 underline">
-    Tài liệu <ExternalLink className="size-3.5" aria-hidden />
-  </a>
-);
 
 function ReviewNote({ note, reviewer, at }: { note: string | null; reviewer?: { fullName: string } | null; at?: string | null }) {
   if (!note && !reviewer) return null;
@@ -196,7 +190,8 @@ export function EvidenceRecords({
           </div>
           <p className="text-gray-700">
             {item.source && `${item.source} · `}Hiệu lực {formatDateOnly(item.validFrom)} – {formatDateOnly(item.validTo)}
-            {item.isExpired && <b className="text-red-700"> · đã quá hạn</b>} · <DocLink href={item.documentUrl} />
+            {item.isExpired && <b className="text-red-700"> · đã quá hạn</b>} ·{' '}
+            <GreenDocumentLink kind="evidence" id={item.id} url={item.documentUrl} mime={item.documentMime} />
           </p>
           {item.description && <p className="text-gray-700">{item.description}</p>}
           {item.verifiedScore !== null && <p className="font-semibold">Điểm khi duyệt {item.verifiedScore}/100</p>}
@@ -236,7 +231,7 @@ export function ClaimRecords({ items, actions }: { items: ClaimRecord[]; actions
             <MetaBadge meta={claimStatusMeta[item.status]} />
           </div>
           <p className="whitespace-pre-line text-gray-700">{item.claimContent}</p>
-          {item.evidenceUrl && <DocLink href={item.evidenceUrl} />}
+          <GreenDocumentLink kind="claim" id={item.id} url={item.evidenceUrl} mime={item.evidenceMime} />
           <ReviewNote note={item.reviewNote} reviewer={item.reviewedBy} at={item.reviewedAt} />
           {actions.mode === 'seller' && ['PENDING', 'NEEDS_INFO', 'APPROVED'].includes(item.status) && (
             <div className="flex flex-wrap gap-2">

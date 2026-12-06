@@ -1,14 +1,16 @@
 import type { FilterParams, ProductSort } from './types';
 
 /**
- * Đồng bộ bộ lọc Storefront với URL (/products?q=&category=&shop=&cert=1&sort=&page=).
- * URL dùng slug cho dễ đọc/chia sẻ; giá trị lạ trên URL bị bỏ qua thay vì gửi lên API (tránh 400).
+ * Đồng bộ bộ lọc Storefront với URL (/products?q=&category=a,b&shop=x,y&cert=1&sort=&page=).
+ * URL dùng slug cho dễ đọc/chia sẻ; danh mục và cửa hàng chọn được nhiều mục (slug ngăn cách dấu phẩy, OR); giá trị lạ trên URL bị bỏ qua thay vì gửi lên API (tránh 400).
  * `q` giữ nguyên tên tham số của ô tìm kiếm trên Header.
  */
 export const PAGE_SIZE = 12;
 const MAX_SEARCH_LENGTH = 100;
 const MAX_PAGE = 10_000;
 const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+/** Khớp MAX_SLUGS_PER_FILTER của backend. */
+const MAX_SLUGS = 50;
 
 export const SORT_OPTIONS: readonly { value: ProductSort; label: string }[] = [
   { value: 'newest', label: 'Mới nhất' },
@@ -19,8 +21,10 @@ export const SORT_OPTIONS: readonly { value: ProductSort; label: string }[] = [
 
 export interface CatalogFilters {
   q: string;
-  category: string | null;
-  shop: string | null;
+  /** Slug danh mục đã chọn; rỗng = tất cả */
+  category: string[];
+  /** Slug cửa hàng đã chọn; rỗng = tất cả */
+  shop: string[];
   /** Chỉ sản phẩm có chứng nhận xanh đã duyệt, còn hạn */
   cert: boolean;
   sort: ProductSort;
@@ -29,8 +33,8 @@ export interface CatalogFilters {
 
 export const DEFAULT_FILTERS: CatalogFilters = {
   q: '',
-  category: null,
-  shop: null,
+  category: [],
+  shop: [],
   cert: false,
   sort: 'newest',
   page: 1,
@@ -40,7 +44,11 @@ interface ReadableParams {
   get(name: string): string | null;
 }
 
-const slugOrNull = (value: string | null) => (value && SLUG_REGEX.test(value) ? value : null);
+/** "a,b,a,Sai" → ["a","b"]: bỏ slug lạ và trùng. */
+const slugList = (value: string | null): string[] =>
+  [...new Set((value ?? '').split(',').map((slug) => slug.trim()))]
+    .filter((slug) => SLUG_REGEX.test(slug))
+    .slice(0, MAX_SLUGS);
 const isSort = (value: string | null): value is ProductSort =>
   SORT_OPTIONS.some((option) => option.value === value);
 
@@ -50,8 +58,8 @@ export function parseCatalogFilters(params: ReadableParams): CatalogFilters {
   const cert = params.get('cert');
   return {
     q: (params.get('q') ?? '').trim().slice(0, MAX_SEARCH_LENGTH),
-    category: slugOrNull(params.get('category')),
-    shop: slugOrNull(params.get('shop')),
+    category: slugList(params.get('category')),
+    shop: slugList(params.get('shop')),
     cert: cert === '1' || cert === 'true',
     sort: isSort(sort) ? sort : DEFAULT_FILTERS.sort,
     page: Number.isInteger(page) && page >= 1 && page <= MAX_PAGE ? page : 1,
@@ -62,19 +70,20 @@ export function parseCatalogFilters(params: ReadableParams): CatalogFilters {
 export function catalogQueryString(filters: CatalogFilters): string {
   const params = new URLSearchParams();
   if (filters.q) params.set('q', filters.q);
-  if (filters.category) params.set('category', filters.category);
-  if (filters.shop) params.set('shop', filters.shop);
+  if (filters.category.length) params.set('category', filters.category.join(','));
+  if (filters.shop.length) params.set('shop', filters.shop.join(','));
   if (filters.cert) params.set('cert', '1');
   if (filters.sort !== DEFAULT_FILTERS.sort) params.set('sort', filters.sort);
   if (filters.page > 1) params.set('page', String(filters.page));
-  return params.toString();
+  // Dấu phẩy là ký tự hợp lệ trong query → giữ nguyên cho URL dễ đọc (category=a,b thay vì a%2Cb)
+  return params.toString().replaceAll('%2C', ',');
 }
 
 export function toFilterParams(filters: CatalogFilters): FilterParams {
   return {
     search: filters.q || undefined,
-    categorySlug: filters.category ?? undefined,
-    shopSlug: filters.shop ?? undefined,
+    categorySlug: filters.category.join(',') || undefined,
+    shopSlug: filters.shop.join(',') || undefined,
     hasGreenCert: filters.cert || undefined,
     sortBy: filters.sort,
     page: filters.page,
@@ -92,7 +101,7 @@ export function toApiQuery(params: FilterParams): string {
   return text ? `?${text}` : '';
 }
 
-/** Số bộ lọc đang bật (không tính từ khóa và cách sắp xếp) — hiển thị trên nút "Bộ lọc (n)". */
+/** Số điều kiện lọc đang bật (mỗi danh mục/cửa hàng đã chọn tính 1; không tính từ khóa và sắp xếp) — nút "Bộ lọc (n)". */
 export function activeFilterCount(filters: CatalogFilters): number {
-  return [filters.category, filters.shop, filters.cert || null].filter(Boolean).length;
+  return filters.category.length + filters.shop.length + (filters.cert ? 1 : 0);
 }

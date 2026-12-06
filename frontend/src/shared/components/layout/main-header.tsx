@@ -103,6 +103,10 @@ export function MainHeader() {
               Đơn hàng
             </Link>
           )}
+          {/* Danh bạ cửa hàng là trang công khai (/shops/**) → hiện cho cả Guest */}
+          <Link href="/shops" className={navLink('/shops')}>
+            Cửa hàng
+          </Link>
           {dashboard !== '/' && (
             <Link href={dashboard} className="text-gray-700 hover:text-primary-900">
               Bảng điều khiển

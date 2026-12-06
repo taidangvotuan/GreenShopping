@@ -55,11 +55,15 @@ export class SubmitEvidenceDto {
   @IsUUID('all', { message: 'Tiêu chí không hợp lệ' })
   criterionId: string;
 
-  @ApiProperty({ example: 'https://example.com/test-report.pdf' })
+  @ApiPropertyOptional({
+    example: 'https://example.com/test-report.pdf',
+    description: 'Dùng khi không gửi tệp `document` (PDF/JPEG/PNG/WebP); phải có đúng một trong hai',
+  })
   @Transform(trimValue)
+  @ValidateIf((_dto, value: unknown) => value !== undefined)
   @Matches(URL_OR_PATH_REGEX, { message: URL_OR_PATH_MESSAGE })
   @MaxLength(2000)
-  documentUrl: string;
+  documentUrl?: string;
 
   @ApiPropertyOptional({ maxLength: 2000 })
   @IsOptional()
@@ -106,7 +110,10 @@ export class SubmitClaimDto {
   @MaxLength(5000)
   claimContent: string;
 
-  @ApiPropertyOptional({ example: 'https://example.com/recycled-content.pdf' })
+  @ApiPropertyOptional({
+    example: 'https://example.com/recycled-content.pdf',
+    description: 'Không bắt buộc; dùng khi không gửi tệp `document` (PDF/JPEG/PNG/WebP) — không gửi cả hai',
+  })
   @IsOptional()
   @Transform(trimValue)
   @Matches(URL_OR_PATH_REGEX, { message: URL_OR_PATH_MESSAGE })

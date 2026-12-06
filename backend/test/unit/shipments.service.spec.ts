@@ -196,6 +196,7 @@ describe('ShipmentsService.fallbackToSimulation — lối thoát cho vận đơn
   function setupFallback(order: {
     status: string;
     shipment: { provider: string; dispatchStatus: string; trackingCode: string | null; createdAt: Date } | null;
+    lastEventAgeMs?: number;
   }) {
     const db = {
       $queryRaw: jest.fn(),
@@ -206,6 +207,10 @@ describe('ShipmentsService.fallbackToSimulation — lối thoát cho vận đơn
           .mockResolvedValueOnce({
             status: order.status,
             shipment: order.shipment && { id: 'shipment-1', ...order.shipment },
+            history:
+              order.lastEventAgeMs === undefined
+                ? []
+                : [{ createdAt: new Date(Date.now() - order.lastEventAgeMs) }],
           }),
         update: jest.fn(),
         findUniqueOrThrow: jest.fn().mockResolvedValue({ id: SUB_ORDER_ID }),
@@ -262,9 +267,48 @@ describe('ShipmentsService.fallbackToSimulation — lối thoát cho vận đơn
     expect(db.subOrder.update).not.toHaveBeenCalled();
   });
 
-  it('đơn đã rời READY hoặc không phải vận đơn Ahamove → 409', async () => {
+  it.each(['IN_TRANSIT', 'OUT_FOR_DELIVERY'])(
+    'vận đơn %s không có cập nhật quá 1 giờ → chuyển, giữ nguyên trạng thái hiện tại',
+    async (status) => {
+      const { service, db } = setupFallback({
+        status,
+        shipment: ahamove('CREATED', 3 * AHAMOVE_FALLBACK_AFTER_MS, 'AHA456'),
+        lastEventAgeMs: AHAMOVE_FALLBACK_AFTER_MS + 1_000,
+      });
+      await service.fallbackToSimulation(staff, SUB_ORDER_ID, 'Tài xế không cập nhật');
+      const { data } = db.subOrder.update.mock.calls[0][0];
+      expect(data.shipment.update).toMatchObject({ provider: 'SIMULATION' });
+      expect(data.history.create).toMatchObject({ status, source: 'MANUAL', actorUserId: staff.userId });
+    },
+  );
+
+  it('thời gian kẹt tính từ mốc trạng thái gần nhất, không phải lúc tạo vận đơn → 409', async () => {
+    const { service, db } = setupFallback({
+      status: 'IN_TRANSIT',
+      shipment: ahamove('CREATED', 3 * AHAMOVE_FALLBACK_AFTER_MS, 'AHA456'),
+      lastEventAgeMs: 5 * 60_000,
+    });
+    await expect(service.fallbackToSimulation(admin, SUB_ORDER_ID, 'Thử')).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    expect(db.subOrder.update).not.toHaveBeenCalled();
+  });
+
+  it('Ahamove báo giao thất bại → chuyển ngay, không cần chờ 1 giờ', async () => {
+    const { service, db } = setupFallback({
+      status: 'DELIVERY_FAILED',
+      shipment: ahamove('CREATED', 0, 'AHA789'),
+      lastEventAgeMs: 0,
+    });
+    await service.fallbackToSimulation(admin, SUB_ORDER_ID, 'Giao lại bằng đội nội bộ');
+    const { data } = db.subOrder.update.mock.calls[0][0];
+    expect(data.shipment.update).toMatchObject({ provider: 'SIMULATION' });
+    expect(data.history.create).toMatchObject({ status: 'DELIVERY_FAILED', source: 'MANUAL' });
+  });
+
+  it('đơn đã giao xong hoặc không phải vận đơn Ahamove → 409', async () => {
     for (const order of [
-      { status: 'IN_TRANSIT', shipment: ahamove('FAILED', 0) },
+      { status: 'DELIVERED', shipment: ahamove('CREATED', 3 * AHAMOVE_FALLBACK_AFTER_MS) },
       { status: 'READY', shipment: { ...ahamove('CREATED', 0), provider: 'SIMULATION' } },
       { status: 'READY', shipment: null },
     ]) {

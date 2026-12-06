@@ -27,8 +27,12 @@ backend/uploads/
 
 # ===== Docker (dữ liệu bind-mount cục bộ, nếu có) =====
 docker/mysql/data/
+# Ghi đè cấu hình compose cho máy cá nhân (cổng, volume...) — Docker Compose tự đọc nếu có
+docker-compose.override.yml
 
 # ===== Build cache =====
+# Gói tạo bởi `npm pack`
+*.tgz
 *.tsbuildinfo
 .eslintcache
 .turbo/
@@ -38,8 +42,12 @@ docker/mysql/data/
 
 # ===== Kiểm thử =====
 coverage/
+.nyc_output/
 test-results/
 junit.xml
+playwright-report/
+blob-report/
+playwright/.cache/
 
 # ===== Log =====
 logs/
@@ -55,6 +63,17 @@ pnpm-debug.log*
 *.p12
 *.pfx
 *.crt
+
+# ===== Python (script phụ trợ; .vscode/settings.json có cấu hình Python) =====
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# ===== File tạm =====
+tmp/
+temp/
+*.tmp
 
 # ===== Hệ điều hành =====
 .DS_Store

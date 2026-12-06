@@ -53,8 +53,19 @@ const ahamoveTransitions: Partial<Record<SubOrderStatus, readonly SubOrderStatus
 };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Vận đơn Ahamove ở READY lâu hơn mốc này được phép chuyển sang giao mô phỏng. */
+/** Vận đơn Ahamove không có cập nhật trạng thái lâu hơn mốc này được phép chuyển sang giao mô phỏng. */
 export const AHAMOVE_FALLBACK_AFTER_MS = 60 * 60 * 1000;
+/**
+ * Các mốc của vận đơn Ahamove được phép chuyển sang giao mô phỏng. READY/IN_TRANSIT/OUT_FOR_DELIVERY
+ * bị coi là kẹt khi im lặng quá lâu; DELIVERY_FAILED thì chuyển được ngay vì không webhook nào
+ * đưa đơn đi tiếp từ mốc này (xem ahamoveTransitions).
+ */
+const AHAMOVE_FALLBACK_STATUSES: readonly SubOrderStatus[] = [
+  'READY',
+  'IN_TRANSIT',
+  'OUT_FOR_DELIVERY',
+  'DELIVERY_FAILED',
+];
 
 function isOperator(user: AuthenticatedUser) {
   return user.roles.includes('ADMIN') || user.roles.includes('STAFF');
@@ -215,9 +226,11 @@ export class ShipmentsService {
 
   /**
    * Lối thoát khi vận đơn Ahamove Staging bị kẹt: ADMIN/STAFF chuyển đơn con sang giao mô phỏng.
-   * Chỉ áp dụng khi đơn còn ở READY và việc tạo vận đơn đã thất bại hoặc đã chờ quá
-   * AHAMOVE_FALLBACK_AFTER_MS. Sau khi chuyển, webhook Ahamove của vận đơn cũ bị bỏ qua vì
-   * applyAhamoveStatus chỉ tìm vận đơn có provider AHAMOVE_STAGING.
+   * Áp dụng khi Ahamove báo giao thất bại (DELIVERY_FAILED), hoặc đơn đang READY, IN_TRANSIT,
+   * OUT_FOR_DELIVERY mà việc tạo vận đơn đã thất bại hay mốc trạng thái gần nhất đã cũ hơn
+   * AHAMOVE_FALLBACK_AFTER_MS. Đơn giữ nguyên trạng thái hiện tại rồi đi tiếp bằng mô phỏng
+   * (DELIVERY_FAILED → IN_TRANSIT để giao lại). Sau khi chuyển, webhook Ahamove của vận đơn cũ bị bỏ qua
+   * vì applyAhamoveStatus chỉ tìm vận đơn có provider AHAMOVE_STAGING.
    */
   async fallbackToSimulation(user: AuthenticatedUser, id: string, reason: string) {
     if (!isOperator(user)) {
@@ -238,21 +251,27 @@ export class ShipmentsService {
             shipment: {
               select: { id: true, provider: true, dispatchStatus: true, trackingCode: true, createdAt: true },
             },
+            history: { orderBy: { id: 'desc' }, take: 1, select: { createdAt: true } },
           },
         });
         const shipment = order?.shipment;
         if (!order || !shipment || shipment.provider !== 'AHAMOVE_STAGING') {
           throw new ConflictException('Đơn con này không có vận đơn Ahamove Staging.');
         }
-        if (order.status !== 'READY') {
-          throw new ConflictException('Chỉ chuyển được vận đơn Ahamove đang chờ lấy hàng.');
+        if (!AHAMOVE_FALLBACK_STATUSES.includes(order.status)) {
+          throw new ConflictException(
+            'Chỉ chuyển được vận đơn Ahamove đang chờ lấy hàng, đang vận chuyển, đang giao hoặc giao thất bại.',
+          );
         }
+        // Mốc trạng thái gần nhất (webhook Ahamove hoặc lúc người bán xác nhận READY).
+        const lastProgressAt = order.history[0]?.createdAt ?? shipment.createdAt;
         const stuck =
+          order.status === 'DELIVERY_FAILED' ||
           shipment.dispatchStatus === 'FAILED' ||
-          shipment.createdAt.getTime() + AHAMOVE_FALLBACK_AFTER_MS <= Date.now();
+          lastProgressAt.getTime() + AHAMOVE_FALLBACK_AFTER_MS <= Date.now();
         if (!stuck) {
           throw new ConflictException(
-            'Vận đơn Ahamove chưa lỗi và chưa chờ quá 1 giờ nên chưa thể chuyển sang giao mô phỏng.',
+            'Vận đơn Ahamove chưa lỗi và vừa có cập nhật trong 1 giờ qua nên chưa thể chuyển sang giao mô phỏng.',
           );
         }
 
@@ -262,7 +281,7 @@ export class ShipmentsService {
           data: {
             history: {
               create: {
-                status: 'READY',
+                status: order.status,
                 source: 'MANUAL',
                 actorUserId: user.userId,
                 note: `Chuyển sang giao mô phỏng${previous}. Lý do: ${note}`,

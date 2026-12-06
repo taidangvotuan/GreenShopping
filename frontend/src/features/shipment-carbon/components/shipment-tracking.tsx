@@ -44,8 +44,14 @@ const filters: ShipmentStatus[] = [
 ];
 type UpdateSource = Exclude<ShipmentEventSource, 'AHAMOVE'>;
 const lookupDelayMs = 60_000;
-// Khớp AHAMOVE_FALLBACK_AFTER_MS ở backend (shipments.service.ts).
+// Khớp AHAMOVE_FALLBACK_AFTER_MS và AHAMOVE_FALLBACK_STATUSES ở backend (shipments.service.ts).
 const fallbackAfterMs = 60 * 60 * 1000;
+const fallbackStatuses: ShipmentStatus[] = [
+  'READY',
+  'IN_TRANSIT',
+  'OUT_FOR_DELIVERY',
+  'DELIVERY_FAILED',
+];
 
 export function ShipmentManagement({ view }: { view: 'seller' | 'operations' }) {
   const { user } = useCurrentUser();
@@ -175,13 +181,15 @@ function ShipmentRow({
     shipment.status === 'READY' &&
     (canPrepare || canOperate) &&
     (tracking.dispatchStatus === 'PENDING' || tracking.dispatchStatus === 'FAILED' || isLookup);
-  // Lối thoát khi vận đơn Ahamove bị kẹt: tạo vận đơn lỗi hoặc chờ lấy hàng quá 1 giờ.
+  // Lối thoát khi vận đơn Ahamove bị kẹt: giao thất bại, tạo vận đơn lỗi, hoặc không có cập nhật mới quá 1 giờ.
+  const lastProgressAt = Date.parse(shipment.history.at(-1)?.createdAt ?? tracking?.createdAt ?? '');
   const canFallback =
     isAhamove &&
     canOperate &&
-    shipment.status === 'READY' &&
-    (tracking.dispatchStatus === 'FAILED' ||
-      observedAt - Date.parse(tracking.createdAt) >= fallbackAfterMs);
+    fallbackStatuses.includes(shipment.status) &&
+    (shipment.status === 'DELIVERY_FAILED' ||
+      tracking.dispatchStatus === 'FAILED' ||
+      observedAt - lastProgressAt >= fallbackAfterMs);
   const possible =
     !isAhamove && (canOperate || (canPrepare && processing))
       ? (transitions[shipment.status] ?? [])
@@ -275,9 +283,11 @@ function ShipmentRow({
               onSubmit={submitFallback}
             >
               <p className="text-amber-900">
-                {tracking.dispatchStatus === 'FAILED'
-                  ? 'Ahamove không tạo được vận đơn.'
-                  : 'Vận đơn Ahamove đã chờ lấy hàng quá 1 giờ.'}{' '}
+                {shipment.status === 'DELIVERY_FAILED'
+                  ? 'Ahamove báo giao thất bại. Có thể giao lại bằng trình mô phỏng.'
+                  : tracking.dispatchStatus === 'FAILED'
+                    ? 'Ahamove không tạo được vận đơn.'
+                    : 'Vận đơn Ahamove không có cập nhật mới quá 1 giờ.'}{' '}
                 Có thể chuyển đơn này sang giao mô phỏng. Thao tác được ghi là cập nhật ngoại lệ.
               </p>
               <Input label="Lý do chuyển sang giao mô phỏng" name="note" maxLength={300} required />

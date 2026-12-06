@@ -4,6 +4,9 @@
 #   Docker và shell script không bị lỗi do CRLF.
 # - Sau khi thêm file này, máy đã clone từ trước có thể chạy một lần:
 #     git add --renormalize .
+# - Đây là file .gitattributes DUY NHẤT của repo: không tạo thêm file con
+#   (vd. backend/.gitattributes) vì file con ghi đè quy tắc của file gốc
+#   cho cả thư mục đó (kể cả khai báo binary bên dưới).
 # =====================================================================
 * text=auto eol=lf
 
@@ -22,7 +25,18 @@
 *.yaml      text eol=lf
 *.puml      text eol=lf
 *.svg       text eol=lf
-.env.example text eol=lf
+*.toml      text eol=lf
+*.html      text eol=lf
+*.txt       text eol=lf
+*.xml       text eol=lf
+# CSV sao kê đối soát COD / dữ liệu seed
+*.csv       text eol=lf
+.env.example      text eol=lf
+.env.test.example text eol=lf
+.prettierrc       text eol=lf
+.editorconfig     text eol=lf
+.gitignore        text eol=lf
+.gitattributes    text eol=lf
 Dockerfile  text eol=lf
 *.sh        text eol=lf
 
@@ -37,15 +51,31 @@ Dockerfile  text eol=lf
 *.jpeg      binary
 *.gif       binary
 *.webp      binary
+*.avif      binary
+*.bmp       binary
+*.tif       binary
+*.tiff      binary
 *.ico       binary
 *.pdf       binary
+*.mp3       binary
+*.mp4       binary
+*.webm      binary
 *.woff      binary
 *.woff2     binary
 *.ttf       binary
 *.otf       binary
+*.eot       binary
 *.zip       binary
+*.7z        binary
+*.rar       binary
+*.gz        binary
+*.tgz       binary
+*.tar       binary
+*.doc       binary
 *.docx      binary
+*.xls       binary
 *.xlsx      binary
+*.ppt       binary
 *.pptx      binary
 
 # ----- Lockfile: tự sinh, không hiển thị diff dài khi review -----

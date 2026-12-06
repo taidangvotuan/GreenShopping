@@ -18,7 +18,6 @@ const optionalUrl = z
   .trim()
   .max(2000)
   .refine((value) => value === '' || URL_OR_PATH_REGEX.test(value), URL_MESSAGE);
-const requiredUrl = z.string().trim().min(1, 'Vui lòng nhập đường dẫn tài liệu').max(2000).regex(URL_OR_PATH_REGEX, URL_MESSAGE);
 const dateField = (label: string) =>
   z.string().regex(DATE_REGEX, `Vui lòng chọn ${label}`);
 const todayIso = () => new Date().toISOString().slice(0, 10);
@@ -181,25 +180,41 @@ export const certificationSubmitSchema = z
   .refine((value) => value.expiresAt > todayIso(), { path: ['expiresAt'], message: 'Chứng nhận đã hết hạn' });
 export type CertificationSubmitInput = z.input<typeof certificationSubmitSchema>;
 
+/** Tệp minh chứng: PDF hoặc ảnh JPEG/PNG/WebP, tối đa 5 MiB (backend kiểm lại theo chữ ký tệp). */
+export const maxGreenDocumentBytes = 5 * 1024 * 1024;
+export const GREEN_DOCUMENT_ACCEPT = 'application/pdf,image/jpeg,image/png,image/webp,.pdf,.jpg,.jpeg,.png,.webp';
+const greenDocumentFile = z
+  .file()
+  .min(1, 'Tệp trống')
+  .max(maxGreenDocumentBytes, 'Tệp tối đa 5 MiB')
+  .refine((file) => /\.(pdf|jpe?g|png|webp)$/i.test(file.name), 'Chỉ nhận tệp PDF, JPG, PNG hoặc WebP')
+  .optional();
+const ONE_DOCUMENT = 'Chọn một tệp PDF/ảnh hoặc nhập một URL tài liệu.';
+
 export const evidenceSubmitSchema = z
   .object({
     criterionId: z.string().min(1, 'Chọn tiêu chí'),
-    documentUrl: requiredUrl,
+    documentUrl: optionalUrl,
+    document: greenDocumentFile,
     description: optionalText(2000),
     source: optionalText(255),
     validFrom: dateField('ngày bắt đầu hiệu lực'),
     validTo: dateField('ngày hết hiệu lực'),
   })
+  .refine((value) => Boolean(value.documentUrl) !== Boolean(value.document), { path: ['documentUrl'], message: ONE_DOCUMENT })
   .refine((value) => value.validTo > value.validFrom, { path: ['validTo'], message: 'Ngày hết hiệu lực phải sau ngày bắt đầu' })
   .refine((value) => value.validTo > todayIso(), { path: ['validTo'], message: 'Minh chứng đã hết hiệu lực' });
 export type EvidenceSubmitInput = z.input<typeof evidenceSubmitSchema>;
 
-export const claimSubmitSchema = z.object({
-  claimType: z.enum(['RECYCLED', 'ORGANIC', 'LOW_CARBON'], { error: 'Chọn loại tuyên bố' }),
-  claimTitle: z.string().trim().min(5, 'Tiêu đề tối thiểu 5 ký tự').max(200).transform(collapse),
-  claimContent: z.string().trim().min(10, 'Nội dung tối thiểu 10 ký tự').max(5000),
-  evidenceUrl: optionalUrl,
-});
+export const claimSubmitSchema = z
+  .object({
+    claimType: z.enum(['RECYCLED', 'ORGANIC', 'LOW_CARBON'], { error: 'Chọn loại tuyên bố' }),
+    claimTitle: z.string().trim().min(5, 'Tiêu đề tối thiểu 5 ký tự').max(200).transform(collapse),
+    claimContent: z.string().trim().min(10, 'Nội dung tối thiểu 10 ký tự').max(5000),
+    evidenceUrl: optionalUrl,
+    document: greenDocumentFile,
+  })
+  .refine((value) => !(value.evidenceUrl && value.document), { path: ['evidenceUrl'], message: ONE_DOCUMENT });
 export type ClaimSubmitInput = z.input<typeof claimSubmitSchema>;
 export type ClaimSubmitValues = z.output<typeof claimSubmitSchema>;
 

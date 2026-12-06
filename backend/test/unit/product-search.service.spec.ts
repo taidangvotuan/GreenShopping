@@ -37,13 +37,26 @@ describe('buildProductWhere (UC-04: chỉ ACTIVE + bộ lọc AND)', () => {
   });
 
   it('lọc danh mục gồm cả danh mục con và chỉ danh mục ACTIVE', () => {
-    const where = buildProductWhere({ categorySlug: 'nha-bep-xanh' }, NOW);
+    const where = buildProductWhere({ categorySlug: ['nha-bep-xanh'] }, NOW);
     expect(where.AND).toContainEqual({
       category: {
         status: 'ACTIVE',
-        OR: [{ slug: 'nha-bep-xanh' }, { parent: { slug: 'nha-bep-xanh' } }],
+        OR: [{ slug: { in: ['nha-bep-xanh'] } }, { parent: { slug: { in: ['nha-bep-xanh'] } } }],
       },
     });
+  });
+
+  it('chọn nhiều danh mục / cửa hàng → OR trong cùng bộ lọc, AND giữa các bộ lọc', () => {
+    const where = buildProductWhere({ categorySlug: ['a', 'b'], shopSlug: ['shop-x', 'shop-y'] }, NOW);
+    expect(where.AND).toEqual([
+      ACTIVE_ONLY,
+      { category: { status: 'ACTIVE', OR: [{ slug: { in: ['a', 'b'] } }, { parent: { slug: { in: ['a', 'b'] } } }] } },
+      { shop: { slug: { in: ['shop-x', 'shop-y'] } } },
+    ]);
+  });
+
+  it('danh sách slug rỗng nghĩa là không lọc', () => {
+    expect(buildProductWhere({ categorySlug: [], shopSlug: [] }, NOW)).toEqual({ AND: [ACTIVE_ONLY] });
   });
 
   it('hasGreenCert chỉ nhận chứng nhận hiện hành, APPROVED và còn hạn', () => {

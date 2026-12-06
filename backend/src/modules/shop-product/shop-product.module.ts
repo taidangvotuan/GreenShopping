@@ -5,6 +5,7 @@ import { CategoriesService } from './categories/categories.service';
 import { CertificationModerationService } from './certifications/certification-moderation.service';
 import { CertificationsController } from './certifications/certifications.controller';
 import { CertificationsService } from './certifications/certifications.service';
+import { GreenDocumentsController } from './certifications/green-documents.controller';
 import { GreenDossierService } from './certifications/green-dossier.service';
 import { SellerGreenDossierController } from './certifications/seller-green-dossier.controller';
 import { GreenCriteriaController } from './green-evaluation/green-criteria.controller';
@@ -42,6 +43,7 @@ import { ShopsService } from './shops/shops.service';
     GreenModerationController,
     SellerProductsController,
     SellerGreenDossierController,
+    GreenDocumentsController,
     ShopApprovalController,
   ],
   providers: [

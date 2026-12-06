@@ -1,6 +1,9 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayNotEmpty,
+  IsArray,
   IsBoolean,
   IsIn,
   IsInt,
@@ -21,6 +24,8 @@ export const DEFAULT_PAGE_SIZE = 12;
 export const MAX_PAGE_SIZE = 48;
 const MAX_PAGE = 10_000;
 const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+/** Số slug tối đa mỗi bộ lọc chọn nhiều (danh mục / cửa hàng). */
+export const MAX_SLUGS_PER_FILTER = 50;
 
 /** Query string chỉ có chuỗi: nhận đúng "true"/"false", giá trị khác giữ nguyên để @IsBoolean báo 400. */
 function toBoolean({ value }: { value: unknown }): unknown {
@@ -30,8 +35,18 @@ function toBoolean({ value }: { value: unknown }): unknown {
 }
 
 /**
+ * Bộ lọc chọn nhiều: "a,b" (hoặc lặp tham số ?x=a&x=b) → ["a","b"], bỏ trùng.
+ * Phần tử rỗng ("a,,b", "") được giữ lại để @Matches báo 400 thay vì lặng lẽ bỏ qua.
+ */
+function toSlugList({ value }: { value: unknown }): unknown {
+  const parts = Array.isArray(value) ? value : [value];
+  if (!parts.every((part) => typeof part === 'string')) return value;
+  return [...new Set((parts as string[]).flatMap((part) => part.split(',').map((slug) => slug.trim())))];
+}
+
+/**
  * Bộ lọc GET /products (UC-04, FR-03, NFR-04). Tham số lạ bị ValidationPipe (forbidNonWhitelisted) từ chối 400.
- * Mọi điều kiện kết hợp AND; luôn kèm Product.status = ACTIVE và Shop.status = ACTIVE ở tầng service.
+ * Các điều kiện khác nhau kết hợp AND; nhiều slug trong cùng một bộ lọc kết hợp OR; luôn kèm Product.status = ACTIVE và Shop.status = ACTIVE ở tầng service.
  */
 export class ProductFilterDto {
   @ApiPropertyOptional({ description: 'Tìm theo tên sản phẩm hoặc tên cửa hàng', maxLength: 100 })
@@ -46,22 +61,36 @@ export class ProductFilterDto {
   @IsUUID()
   categoryId?: string;
 
-  @ApiPropertyOptional({ description: 'Slug danh mục, vd. nha-bep-xanh (gồm cả danh mục con)' })
+  @ApiPropertyOptional({
+    type: String,
+    description: 'Một hoặc nhiều slug danh mục ngăn cách bằng dấu phẩy (OR), vd. nha-bep-xanh,do-gia-dung; gồm cả danh mục con',
+  })
   @IsOptional()
-  @Matches(SLUG_REGEX, { message: 'categorySlug không hợp lệ' })
-  @MaxLength(180)
-  categorySlug?: string;
+  @Transform(toSlugList)
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayMaxSize(MAX_SLUGS_PER_FILTER)
+  @Matches(SLUG_REGEX, { each: true, message: 'categorySlug không hợp lệ' })
+  @MaxLength(180, { each: true })
+  categorySlug?: string[];
 
   @ApiPropertyOptional({ format: 'uuid' })
   @IsOptional()
   @IsUUID()
   shopId?: string;
 
-  @ApiPropertyOptional({ description: 'Slug cửa hàng, vd. moc-living' })
+  @ApiPropertyOptional({
+    type: String,
+    description: 'Một hoặc nhiều slug cửa hàng ngăn cách bằng dấu phẩy (OR), vd. moc-living,tre-viet',
+  })
   @IsOptional()
-  @Matches(SLUG_REGEX, { message: 'shopSlug không hợp lệ' })
-  @MaxLength(220)
-  shopSlug?: string;
+  @Transform(toSlugList)
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayMaxSize(MAX_SLUGS_PER_FILTER)
+  @Matches(SLUG_REGEX, { each: true, message: 'shopSlug không hợp lệ' })
+  @MaxLength(220, { each: true })
+  shopSlug?: string[];
 
   @ApiPropertyOptional({
     description: 'true: chỉ sản phẩm có ít nhất một chứng nhận APPROVED còn hạn (expires_at > hiện tại)',

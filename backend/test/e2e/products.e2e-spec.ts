@@ -302,6 +302,12 @@ describe('Danh sách sản phẩm, bộ lọc và thả tim (e2e)', () => {
       expect(names(await list(`shopId=${shopIds[1]}`)).sort()).toEqual(['P3', 'P4']);
     });
 
+    it('chọn nhiều danh mục / cửa hàng (slug ngăn cách dấu phẩy) → OR trong bộ lọc, AND giữa các bộ lọc', async () => {
+      expect(names(await list(`categorySlug=${run}-con,${run}-khac`)).sort()).toEqual(['P2', 'P3']);
+      expect(names(await list(`shopSlug=${run}-a,${run}-b`)).sort()).toEqual(['P1', 'P2', 'P3', 'P4']);
+      expect(names(await list(`categorySlug=${run}-cha,${run}-khac&shopSlug=${run}-b`)).sort()).toEqual(['P3', 'P4']);
+    });
+
     it('search khớp tên shop, không phân biệt hoa thường; ký tự % không phải wildcard', async () => {
       const res = await api('get', `/products?search=${encodeURIComponent(`SHOP B ${run.toUpperCase()}`)}`).expect(200);
       expect((res.body.data as ListBody).items.map((item) => item.id).sort()).toEqual([ids.P3, ids.P4].sort());
@@ -343,6 +349,8 @@ describe('Danh sách sản phẩm, bộ lọc và thả tim (e2e)', () => {
       ['hasGreenCert=yes'],
       ['categoryId=khong-phai-uuid'],
       ['categorySlug=Sai%20Slug'],
+      ['shopSlug=a,,b'],
+      ['categorySlug='],
       ['foo=1'],
     ])('tham số lọc không hợp lệ (%s) → 400', async (query) => {
       const res = await api('get', `/products?${query}`).expect(400);

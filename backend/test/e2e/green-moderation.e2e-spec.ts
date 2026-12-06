@@ -533,6 +533,110 @@ describe('Kiểm duyệt xanh & quản lý danh mục — luồng khép kín (e2
     });
   });
 
+  // ------------------------------------------------------------------ Tài liệu minh chứng: URL hoặc tệp
+  describe('UC-11 — tài liệu minh chứng là URL hoặc tệp PDF/ảnh (riêng tư)', () => {
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32, 1)]);
+    const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(32, 2)]);
+    const webp = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WEBPVP8 '), Buffer.alloc(16, 3)]);
+    const pdf = Buffer.from('%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n');
+    let docProductId = '';
+    let criterionId = '';
+
+    const download = (path: string, token?: string) =>
+      api('get', path, token)
+        .buffer(true)
+        .parse((response, done) => {
+          const chunks: Buffer[] = [];
+          response.on('data', (chunk: Buffer) => chunks.push(chunk));
+          response.on('end', () => done(null, Buffer.concat(chunks)));
+        });
+    const evidenceForm = () =>
+      api('post', `/seller/products/${docProductId}/evidences`, seller).field({
+        criterionId,
+        validFrom: dateOnly(-1),
+        validTo: dateOnly(200),
+      });
+
+    beforeAll(async () => {
+      const created = await api('post', `/seller/shops/${shopId}/products`, seller)
+        .send({ name: `Túi vải ${run}`, description: 'Túi vải canvas.', price: 99000, stock: 5, images: ['/a.png'] })
+        .expect(201);
+      docProductId = created.body.data.id;
+      const active = await db.greenCriterion.findFirstOrThrow({
+        where: { isActive: true, code: { startsWith: `E2E_${RUN}_` } },
+        select: { id: true },
+      });
+      criterionId = active.id;
+    });
+
+    it('minh chứng tiêu chí: thiếu tài liệu, hai nguồn, sai định dạng → 400; quá 5 MiB → 413', async () => {
+      await evidenceForm().expect(400);
+      await evidenceForm().field('documentUrl', 'https://example.com/a.pdf').attach('document', png, 'a.png').expect(400);
+      await evidenceForm().attach('document', Buffer.from('chỉ là văn bản'), 'fake.png').expect(400);
+      await evidenceForm().attach('document', Buffer.alloc(5 * 1024 * 1024 + 1), 'large.pdf').expect(413);
+      expect(await db.productGreenEvidence.count({ where: { productId: docProductId } })).toBe(0);
+    });
+
+    it('minh chứng tiêu chí bằng ảnh: lưu MIME theo chữ ký tệp; chỉ chủ shop và Staff tải được', async () => {
+      const res = await evidenceForm().attach('document', png, 'chung-nhan.jpg').expect(201);
+      expect(res.body.data).toMatchObject({ documentType: 'FILE', documentUrl: null, documentMime: 'image/png' });
+      expect(res.body.data).not.toHaveProperty('documentFile');
+      const path = `/green-documents/evidences/${res.body.data.id as string}`;
+      await api('get', path).expect(401);
+      await api('get', path, customer).expect(403);
+      await api('get', path, otherSeller).expect(404);
+      for (const token of [seller, staff]) {
+        const file = await download(path, token)
+          .expect('Content-Type', /image\/png/)
+          .expect('Content-Disposition', /attachment; filename="minh-chung\.png"/)
+          .expect('X-Content-Type-Options', 'nosniff')
+          .expect(200);
+        expect(file.body).toEqual(png);
+      }
+      const queue = await api('get', `/green-moderation/products/${docProductId}`, staff).expect(200);
+      expect(queue.body.data.evidences).toContainEqual(expect.objectContaining({ id: res.body.data.id, documentType: 'FILE' }));
+      await api('delete', `/seller/products/${docProductId}/evidences/${res.body.data.id as string}`, seller).expect(200);
+
+      const webpEvidence = await evidenceForm().attach('document', webp, 'a.webp').expect(201);
+      expect(webpEvidence.body.data.documentMime).toBe('image/webp');
+      await api('delete', `/seller/products/${docProductId}/evidences/${webpEvidence.body.data.id as string}`, seller).expect(200);
+      const viaUrl = await api('post', `/seller/products/${docProductId}/evidences`, seller)
+        .send({ criterionId, documentUrl: 'https://example.com/r.pdf', validFrom: dateOnly(-1), validTo: dateOnly(200) })
+        .expect(201);
+      expect(viaUrl.body.data).toMatchObject({ documentType: 'URL', documentMime: null });
+      await api('get', `/green-documents/evidences/${viaUrl.body.data.id as string}`, seller).expect(404);
+    });
+
+    it('tuyên bố xanh: tệp PDF → thay bằng URL → thay bằng ảnh; sửa không kèm tài liệu thì giữ nguyên', async () => {
+      const claimPath = `/seller/products/${docProductId}/claims`;
+      const fields = { claimType: 'RECYCLED', claimTitle: 'Vải tái chế 100%', claimContent: 'Sợi vải được kéo từ chai nhựa thu gom.' };
+      await api('post', claimPath, seller).field({ ...fields, evidenceUrl: 'https://example.com/c.pdf' }).attach('document', pdf, 'c.pdf').expect(400);
+
+      const created = await api('post', claimPath, seller).field(fields).attach('document', pdf, 'c.pdf').expect(201);
+      const claimId = created.body.data.id as string;
+      expect(created.body.data).toMatchObject({ evidenceUrl: null, evidenceMime: 'application/pdf' });
+      expect(created.body.data).not.toHaveProperty('evidenceFile');
+      const filePath = `/green-documents/claims/${claimId}`;
+      await api('get', filePath, otherSeller).expect(404);
+      const file = await download(filePath, staff).expect('Content-Type', /application\/pdf/).expect(200);
+      expect(file.body).toEqual(pdf);
+
+      const toUrl = await api('patch', `${claimPath}/${claimId}`, seller).send({ evidenceUrl: 'https://example.com/c2.pdf' }).expect(200);
+      expect(toUrl.body.data).toMatchObject({ evidenceUrl: 'https://example.com/c2.pdf', evidenceMime: null });
+      await api('get', filePath, seller).expect(404);
+
+      const toImage = await api('patch', `${claimPath}/${claimId}`, seller).field({ claimTitle: 'Vải tái chế 100% (bổ sung)' }).attach('document', jpeg, 'c.jpg').expect(200);
+      expect(toImage.body.data).toMatchObject({ evidenceUrl: null, evidenceMime: 'image/jpeg', claimTitle: 'Vải tái chế 100% (bổ sung)' });
+      const kept = await api('patch', `${claimPath}/${claimId}`, seller).send({ claimContent: 'Sợi vải kéo từ chai PET thu gom tại Việt Nam.' }).expect(200);
+      expect(kept.body.data).toMatchObject({ evidenceUrl: null, evidenceMime: 'image/jpeg' });
+      const image = await download(filePath, seller).expect('Content-Type', /image\/jpeg/).expect(200);
+      expect(image.body).toEqual(jpeg);
+
+      const noEvidence = await api('post', claimPath, seller).send(fields).expect(201);
+      expect(noEvidence.body.data).toMatchObject({ evidenceUrl: null, evidenceMime: null });
+    });
+  });
+
   // ------------------------------------------------------------------ Ràng buộc tham chiếu
   describe('Ràng buộc tham chiếu (UC-10, UC-20)', () => {
     it('không xóa danh mục đang có sản phẩm / còn danh mục con; không xóa loại chứng nhận đang dùng', async () => {
