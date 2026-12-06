@@ -195,8 +195,10 @@ describe('Danh sách sản phẩm, bộ lọc và thả tim (e2e)', () => {
     const shop = { name: '  Gian   hàng kiểm thử ', description: 'Sản phẩm gia dụng' };
 
     await api('post', '/shops').send(shop).expect(401);
-    await api('post', '/shops', buyer).send({ description: shop.description }).expect(400);
-    await api('post', '/shops', admin).send(shop).expect(403);
+    for (const token of [buyer, staff, admin]) {
+      await api('post', '/shops', token).send(shop).expect(403);
+      await api('get', '/shops/mine', token).expect(403);
+    }
     await api('post', '/shops', seller).send({ ...shop, status: 'ACTIVE' }).expect(400);
 
     const created = await api('post', '/shops', seller).send(shop).expect(201);
@@ -204,6 +206,7 @@ describe('Danh sách sản phẩm, bộ lọc và thả tim (e2e)', () => {
     shopIds.push(id);
     expect(created.body.data).toMatchObject({ name: 'Gian hàng kiểm thử', status: 'PENDING' });
     await api('get', `/shops/${id}`).expect(404);
+    for (const token of [buyer, staff, admin]) await api('patch', `/shops/${id}`, token).send(shop).expect(403);
     await api('patch', `/shops/${id}`, otherSeller).send(shop).expect(404);
     await api('get', '/shops/pending', seller).expect(403);
     const pending = await api('get', '/shops/pending', staff).expect(200);

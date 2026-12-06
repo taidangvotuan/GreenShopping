@@ -77,6 +77,10 @@ VNPAY Sandbox mặc định tắt, chỉ dùng ở môi trường phát triển 
 - Ai cập nhật mốc nào: người bán xác nhận **Sẵn sàng giao**; Admin/Staff mô phỏng các mốc vận chuyển tiếp theo; vận đơn Ahamove Staging do webhook cập nhật. Admin/Staff có thể **cập nhật ngoại lệ** (bắt buộc ghi lý do, nhật ký ghi `MANUAL`). Vận đơn Ahamove giao thất bại hoặc tạo lỗi (chuyển được ngay), hoặc đang chờ lấy hàng / đang vận chuyển / đang giao mà không có cập nhật mới quá 1 giờ, có thể được Admin/Staff **chuyển sang giao mô phỏng** (giữ nguyên trạng thái hiện tại; đơn giao thất bại được giao lại từ mốc đang vận chuyển).
 - Đơn vị vận chuyển thu tiền COD khi giao hàng. Sau khi giao đủ và nhận tiền thu hộ, quản trị viên xác nhận trong **Quản lý thanh toán**. Mốc giao hàng và mốc đối soát COD được ghi riêng.
 
+### Mở shop
+
+Tài khoản có vai trò **Người bán (Seller)** gửi hồ sơ trong **Kênh người bán → Shop của tôi → Mở shop**. Staff hoặc Admin duyệt hồ sơ. Admin cấp vai trò Người bán riêng qua `PATCH /api/users/:id/roles` với `{"role":"SELLER"}`.
+
 ## 4. Build & chạy bản production
 
 ```bash
