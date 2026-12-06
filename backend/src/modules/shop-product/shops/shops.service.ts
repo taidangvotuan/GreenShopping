@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import {
   pageArgs,
   pageMeta,
@@ -63,6 +63,20 @@ export async function lockShopOwner(tx: Prisma.TransactionClient, ownerId: strin
   if (!locked.length) throw new NotFoundException('Không tìm thấy tài khoản');
 }
 
+export async function isShopSeller(tx: Prisma.TransactionClient, ownerId: string): Promise<boolean> {
+  const role = await tx.userRole.findFirst({
+    where: { userId: ownerId, role: { name: 'SELLER' } },
+    select: { userId: true },
+  });
+  return role !== null;
+}
+
+async function requireShopSeller(tx: Prisma.TransactionClient, ownerId: string) {
+  if (!(await isShopSeller(tx, ownerId))) {
+    throw new ForbiddenException('Chỉ tài khoản có vai trò Người bán mới được gửi hoặc sửa hồ sơ cửa hàng.');
+  }
+}
+
 async function requireNoPendingShop(tx: Prisma.TransactionClient, ownerId: string) {
   const pending = await tx.shop.findFirst({ where: { ownerId, status: 'PENDING' }, select: { id: true } });
   if (pending) throw new ConflictException('Bạn đã có hồ sơ cửa hàng đang chờ duyệt');
@@ -125,6 +139,7 @@ export class ShopsService {
     try {
       return await this.db.$transaction(async (tx) => {
         await lockShopOwner(tx, ownerId);
+        await requireShopSeller(tx, ownerId);
         await requireNoPendingShop(tx, ownerId);
         const slug = await uniqueSlug(
           slugify(dto.name, 220) || 'shop',
@@ -155,6 +170,7 @@ export class ShopsService {
   update(ownerId: string, id: string, dto: UpdateShopDto): Promise<ShopView> {
     return this.db.$transaction(async (tx) => {
       await lockShopOwner(tx, ownerId);
+      await requireShopSeller(tx, ownerId);
       const current = await tx.shop.findUnique({ where: { id, ownerId }, select: shopSelect });
       if (!current) throw new NotFoundException('Không tìm thấy cửa hàng của bạn');
       const resubmitting = current.status === 'REJECTED';

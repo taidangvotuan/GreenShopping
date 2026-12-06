@@ -27,7 +27,7 @@ export class ShopsController {
   }
 
   @Get('mine')
-  @Roles('CUSTOMER', 'SELLER')
+  @Roles('SELLER')
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Danh sách cửa hàng của người bán đang đăng nhập' })
   @ApiOkResponse({ type: [OwnShopResponseDto] })
@@ -53,16 +53,16 @@ export class ShopsController {
   }
 
   @Post()
-  @Roles('CUSTOMER', 'SELLER')
+  @Roles('SELLER')
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Gửi hồ sơ cửa hàng mới để chờ duyệt' })
+  @ApiOperation({ summary: 'Người bán gửi hồ sơ cửa hàng mới để chờ duyệt' })
   @ApiCreatedResponse({ type: ShopOwnerResponseDto })
   create(@CurrentUser('userId') ownerId: string, @Body() dto: CreateShopDto) {
     return this.shops.create(ownerId, dto);
   }
 
   @Patch(':shopId')
-  @Roles('CUSTOMER', 'SELLER')
+  @Roles('SELLER')
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Cập nhật cửa hàng của mình. Lưu lại hồ sơ bị từ chối sẽ gửi duyệt lại.' })
   @ApiOkResponse({ type: ShopOwnerResponseDto })

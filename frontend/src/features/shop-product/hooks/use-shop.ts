@@ -2,7 +2,6 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { currentUserQueryKey } from '../../auth-user';
 import { shopApi } from '../services/shop-api';
 import type { ShopInput, ShopStatus } from '../types';
 import { productKeys } from './use-products';
@@ -54,13 +53,10 @@ export function useReviewShop() {
     mutationFn: ({ shopId, reason }: { shopId: string; reason?: string }) =>
       reason === undefined ? shopApi.approve(shopId) : shopApi.reject(shopId, reason),
     onSuccess: async (result) => {
-      await Promise.all([
-        cache.invalidateQueries({ queryKey: shopKeys.all }),
-        cache.invalidateQueries({ queryKey: currentUserQueryKey }),
-      ]);
+      await cache.invalidateQueries({ queryKey: shopKeys.all });
       toast.success(
         result.shop.status === 'ACTIVE'
-          ? `Đã duyệt shop ${result.shop.name}${result.grantedSellerRole ? ' và cấp vai trò Người bán' : ''}`
+          ? `Đã duyệt shop ${result.shop.name}`
           : `Đã từ chối hồ sơ shop ${result.shop.name}`,
       );
     },

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { EmptyState } from '../../../shared/components/feedback/empty-state';
 import { ErrorMessage } from '../../../shared/components/feedback/error-message';
 import { formatDateOnly } from '../../../shared/utils/date.util';
+import { useCurrentUser } from '../../auth-user';
 import { StatusBadge } from '../../cart-order/components/order-status-timeline';
 import { panel, primaryLink } from '../../cart-order/components/checkout-summary';
 import { useGreenAlerts, useSellerProducts } from '../hooks/use-seller-products';
@@ -72,6 +73,7 @@ export function SellerGreenAlerts({ compact = false }: { compact?: boolean }) {
 
 /** /seller/dashboard — tổng quan shop, số sản phẩm theo trạng thái và cảnh báo hồ sơ xanh. */
 export function SellerDashboard() {
+  const { user } = useCurrentUser();
   const shops = useMyShops();
   const firstActive = shops.data?.find((shop) => shop.status === 'ACTIVE');
   const pendingReview = useSellerProducts(firstActive?.id, { status: 'PENDING_REVIEW', limit: 1 });
@@ -90,10 +92,12 @@ export function SellerDashboard() {
       </header>
       <ErrorMessage error={shops.error} />
       {shops.data?.length === 0 && (
-        <EmptyState title="Bạn chưa có shop" description="Gửi hồ sơ mở shop để bắt đầu bán hàng.">
-          <Link href="/account/open-shop" className={primaryLink}>
-            Mở shop
-          </Link>
+        <EmptyState title="Bạn chưa có shop">
+          {user?.roles.includes('SELLER') && (
+            <Link href="/account/open-shop" className={primaryLink}>
+              Mở shop
+            </Link>
+          )}
         </EmptyState>
       )}
       <ul className="grid gap-3 md:grid-cols-2">

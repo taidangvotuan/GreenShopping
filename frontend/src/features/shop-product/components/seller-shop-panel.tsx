@@ -1,15 +1,11 @@
 'use client';
 
-import { useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { EmptyState } from '../../../shared/components/feedback/empty-state';
 import { ErrorMessage } from '../../../shared/components/feedback/error-message';
 import { Button } from '../../../shared/components/ui/button';
-import { tokenStorage } from '../../../shared/lib/token-storage';
 import { formatVnd } from '../../../shared/utils/currency.util';
-import { authApi, currentUserQueryKey, useCurrentUser } from '../../auth-user';
 import { dateTime, panel, primaryLink } from '../../cart-order/components/checkout-summary';
 import { useMyShops, useRegisterShop, useUpdateShop } from '../hooks/use-shop';
 import type { OwnedShop } from '../types';
@@ -54,66 +50,27 @@ function RejectionNote({ shop }: { shop: OwnedShop }) {
   );
 }
 
-/**
- * /account/open-shop — UC-15 phía Customer: gửi hồ sơ mở shop (PENDING), theo dõi kết quả duyệt, sửa hồ sơ bị từ chối
- * để gửi lại. Khi shop được duyệt, tài khoản có thêm vai trò Người bán (cần đăng nhập lại để cập nhật phiên).
- */
+/** /account/open-shop — Seller gửi hồ sơ mở shop, theo dõi kết quả và gửi lại hồ sơ đã sửa. */
 export function OpenShopPanel() {
-  const router = useRouter();
-  const cache = useQueryClient();
-  const { user } = useCurrentUser();
-  const shops = useMyShops(!!user);
+  const shops = useMyShops();
   const register = useRegisterShop();
   const update = useUpdateShop();
   const [editing, setEditing] = useState<string | null>(null);
 
-  // Vai trò có thể vừa đổi (Staff duyệt shop) → đọc lại /auth/me thay vì dùng bản lưu tạm
-  useEffect(() => {
-    void cache.invalidateQueries({ queryKey: currentUserQueryKey });
-  }, [cache]);
-
-  const isSeller = !!user?.roles.includes('SELLER');
-  const staleSession = isSeller && !tokenStorage.getRoles().includes('SELLER');
   const hasPending = shops.data?.some((shop) => shop.status === 'PENDING');
-
-  async function relogin() {
-    try {
-      await authApi.logout();
-    } catch {
-      /* token hết hạn vẫn đăng nhập lại được */
-    }
-    tokenStorage.clear();
-    cache.clear();
-    router.replace('/login?redirect=%2Fseller%2Fdashboard');
-  }
 
   return (
     <section className="mx-auto max-w-4xl space-y-5">
       <header>
+        <Link href="/seller/shop" className="text-sm text-primary-900 underline">
+          Shop của tôi
+        </Link>
         <h1 className="text-3xl font-bold">Mở shop trên Green Shopping</h1>
         <p className="mt-1 text-gray-600">
           Gửi thông tin shop để nhân viên vận hành xác minh. Sau khi được duyệt, bạn có thể đăng sản phẩm xanh và khai
           báo chứng nhận, minh chứng.
         </p>
       </header>
-
-      {isSeller && (
-        <div className="space-y-2 rounded-xl bg-primary-100 p-4 text-sm text-primary-900">
-          <p className="font-semibold">Tài khoản của bạn đã có vai trò Người bán.</p>
-          {staleSession ? (
-            <>
-              <p>Phiên đăng nhập hiện tại được tạo trước khi shop được duyệt. Đăng nhập lại để vào Kênh người bán.</p>
-              <Button size="sm" onClick={() => void relogin()}>
-                Đăng nhập lại
-              </Button>
-            </>
-          ) : (
-            <Link href="/seller/dashboard" className={primaryLink}>
-              Vào Kênh người bán
-            </Link>
-          )}
-        </div>
-      )}
 
       <ErrorMessage error={shops.error} />
       {shops.isPending && <p role="status">Đang tải hồ sơ shop…</p>}

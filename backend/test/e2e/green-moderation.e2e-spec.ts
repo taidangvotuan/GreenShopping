@@ -17,7 +17,7 @@ const dateOnly = (offsetDays: number) => new Date(Date.now() + offsetDays * DAY)
 /**
  * Luồng khép kín Phase 1 (UC-10 → UC-20 → UC-15 → UC-11 → UC-09 → UC-22) chạy HOÀN TOÀN qua API trên DB test,
  * không dùng dữ liệu seed: danh mục, loại chứng nhận, bộ tiêu chí, shop, sản phẩm, hồ sơ xanh đều do test tạo.
- * Chỉ tài khoản ADMIN/STAFF được tạo trực tiếp trong CSDL (không có API công khai cấp các vai trò này).
+ * Tài khoản hỗ trợ được tạo trong CSDL. Hồ sơ shop của luồng chính do tài khoản được Admin cấp vai trò Seller gửi.
  */
 describe('Kiểm duyệt xanh & quản lý danh mục — luồng khép kín (e2e)', () => {
   let app: INestApplication<App>;
@@ -38,6 +38,7 @@ describe('Kiểm duyệt xanh & quản lý danh mục — luồng khép kín (e2
   let sellerId = '';
   let otherSeller = '';
   let customer = '';
+  let customerId = '';
   let shopId = '';
   let parentCategoryId = '';
   let childCategoryId = '';
@@ -109,7 +110,9 @@ describe('Kiểm duyệt xanh & quản lý danh mục — luồng khép kín (e2
     admin = (await fixtureUser('ADMIN')).token;
     staff = (await fixtureUser('STAFF')).token;
     otherSeller = (await fixtureUser('SELLER')).token;
-    customer = (await fixtureUser('CUSTOMER')).token;
+    const buyer = await fixtureUser('CUSTOMER');
+    customer = buyer.token;
+    customerId = buyer.id;
     previousActiveCriteria = (
       await db.greenCriterion.findMany({ where: { isActive: true }, select: { id: true } })
     ).map((row) => row.id);
@@ -198,7 +201,7 @@ describe('Kiểm duyệt xanh & quản lý danh mục — luồng khép kín (e2
 
   // ------------------------------------------------------------------ UC-15
   describe('UC-15 — đăng ký và duyệt shop', () => {
-    it('Customer đăng ký tài khoản và gửi hồ sơ mở shop (PENDING); một hồ sơ chờ duyệt', async () => {
+    it('chỉ Seller được gửi hồ sơ mở shop và chỉ có một hồ sơ chờ duyệt', async () => {
       const email = `seller.${run}@test.greenshopping.vn`;
       const registered = await api('post', '/auth/register')
         .send({
@@ -215,37 +218,54 @@ describe('Kiểm duyệt xanh & quản lý danh mục — luồng khép kín (e2
       userIds.push(sellerId);
       seller = await login(email);
 
+      const application = { name: `Shop Xanh ${run}`, description: 'Gian hàng sản phẩm xanh.' };
+      await api('post', '/shops', seller).send(application).expect(403);
+      await api('patch', `/users/${sellerId}/roles`, admin).send({ role: 'SELLER' }).expect(200);
       await api('post', '/shops', seller).send({ name: `Shop ${run}`, brandColor: 'xanh' }).expect(400);
-      const shop = await api('post', '/shops', seller)
-        .send({ name: `Shop Xanh ${run}`, description: 'Gian hàng sản phẩm xanh.' })
-        .expect(201);
+      const shop = await api('post', '/shops', seller).send(application).expect(201);
       shopId = shop.body.data.id;
       shopIds.push(shopId);
       expect(shop.body.data).toMatchObject({ status: 'PENDING', brandColor: null, slug: `shop-xanh-${run}` });
       await api('post', '/shops', seller).send({ name: `Shop thứ hai ${run}` }).expect(409);
-
-      // Chưa có vai trò SELLER → chưa vào được kênh người bán
-      await api('get', `/seller/shops/${shopId}/products`, seller).expect(403);
     });
 
-    it('Staff từ chối phải có lý do; duyệt → ACTIVE + verified_at + cấp vai trò SELLER (giữ CUSTOMER) + audit', async () => {
+    it('Staff từ chối phải có lý do; duyệt mở shop giữ nguyên vai trò của chủ shop', async () => {
       const queue = (await api('get', '/shop-approvals', staff).expect(200)).body.data;
       expect(queue.items.some((row: { id: string }) => row.id === shopId)).toBe(true);
       await api('post', `/shop-approvals/${shopId}/reject`, staff).send({ reason: '' }).expect(400);
 
       const approved = await api('post', `/shop-approvals/${shopId}/approve`, staff).expect(200);
-      expect(approved.body.data.grantedSellerRole).toBe(true);
+      expect(approved.body.data.grantedSellerRole).toBe(false);
       expect(approved.body.data.shop.status).toBe('ACTIVE');
       expect(approved.body.data.shop.verifiedAt).toBeTruthy();
       await api('post', `/shop-approvals/${shopId}/approve`, staff).expect(409);
 
       const roles = await db.userRole.findMany({ where: { userId: sellerId }, select: { role: { select: { name: true } } } });
-      expect(roles.map((row) => row.role.name).sort()).toEqual(['CUSTOMER', 'SELLER']);
+      expect(roles.map((row) => row.role.name)).toEqual(['SELLER']);
       expect(await db.auditLog.count({ where: { action: 'SHOP_APPROVE', entityId: shopId } })).toBe(1);
+      expect(await db.auditLog.count({ where: { action: 'ROLE_GRANT', entityId: sellerId } })).toBe(0);
 
-      // JwtStrategy đọc vai trò từ CSDL mỗi request → token cũ có quyền SELLER ngay
       const mine = (await api('get', '/shops/mine', seller).expect(200)).body.data;
       expect(mine[0]).toMatchObject({ id: shopId, status: 'ACTIVE' });
+    });
+
+    it('hồ sơ cũ của Customer chỉ có thể được từ chối khi chủ shop chưa có vai trò Seller', async () => {
+      const legacy = await db.shop.create({
+        data: { ownerId: customerId, name: 'Shop cũ', slug: `shop-cu-${run}`, status: 'PENDING' },
+      });
+      shopIds.push(legacy.id);
+
+      await api('post', `/shop-approvals/${legacy.id}/approve`, staff).expect(409);
+      await api('patch', `/shops/${legacy.id}/review`, staff)
+        .send({ expectedName: legacy.name, expectedDescription: legacy.description, status: 'ACTIVE' })
+        .expect(409);
+      const current = await db.shop.findUniqueOrThrow({ where: { id: legacy.id } });
+      expect(current).toMatchObject({ status: 'PENDING', verifiedAt: null });
+      const roles = await db.userRole.findMany({ where: { userId: customerId }, select: { role: { select: { name: true } } } });
+      expect(roles.map((row) => row.role.name)).toEqual(['CUSTOMER']);
+      await api('post', `/shop-approvals/${legacy.id}/reject`, staff)
+        .send({ reason: 'Tài khoản chưa có vai trò Người bán' })
+        .expect(200);
     });
   });
 
