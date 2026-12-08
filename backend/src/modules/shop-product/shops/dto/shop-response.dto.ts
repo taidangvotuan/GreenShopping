@@ -13,6 +13,8 @@ export class ShopResponseDto {
   @ApiProperty({ enum: ShopStatus }) status!: ShopStatus;
   @ApiProperty() rating!: number;
   @ApiProperty() shippingFee!: string;
+  @ApiProperty({ type: String, nullable: true, description: 'Tỉnh/thành gửi hàng (ước lượng CO2e)' })
+  province!: string | null;
 }
 
 export class ShopOwnerResponseDto extends ShopResponseDto {

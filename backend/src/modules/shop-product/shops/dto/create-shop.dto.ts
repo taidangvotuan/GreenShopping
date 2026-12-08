@@ -17,4 +17,15 @@ export class CreateShopDto {
   @IsString({ message: 'Giới thiệu cửa hàng phải là chuỗi' })
   @MaxLength(2000, { message: 'Giới thiệu cửa hàng tối đa 2.000 ký tự' })
   description?: string;
+
+  @ApiPropertyOptional({
+    maxLength: 100,
+    example: 'TP Hồ Chí Minh',
+    description: 'Tỉnh/thành nơi gửi hàng, dùng ước lượng quãng đường khi tính CO2e của đơn.',
+  })
+  @Transform(trimValue)
+  @ValidateIf((_shop, value: unknown) => value !== undefined)
+  @IsString({ message: 'Tỉnh/thành gửi hàng phải là chuỗi' })
+  @MaxLength(100, { message: 'Tỉnh/thành gửi hàng tối đa 100 ký tự' })
+  province?: string;
 }

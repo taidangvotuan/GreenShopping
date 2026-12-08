@@ -15,6 +15,7 @@ import { AuthUserModule } from './modules/auth-user/auth-user.module';
 import { CartOrderModule } from './modules/cart-order/cart-order.module';
 import { GreenCoinsModule } from './modules/green-coins/green-coins.module';
 import { PromotionModule } from './modules/promotion/promotion.module';
+import { ReportsModule } from './modules/reports/reports.module';
 import { ShipmentCarbonModule } from './modules/shipment-carbon/shipment-carbon.module';
 import { ShopProductModule } from './modules/shop-product/shop-product.module';
 import { PrismaModule } from './prisma/prisma.module';
@@ -41,6 +42,7 @@ import { PrismaModule } from './prisma/prisma.module';
     PromotionModule,
     ShipmentCarbonModule,
     GreenCoinsModule,
+    ReportsModule,
   ],
   controllers: [AppController],
   providers: [
