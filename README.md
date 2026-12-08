@@ -116,10 +116,23 @@ npm run start -w frontend            # phục vụ bản build ở cổng 3000
 
 | Vai trò | Email | Mật khẩu | Màn hình sau đăng nhập |
 |---|---|---|---|
-| Customer | `customer@greenshopping.vn` | `Customer@123` | Trang chủ cửa hàng |
-| Seller | `seller@greenshopping.vn` | `Seller@123` | `/seller/dashboard` |
+| Customer (có lịch sử 36 đơn, 1.240 Green Coins) | `customer@greenshopping.vn` | `Customer@123` | Trang chủ cửa hàng |
+| Customer mới (0 điểm) | `customer2@greenshopping.vn` | `Customer@123` | Trang chủ cửa hàng |
+| Seller — Shop A Mộc Living, Tre Việt | `seller@greenshopping.vn` | `Seller@123` | `/seller/dashboard` |
+| Seller — Shop B EcoLife (chứng nhận còn 3 ngày) | `seller2@greenshopping.vn` | `Seller@123` | `/seller/dashboard` |
+| Seller — Shop C GreenHome (sản phẩm INCOMPLETE) | `seller3@greenshopping.vn` | `Seller@123` | `/seller/dashboard` |
 | Staff | `staff@greenshopping.vn` | `Staff@123` | `/admin/dashboard` (bản Staff) |
 | Admin | `admin@greenshopping.vn` | `Admin@123` | `/admin/dashboard` |
+
+Chủ shop Shop B/C chỉ được gán khi seed tạo mới shop (DB trống). Kịch bản và số liệu nền: `backend/prisma/seed-demo.ts`.
+
+### Chuẩn bị buổi demo (kế hoạch nước rút, mục 3.2)
+
+1. Đặt `SEED_DEMO=true`, `PAYMENT_MOCK_ENABLED=true`, `VNPAY_SANDBOX_ENABLED=false`, `AHAMOVE_STAGING_ENABLED=false`
+   trong `backend/.env` (demo dùng thanh toán và vận chuyển mô phỏng, không phụ thuộc mạng).
+2. Làm sạch DB dev rồi seed lại: `npx -w backend prisma migrate reset` → `npx -w backend prisma db seed`
+   (lệnh reset xóa toàn bộ dữ liệu dev). Seed tạo 36 đơn lịch sử trong 14 ngày gần nhất cho biểu đồ CO2e.
+3. Mở sẵn 3 cửa sổ ẩn danh: Customer, Seller, Staff/Admin.
 
 ## 7. Lệnh Docker / Database thường dùng
 

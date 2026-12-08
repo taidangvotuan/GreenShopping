@@ -119,6 +119,9 @@ describe('Sổ địa chỉ, ưu đãi, Green Coins và báo cáo (e2e)', () => 
     expect(options).toEqual(
       expect.arrayContaining([expect.objectContaining({ code: 'RECYCLED_PAPER', isEco: true })]),
     );
+    const factors = (await api('get', '/carbon/factors').expect(200)).body.data;
+    expect(factors).toMatchObject({ version: expect.any(String), formula: expect.stringContaining('EF_mode') });
+    expect(factors.shippingModes.map((mode: { method: string }) => mode.method)).toEqual(['STANDARD', 'GREEN']);
     const active = (await api('get', '/green-points/rules/active').expect(200)).body.data;
     expect(active).toMatchObject({ ...DEFAULT_POINT_RULE, pointValue: 100 });
 

@@ -5,9 +5,10 @@
  * SECURITY (BM-04):
  * - TỪ CHỐI chạy khi NODE_ENV=production (seed chứa tài khoản mẫu có đặc quyền).
  * - Dữ liệu lõi (luôn chạy): 4 Role CUSTOMER, SELLER, STAFF, ADMIN + Permission theo miền + RolePermission.
- * - Dữ liệu demo (CHỈ khi SEED_DEMO=true): 4 tài khoản mẫu + số dư Điểm xanh, voucher GREEN50 và danh mục
- *   sản phẩm minh hoạ trong prisma/data/products.json (5 danh mục, 4 shop, 4 loại chứng nhận, 28 sản phẩm,
- *   lượt yêu thích của Customer mẫu). Tài khoản mẫu đã tồn tại được GIỮ NGUYÊN (không đặt lại mật khẩu,
+ * - Dữ liệu demo (CHỈ khi SEED_DEMO=true): 7 tài khoản mẫu (1 Admin, 1 Staff, 3 Seller, 2 Customer), voucher
+ *   GREEN50 và danh mục sản phẩm minh hoạ trong prisma/data/products.json (5 danh mục, 4 shop, 4 loại chứng nhận,
+ *   28 sản phẩm, lượt yêu thích của Customer mẫu) + kịch bản demo ở prisma/seed-demo.ts (3 hồ sơ shop, lịch sử
+ *   đơn 14 ngày cho biểu đồ CO2e, số dư 1.240 điểm ghi qua sổ cái). Tài khoản mẫu đã tồn tại được GIỮ NGUYÊN (không đặt lại mật khẩu,
  *   trạng thái, vai trò). Sản phẩm mẫu được cập nhật theo file JSON, riêng TỒN KHO chỉ đặt khi tạo mới.
  * - Không in mật khẩu ra stdout (mật khẩu demo ghi trong README.md, chỉ dùng cho máy phát triển).
  */
@@ -26,6 +27,7 @@ import {
 import { hashPassword } from '../src/common/utils/password.util';
 import { lockProduct } from '../src/modules/shop-product/green-evaluation/green-evaluation.service';
 import { computeGreenScore } from '../src/modules/shop-product/green-evaluation/green-score';
+import { seedDemoScenario } from './seed-demo';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -138,6 +140,10 @@ const SAMPLE_USERS: {
   { email: 'staff@greenshopping.vn', fullName: 'Nhân viên vận hành', phone: '0900000002', password: 'Staff@123', role: 'STAFF' },
   { email: 'seller@greenshopping.vn', fullName: 'Người bán mẫu', phone: '0900000003', password: 'Seller@123', role: 'SELLER' },
   { email: 'customer@greenshopping.vn', fullName: 'Khách hàng mẫu', phone: '0900000004', password: 'Customer@123', role: 'CUSTOMER' },
+  // Kịch bản demo (kế hoạch nước rút 3.2): 3 người bán cho 3 hồ sơ shop, 1 khách hàng mới 0 điểm.
+  { email: 'seller2@greenshopping.vn', fullName: 'Người bán EcoLife', phone: '0900000005', password: 'Seller@123', role: 'SELLER' },
+  { email: 'seller3@greenshopping.vn', fullName: 'Người bán GreenHome', phone: '0900000006', password: 'Seller@123', role: 'SELLER' },
+  { email: 'customer2@greenshopping.vn', fullName: 'Khách hàng mới', phone: '0900000007', password: 'Customer@123', role: 'CUSTOMER' },
 ];
 
 async function main(): Promise<void> {
@@ -200,6 +206,7 @@ async function main(): Promise<void> {
   await seedPromotions();
   await seedGreenCriteria();
   await seedGreenScoreExample();
+  await seedDemoScenario(prisma);
 }
 
 /**
@@ -323,7 +330,10 @@ async function seedGreenScoreExample() {
   });
 }
 
-/** 4) Tài khoản mẫu + UserRole + GreenPointAccount — chỉ TẠO MỚI, không ghi đè tài khoản đã có. */
+/**
+ * 4) Tài khoản mẫu + UserRole + GreenPointAccount (số dư 0) — chỉ TẠO MỚI, không ghi đè tài khoản đã có.
+ * Số dư 1.240 điểm của customer@ được ghi qua sổ cái (ADJUST đầu kỳ + EARN của đơn lịch sử) ở seed-demo.ts.
+ */
 async function seedDemoAccounts(roleIds: Map<RoleName, string>) {
   for (const u of SAMPLE_USERS) {
     const existing = await prisma.user.findUnique({ where: { email: u.email }, select: { id: true } });
@@ -340,7 +350,7 @@ async function seedDemoAccounts(roleIds: Map<RoleName, string>) {
         passwordHash: await hashPassword(u.password),
         status: 'ACTIVE',
         roles: { create: { roleId: roleIds.get(u.role)! } },
-        greenPointAccount: { create: { balance: u.role === 'CUSTOMER' ? 1_240n : 0n } },
+        greenPointAccount: { create: { balance: 0n } },
       },
     });
     // Không in mật khẩu ra stdout (log CI/terminal dùng chung có thể bị lưu lại)
@@ -363,6 +373,10 @@ const catalogSchema = z.object({
       brandColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/),
       rating: z.number().min(0).max(5),
       shippingFee: z.number().int().min(0),
+      /** Tỉnh/thành gửi hàng (ước lượng CO2e). */
+      province: z.string().min(1).max(100).optional(),
+      /** Email chủ shop khi TẠO MỚI shop (mặc định seller@); không đổi chủ shop đã có. */
+      owner: z.email().optional(),
     }),
   ),
   certifications: z.array(
@@ -445,9 +459,12 @@ async function seedCatalog() {
 
   // 2) Cửa hàng — id cố định (2 shop cũ giữ id → đơn hàng/giỏ hàng cũ vẫn trỏ đúng)
   const shopIds = new Map<string, string>();
-  for (const { id, ...shop } of catalog.shops) {
+  for (const { id, owner, ...shop } of catalog.shops) {
     const data = { ...shop, status: 'ACTIVE' as const, verifiedAt: new Date('2026-01-15T02:00:00.000Z') };
-    await prisma.shop.upsert({ where: { id }, create: { id, ownerId: seller.id, ...data }, update: data });
+    const ownerId = owner
+      ? ((await prisma.user.findUnique({ where: { email: owner }, select: { id: true } }))?.id ?? seller.id)
+      : seller.id;
+    await prisma.shop.upsert({ where: { id }, create: { id, ownerId, ...data }, update: data });
     shopIds.set(shop.slug, id);
   }
 
@@ -483,6 +500,13 @@ async function seedCatalog() {
       },
       update: data,
     });
+    // Bổ sung khối lượng còn thiếu (giao xanh, CO2e) nhưng không ghi đè khối lượng người bán đã khai báo.
+    if (product.weightGrams !== undefined) {
+      await prisma.product.updateMany({
+        where: { id: product.id, weightGrams: null },
+        data: { weightGrams: product.weightGrams },
+      });
+    }
 
     for (const [sortOrder, imageUrl] of product.images.entries()) {
       await prisma.productImage.upsert({
