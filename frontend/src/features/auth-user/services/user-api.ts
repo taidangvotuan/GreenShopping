@@ -5,6 +5,9 @@ export const usersKey = ['admin', 'users'] as const;
 
 export const userApi = {
   updateProfile: (fullName: string) => apiRequest<AuthUser>('patch', '/users/me', { fullName }),
+  /** UC-03: đổi mật khẩu của tài khoản đang đăng nhập. */
+  changePassword: (input: { currentPassword: string; newPassword: string; confirmPassword: string }) =>
+    apiRequest<{ changed: true }>('patch', '/users/me/password', input),
   /** UC-13: danh sách tài khoản cho ADMIN/STAFF (không có password_hash). */
   list: (page: number, keyword: string) =>
     apiRequest<{

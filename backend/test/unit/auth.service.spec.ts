@@ -11,6 +11,7 @@ import type { AuthenticatedUser } from '../../src/common/interfaces/authenticate
 import {
   hashLegacyPassword,
   hashPassword,
+  verifyPassword,
   isBcryptHash,
 } from '../../src/common/utils/password.util';
 import { AuthService } from '../../src/modules/auth-user/auth/auth.service';
@@ -273,5 +274,54 @@ describe('AuthService.logout (BM-03)', () => {
     expect(prisma.revokedToken.deleteMany).toHaveBeenCalledWith({
       where: { expiresAt: { lt: expect.any(Date) } },
     });
+  });
+});
+
+describe('AuthService.changePassword — UC-03', () => {
+  const NEW_PASSWORD = 'GreenShop@2027';
+  const USER_ID = '7d4f6f0e-2a59-4a8e-9a43-0b6f3f6b1c11';
+
+  function changeSetup(passwordHash: string, updated = 1) {
+    const context = setup();
+    const tx = {
+      user: { updateMany: jest.fn().mockResolvedValue({ count: updated }) },
+      auditLog: { create: jest.fn() },
+    };
+    context.prisma.user.findUnique.mockResolvedValue({ passwordHash, status: 'ACTIVE' });
+    context.prisma.$transaction.mockImplementation((run: unknown) =>
+      (run as (client: typeof tx) => unknown)(tx),
+    );
+    return { ...context, tx };
+  }
+
+  it('mật khẩu hiện tại đúng → lưu bcrypt mới có điều kiện theo hash cũ, ghi audit PASSWORD_CHANGE', async () => {
+    const current = await hashPassword(PASSWORD);
+    const { service, tx } = changeSetup(current);
+
+    await expect(service.changePassword(USER_ID, PASSWORD, NEW_PASSWORD)).resolves.toEqual({ changed: true });
+    const { where, data } = tx.user.updateMany.mock.calls[0][0];
+    expect(where).toEqual({ id: USER_ID, passwordHash: current });
+    expect((await verifyPassword(NEW_PASSWORD, data.passwordHash)).valid).toBe(true);
+    expect(tx.auditLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ action: 'PASSWORD_CHANGE', entityId: USER_ID }),
+    });
+  });
+
+  it('mật khẩu hiện tại sai → 400, không ghi', async () => {
+    const { service, tx } = changeSetup(await hashPassword(PASSWORD));
+    await expect(service.changePassword(USER_ID, 'Wrong@2026', NEW_PASSWORD)).rejects.toThrow(
+      'Mật khẩu hiện tại không đúng',
+    );
+    expect(tx.user.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('mật khẩu mới trùng mật khẩu cũ → 400', async () => {
+    const { service } = changeSetup(await hashPassword(PASSWORD));
+    await expect(service.changePassword(USER_ID, PASSWORD, PASSWORD)).rejects.toThrow('phải khác');
+  });
+
+  it('hash đã đổi ở phiên khác giữa chừng → 409', async () => {
+    const { service } = changeSetup(await hashPassword(PASSWORD), 0);
+    await expect(service.changePassword(USER_ID, PASSWORD, NEW_PASSWORD)).rejects.toThrow('phiên khác');
   });
 });

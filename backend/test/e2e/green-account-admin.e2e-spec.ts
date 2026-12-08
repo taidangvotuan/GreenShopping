@@ -107,6 +107,23 @@ describe('Sổ địa chỉ, ưu đãi, Green Coins và báo cáo (e2e)', () => 
     await api('delete', `/addresses/${first.id}`, otherCustomer).expect(404);
   });
 
+  it('UC-03: đổi mật khẩu cần mật khẩu hiện tại đúng, đăng nhập lại được bằng mật khẩu mới', async () => {
+    const token = await createUser('CUSTOMER');
+    const email = `green.${run}.${userIds.length - 1}@test.greenshopping.vn`;
+    const newPassword = 'GreenShop@2027';
+    await api('patch', '/users/me/password', token)
+      .send({ currentPassword: 'Sai@20260', newPassword, confirmPassword: newPassword })
+      .expect(400);
+    await api('patch', '/users/me/password', token)
+      .send({ currentPassword: password, newPassword: 'yeu', confirmPassword: 'yeu' })
+      .expect(400);
+    await api('patch', '/users/me/password', token)
+      .send({ currentPassword: password, newPassword, confirmPassword: newPassword })
+      .expect(200);
+    await api('post', '/auth/login').send({ identifier: email, password }).expect(401);
+    await api('post', '/auth/login').send({ identifier: email, password: newPassword }).expect(200);
+  });
+
   it('UC-18: khách chưa đăng nhập xem được ưu đãi đang hiệu lực; trang quản lý vẫn chỉ cho Admin', async () => {
     const list = await api('get', '/promotions').expect(200);
     expect(Array.isArray(list.body.data)).toBe(true);
