@@ -86,6 +86,7 @@ const shipmentSourceLabels: Record<ShipmentEventSource, string> = {
   SIMULATION: 'Mô phỏng vận chuyển',
   MANUAL: 'Điều phối cập nhật ngoại lệ',
   AHAMOVE: 'Ahamove Staging',
+  CUSTOMER: 'Khách hàng hủy',
 };
 
 type OrderForDisplay = Pick<OrderSummary, 'status' | 'payment' | 'subOrders'>;

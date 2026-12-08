@@ -9,13 +9,17 @@ export function AdminSidebar() {
   const pathname = usePathname();
   const entries = [
     { href: '/admin/dashboard', label: 'Tổng quan' },
+    { href: '/admin/reports', label: 'Báo cáo & tác động xanh' },
     { href: '/admin/shops', label: 'Duyệt hồ sơ shop' },
     { href: '/admin/green-moderation', label: 'Kiểm duyệt xanh' },
     { href: '/admin/shipments', label: 'Tiến độ giao hàng' },
+    { href: '/admin/green-coins', label: 'Green Coins' },
+    { href: '/admin/packaging', label: 'Bao bì & hệ số CO2e' },
+    { href: '/admin/users', label: 'Tài khoản' },
     ...(user?.roles.includes('ADMIN')
       ? [
           { href: '/admin/promotions', label: 'Quản lý ưu đãi' },
-          { href: '/admin/payments', label: 'Quản lý thanh toán' },
+          { href: '/admin/payments', label: 'Thanh toán & hoàn tiền' },
         ]
       : []),
   ];

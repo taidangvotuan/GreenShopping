@@ -32,8 +32,11 @@ const transitions: Partial<Record<ShipmentStatus, ShipmentStatus[]>> = {
   READY: ['IN_TRANSIT'],
   IN_TRANSIT: ['OUT_FOR_DELIVERY', 'DELIVERY_FAILED'],
   OUT_FOR_DELIVERY: ['DELIVERED', 'DELIVERY_FAILED'],
-  DELIVERY_FAILED: ['IN_TRANSIT'],
+  // Giao lại khi còn lượt; hủy và hoàn hàng về shop (Admin/Staff, bắt buộc lý do).
+  DELIVERY_FAILED: ['IN_TRANSIT', 'CANCELLED'],
 };
+/** UC-12: khớp MAX_DELIVERY_ATTEMPTS ở backend (sub-order.fsm.ts). */
+const maxDeliveryAttempts = 2;
 const filters: ShipmentStatus[] = [
   'PROCESSING',
   'READY',
@@ -136,6 +139,7 @@ function ShipmentRow({
   observedAt: number;
 }) {
   const [manual, setManual] = useState(false);
+  const [selectedStatus, setSelectedStatus] = useState<ShipmentStatus | null>(null);
   const cache = useQueryClient();
   const refresh = () =>
     Promise.all([
@@ -190,10 +194,15 @@ function ShipmentRow({
     (shipment.status === 'DELIVERY_FAILED' ||
       tracking.dispatchStatus === 'FAILED' ||
       observedAt - lastProgressAt >= fallbackAfterMs);
-  const possible =
+  const attemptsExhausted = shipment.attemptCount >= maxDeliveryAttempts;
+  const possible = (
     !isAhamove && (canOperate || (canPrepare && processing))
       ? (transitions[shipment.status] ?? [])
-      : [];
+      : []
+  ).filter((status) => !(attemptsExhausted && shipment.status === 'DELIVERY_FAILED' && status === 'IN_TRANSIT'));
+  const chosenStatus =
+    selectedStatus && possible.includes(selectedStatus) ? selectedStatus : possible[0];
+  const cancelling = chosenStatus === 'CANCELLED';
   const source: UpdateSource = canOperate
     ? processing || manual
       ? 'MANUAL'
@@ -251,7 +260,22 @@ function ShipmentRow({
             {masterOrder.addressLine}, {masterOrder.ward}, {masterOrder.province}
           </p>
           <p>{shipment.items.map((item) => `${item.productName} × ${item.quantity}`).join(', ')}</p>
-          {shipment.ecoPackaging && <p className="text-primary-900">Yêu cầu đóng gói xanh</p>}
+          {shipment.packagingOption ? (
+            <p className={shipment.packagingOption.isEco ? 'font-medium text-primary-900' : ''}>
+              Bao bì khách chọn: {shipment.packagingOption.name}
+              {shipment.packagingOption.isEco ? ' (bao bì xanh)' : ''}
+            </p>
+          ) : (
+            shipment.ecoPackaging && <p className="text-primary-900">Yêu cầu đóng gói xanh</p>
+          )}
+          {shipment.attemptCount > 0 && (
+            <p className={attemptsExhausted ? 'font-medium text-red-800' : 'text-amber-800'}>
+              Giao thất bại {shipment.attemptCount}/{maxDeliveryAttempts} lần
+              {attemptsExhausted && shipment.status === 'DELIVERY_FAILED'
+                ? ' — hết lượt giao lại, chỉ còn hủy và hoàn hàng về shop.'
+                : ''}
+            </p>
+          )}
           {masterOrder.payment.method === 'COD' && (
             <p>
               {isAhamove
@@ -329,31 +353,46 @@ function ShipmentRow({
                   Mốc giao hàng mới
                   <select
                     name="status"
+                    value={chosenStatus}
+                    onChange={(event) => setSelectedStatus(event.target.value as ShipmentStatus)}
                     className="mt-1 block w-full rounded-lg border border-gray-300 bg-white p-2"
                   >
                     {possible.map((status) => (
                       <option key={status} value={status}>
-                        {shipmentLabels[status]}
+                        {status === 'CANCELLED'
+                          ? 'Hủy và hoàn hàng về shop'
+                          : shipment.status === 'DELIVERY_FAILED' && status === 'IN_TRANSIT'
+                            ? `Giao lại (lần ${shipment.attemptCount + 1}/${maxDeliveryAttempts})`
+                            : shipmentLabels[status]}
                       </option>
                     ))}
                   </select>
                 </label>
               </>
             )}
+            {cancelling && (
+              <p className="rounded-lg bg-red-50 p-3 text-sm text-red-900">
+                Đơn con sẽ bị hủy: hoàn kho, hoàn Điểm xanh đã dùng; đơn đã trả online sinh yêu cầu hoàn tiền.
+              </p>
+            )}
             <Input
               label={
-                source === 'MANUAL'
-                  ? 'Lý do ngoại lệ hiển thị cho người mua'
-                  : 'Ghi chú cho người mua'
+                cancelling
+                  ? 'Lý do hủy hiển thị cho người mua'
+                  : source === 'MANUAL'
+                    ? 'Lý do ngoại lệ hiển thị cho người mua'
+                    : 'Ghi chú cho người mua'
               }
               name="note"
               maxLength={500}
-              required={source === 'MANUAL'}
+              required={source === 'MANUAL' || cancelling}
             />
             <Button className="bg-primary-900" type="submit" isLoading={update.isPending}>
               {source === 'SELLER'
                 ? 'Sẵn sàng giao và tạo vận đơn'
-                : source === 'MANUAL'
+                : cancelling
+                  ? 'Hủy và hoàn hàng về shop'
+                  : source === 'MANUAL'
                   ? 'Lưu cập nhật ngoại lệ'
                   : 'Mô phỏng mốc giao hàng'}
             </Button>

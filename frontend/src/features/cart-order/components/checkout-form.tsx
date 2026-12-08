@@ -8,15 +8,24 @@ import { ErrorMessage } from '../../../shared/components/feedback/error-message'
 import { Button } from '../../../shared/components/ui/button';
 import { Input } from '../../../shared/components/ui/input';
 import { ShopIcon } from '../../../shared/components/ui/shop-icon';
+import { useDebounce } from '../../../shared/hooks/use-debounce';
 import { useCurrentUser } from '../../auth-user';
+import { greenPointApi, greenPointKey } from '../../green-coins/services/green-point-api';
 import { PromotionCodeInput } from '../../promotion/components/promotion-code-input';
+import {
+  CarbonFootprintCard,
+  CarbonSummaryCard,
+} from '../../shipment-carbon/components/carbon-footprint-card';
 import { cartKey } from '../services/cart-api';
 import { checkoutApi, quoteKey } from '../services/checkout-api';
 import { ordersKey } from '../services/order-api';
+import { packagingApi, packagingKey } from '../services/packaging-api';
 import { shippingMethodLabels } from '../shipping-methods';
 import type {
   CheckoutInput,
   Discounts,
+  PackagingOption,
+  PackagingSelection,
   PaymentMethod,
   QuoteInput,
   SavedAddress,
@@ -24,6 +33,7 @@ import type {
   ShippingSelection,
 } from '../types';
 import { money, panel, PurchaseSteps, Summary } from './checkout-summary';
+import { EcoPackagingSelector } from './eco-packaging-selector';
 import { ShippingMethodSelector } from './shipping-method-selector';
 
 const paymentDetails: Record<PaymentMethod, { title: string; description: string }> = {
@@ -54,15 +64,33 @@ export function CheckoutForm({
   const [discounts, setDiscounts] = useState(initialDiscounts);
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<PaymentMethod | null>(null);
   const [shippingSelections, setShippingSelections] = useState(initialShippingSelections);
+  const [packagingSelections, setPackagingSelections] = useState<PackagingSelection[]>([]);
   const [selectedAddress, setSelectedAddress] = useState<string | null>(null);
   const [addressVersion, setAddressVersion] = useState(0);
+  /** Tỉnh khách đang gõ (null = dùng tỉnh của địa chỉ đã lưu) — chỉ để ước lượng quãng đường khi báo giá CO2e. */
+  const [provinceInput, setProvinceInput] = useState<string | null>(null);
   const request = useRef<{ payload: string; id: string } | null>(null);
   const cache = useQueryClient();
   const router = useRouter();
+  const addresses = useQuery({
+    queryKey: ['shopping', 'addresses'],
+    queryFn: checkoutApi.addresses,
+  });
+  const packagingOptions = useQuery({ queryKey: packagingKey, queryFn: packagingApi.list, staleTime: 300_000 });
+  const pointRule = useQuery({
+    queryKey: [...greenPointKey, 'active-rule'],
+    queryFn: greenPointApi.activeRule,
+    staleTime: 300_000,
+  });
+  const savedId = selectedAddress ?? addresses.data?.[0]?.id ?? '';
+  const saved = addresses.data?.find((address) => address.id === savedId);
+  const province = useDebounce((provinceInput ?? saved?.province ?? '').trim(), 400);
   const input = {
     ...source,
     ...discounts,
     shippingSelections: shippingSelections.length ? shippingSelections : undefined,
+    packagingSelections: packagingSelections.length ? packagingSelections : undefined,
+    province: province || undefined,
   };
   const quote = useQuery({
     queryKey: [...quoteKey, input],
@@ -70,12 +98,6 @@ export function CheckoutForm({
     placeholderData: keepPreviousData,
     retry: false,
   });
-  const addresses = useQuery({
-    queryKey: ['shopping', 'addresses'],
-    queryFn: checkoutApi.addresses,
-  });
-  const savedId = selectedAddress ?? addresses.data?.[0]?.id ?? '';
-  const saved = addresses.data?.find((address) => address.id === savedId);
   const order = useMutation({
     mutationFn: (body: CheckoutInput) => checkoutApi.place(body),
     onSuccess: async ({ id }) => {
@@ -110,6 +132,14 @@ export function CheckoutForm({
     setShippingSelections((selections) => {
       const next = selections.filter((selection) => selection.shopId !== shopId);
       if (method !== 'STANDARD') next.push({ shopId, method });
+      return next.sort((left, right) => left.shopId.localeCompare(right.shopId));
+    });
+  }
+
+  function selectPackaging(shopId: string, option: PackagingOption) {
+    setPackagingSelections((selections) => {
+      const next = selections.filter((selection) => selection.shopId !== shopId);
+      if (!option.isDefault) next.push({ shopId, packagingOptionId: option.id });
       return next.sort((left, right) => left.shopId.localeCompare(right.shopId));
     });
   }
@@ -184,6 +214,7 @@ export function CheckoutForm({
                   onChange={(event) => {
                     setSelectedAddress(event.target.value);
                     setAddressVersion((value) => value + 1);
+                    setProvinceInput(null);
                   }}
                 >
                   <option value="">Nhập địa chỉ khác</option>
@@ -200,6 +231,7 @@ export function CheckoutForm({
               saved={saved}
               name={user?.fullName}
               phone={user?.phone ?? undefined}
+              onProvinceChange={setProvinceInput}
             />
           </section>
           {totals?.shops.map((shop) => (
@@ -238,6 +270,21 @@ export function CheckoutForm({
                 disabled={order.isPending}
                 onChange={(method) => selectShipping(shop.shopId, method)}
               />
+              <EcoPackagingSelector
+                shopId={shop.shopId}
+                shopName={shop.shopName}
+                options={packagingOptions.data ?? []}
+                selectedId={
+                  quote.isPlaceholderData
+                    ? (packagingSelections.find((item) => item.shopId === shop.shopId)?.packagingOptionId ??
+                      null)
+                    : shop.packagingOptionId
+                }
+                ecoBonus={pointRule.data?.ecoPackagingBonus}
+                disabled={order.isPending}
+                onChange={(option) => selectPackaging(shop.shopId, option)}
+              />
+              {shop.carbon && <CarbonFootprintCard carbon={shop.carbon} />}
             </section>
           ))}
           <PromotionCodeInput
@@ -294,6 +341,9 @@ export function CheckoutForm({
                     : `Đặt hàng · ${money(totals.grandTotal)}`}
                 </Button>
               </Summary>
+              {totals.carbon && (
+                <CarbonSummaryCard totals={totals.carbon} estimatedPoints={totals.estimatedPoints} />
+              )}
               <section className="space-y-2 rounded-xl bg-primary-100 p-5 text-sm">
                 <h2 className="font-semibold">Thanh toán theo cửa hàng</h2>
                 {totals.shops.map((shop) => (
@@ -320,10 +370,12 @@ function AddressFields({
   saved,
   name,
   phone,
+  onProvinceChange,
 }: {
   saved?: SavedAddress;
   name?: string;
   phone?: string;
+  onProvinceChange: (province: string) => void;
 }) {
   return (
     <div className="grid gap-3 sm:grid-cols-2">
@@ -351,6 +403,8 @@ function AddressFields({
         label="Tỉnh / Thành phố"
         maxLength={100}
         defaultValue={saved?.province}
+        hint="Dùng để ước lượng quãng đường và CO2e của đơn."
+        onChange={(event) => onProvinceChange(event.target.value)}
       />
       <Input required name="ward" label="Phường / Xã" maxLength={100} defaultValue={saved?.ward} />
       <div className="sm:col-span-2">

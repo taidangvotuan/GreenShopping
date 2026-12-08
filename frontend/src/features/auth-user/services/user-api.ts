@@ -1,6 +1,21 @@
 import { apiRequest } from '../../../shared/lib/api-client';
-import type { AuthUser } from '../types';
+import type { AuthUser, ManagedUser, RoleName } from '../types';
+
+export const usersKey = ['admin', 'users'] as const;
 
 export const userApi = {
   updateProfile: (fullName: string) => apiRequest<AuthUser>('patch', '/users/me', { fullName }),
+  /** UC-13: danh sách tài khoản cho ADMIN/STAFF (không có password_hash). */
+  list: (page: number, keyword: string) =>
+    apiRequest<{
+      items: ManagedUser[];
+      meta: { page: number; limit: number; total: number; totalPages: number };
+    }>('get', `/users?page=${page}&limit=20${keyword ? `&keyword=${encodeURIComponent(keyword)}` : ''}`),
+  /** UC-13: ADMIN đặt vai trò (thay toàn bộ vai trò hiện có, ghi audit log ROLE_CHANGE). */
+  assignRole: (userId: string, role: RoleName) =>
+    apiRequest<{ userId: string; previousRoles: string[]; roles: string[]; changed: boolean }>(
+      'patch',
+      `/users/${userId}/roles`,
+      { role },
+    ),
 };
