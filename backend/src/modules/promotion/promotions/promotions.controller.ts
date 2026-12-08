@@ -1,5 +1,6 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Put } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { Public } from '../../../common/decorators/public.decorator';
 import { Roles } from '../../../common/decorators/roles.decorator';
 import { CreatePromotionDto } from './dto/create-promotion.dto';
 import { PromotionsService } from './promotions.service';
@@ -10,6 +11,8 @@ import { PromotionsService } from './promotions.service';
 export class PromotionsController {
   constructor(private readonly service: PromotionsService) {}
 
+  /** UC-18: khách (kể cả chưa đăng nhập) xem các mã đang hiệu lực trên trang /promotions. */
+  @Public()
   @Get()
   list() {
     return this.service.list(false);

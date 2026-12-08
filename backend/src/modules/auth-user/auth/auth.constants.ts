@@ -15,6 +15,7 @@ export const AUDIT_ACTION = {
   LOGIN: 'LOGIN',
   LOGOUT: 'LOGOUT',
   ROLE_CHANGE: 'ROLE_CHANGE',
+  PASSWORD_CHANGE: 'PASSWORD_CHANGE',
 } as const;
 
 /**

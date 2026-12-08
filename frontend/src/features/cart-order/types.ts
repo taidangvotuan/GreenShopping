@@ -1,3 +1,5 @@
+import type { GreenPointTransactionType } from '../green-coins/types';
+import type { CarbonEstimate, CarbonTotals } from '../shipment-carbon/types';
 import type { ProductStatus, ShopStatus } from '../shop-product/types';
 
 export type PaymentMethod = 'MOCK' | 'COD' | 'VNPAY';
@@ -6,6 +8,24 @@ export type ShippingMethod = 'STANDARD' | 'GREEN';
 export interface ShippingSelection {
   shopId: string;
   method: ShippingMethod;
+}
+
+/** Eco-Packaging: lựa chọn bao bì theo shop (GET /packaging-options). */
+export interface PackagingOption {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  /** Phát thải ước tính cho một kiện, g CO2e. */
+  emissionGrams: number;
+  isEco: boolean;
+  isDefault: boolean;
+  sortOrder: number;
+}
+
+export interface PackagingSelection {
+  shopId: string;
+  packagingOptionId: string;
 }
 
 export interface ShippingOption {
@@ -69,6 +89,9 @@ export interface QuoteInput extends Discounts {
   cartItemIds?: string[];
   buyNow?: { productId: string; quantity: number };
   shippingSelections?: ShippingSelection[];
+  packagingSelections?: PackagingSelection[];
+  /** Tỉnh nhận hàng — chỉ dùng ước lượng quãng đường khi báo giá CO2e. */
+  province?: string;
 }
 
 export interface Totals {
@@ -93,6 +116,10 @@ export interface Quote extends Totals {
   pointLimit: number;
   pointValue: number;
   pointsUsed: number;
+  /** Tổng CO2e của đơn và phần tiết kiệm so với giao tiêu chuẩn + bao bì thường. */
+  carbon: CarbonTotals;
+  /** Green Coins dự kiến nhận khi mọi đơn con giao thành công. */
+  estimatedPoints: number;
   shops: (Totals & {
     shopId: string;
     shopName: string;
@@ -100,6 +127,10 @@ export interface Quote extends Totals {
     shippingOptions: ShippingOption[];
     shipmentWeightGrams: number | null;
     greenShippingUnavailableReason: GreenShippingUnavailableReason | null;
+    packagingOptionId: string | null;
+    ecoPackaging: boolean;
+    carbon: CarbonEstimate;
+    estimatedPoints: number;
     items: {
       productId: string;
       name: string;
@@ -150,11 +181,12 @@ export interface OrderSummary {
     status: ShipmentStatus;
     shippingMethod: ShippingMethod;
     shipment?: Pick<ShipmentTracking, 'provider'> | null;
+    carbonMetric?: Pick<CarbonEstimate, 'totalGrams' | 'savedGrams'> | null;
     items: { productName: string; quantity: number }[];
   }[];
 }
 
-export type ShipmentEventSource = 'SELLER' | 'SIMULATION' | 'MANUAL' | 'AHAMOVE';
+export type ShipmentEventSource = 'SELLER' | 'SIMULATION' | 'MANUAL' | 'AHAMOVE' | 'CUSTOMER';
 export type ShipmentProvider = 'SIMULATION' | 'AHAMOVE_STAGING';
 export type DispatchStatus = 'PENDING' | 'CREATING' | 'CREATED' | 'FAILED' | 'UNKNOWN';
 
@@ -174,6 +206,32 @@ export interface ShipmentEvent {
   createdAt: string;
 }
 
+export type RefundStatus = 'PENDING' | 'COMPLETED';
+
+export interface RefundSummary {
+  id: string;
+  amount: string;
+  status: RefundStatus;
+  reason: string;
+  createdAt: string;
+  processedAt: string | null;
+}
+
+export interface PointEntry {
+  id: string;
+  type: GreenPointTransactionType;
+  points: number;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface PackagingSummary {
+  code: string;
+  name: string;
+  isEco: boolean;
+  emissionGrams?: number;
+}
+
 export interface SubOrder extends Totals {
   id: string;
   shopId: string;
@@ -181,6 +239,12 @@ export interface SubOrder extends Totals {
   status: ShipmentStatus;
   ecoPackaging: boolean;
   shippingMethod: ShippingMethod;
+  /** UC-12: số lần giao thất bại (tối đa 2). */
+  attemptCount: number;
+  packagingOption: PackagingSummary | null;
+  carbonMetric: (CarbonEstimate & { createdAt: string }) | null;
+  refund: RefundSummary | null;
+  pointTransactions: PointEntry[];
   shipment: ShipmentTracking | null;
   history: ShipmentEvent[];
   items: {
@@ -201,12 +265,24 @@ export interface MasterOrder
   serverTime: string;
   updatedAt: string;
   subOrders: SubOrder[];
+  /** Bút toán điểm cấp đơn tổng (dùng điểm khi đặt, hoàn điểm khi thanh toán thất bại). */
+  pointTransactions: PointEntry[];
 }
 
 export interface PageResult<T> {
   items: T[];
   total: number;
   pageSize: number;
+}
+
+export interface ManagedRefund extends RefundSummary {
+  paymentId: string;
+  subOrderId: string;
+  processNote: string | null;
+  subOrder: { id: string; shopName: string; masterOrderId: string; status: ShipmentStatus };
+  payment: { method: PaymentMethod; vnpayTransactionNo: string | null };
+  requestedBy: { fullName: string; email: string } | null;
+  processedBy: { fullName: string; email: string } | null;
 }
 
 export interface ManagedPayment extends PaymentSummary {
@@ -221,8 +297,10 @@ export interface ManagedPayment extends PaymentSummary {
 
 export interface ManagedShipment extends Pick<
   SubOrder,
-  'id' | 'shopName' | 'status' | 'shipment' | 'history' | 'ecoPackaging' | 'shippingMethod'
+  'id' | 'shopName' | 'status' | 'shipment' | 'history' | 'ecoPackaging' | 'shippingMethod' | 'attemptCount'
 > {
+  packagingOption: PackagingSummary | null;
+  carbonMetric: Pick<CarbonEstimate, 'totalGrams' | 'savedGrams' | 'distanceBand'> | null;
   grandTotal: string;
   updatedAt: string;
   masterOrder: DeliveryAddress & {

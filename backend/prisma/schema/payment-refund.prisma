@@ -16,22 +16,56 @@ enum PaymentStatus {
 }
 
 model Payment {
-  id            String        @id @default(uuid()) @map("payment_id") @db.Char(36)
-  masterOrderId String        @unique @map("master_order_id") @db.Char(36)
-  method        PaymentMethod
-  status        PaymentStatus
-  amount        Decimal       @db.Decimal(16, 0)
-  expiresAt     DateTime?     @map("expires_at") @db.Timestamp(3)
-  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamp(3)
-  resolvedAt    DateTime?     @map("resolved_at") @db.Timestamp(3)
-  codReconciledAt DateTime?   @map("cod_reconciled_at") @db.Timestamp(3)
-  vnpayTransactionNo String? @unique(map: "uq_payment_vnpay_transaction") @map("vnpay_transaction_no") @db.VarChar(15)
+  id                 String        @id @default(uuid()) @map("payment_id") @db.Char(36)
+  masterOrderId      String        @unique @map("master_order_id") @db.Char(36)
+  method             PaymentMethod
+  status             PaymentStatus
+  amount             Decimal       @db.Decimal(16, 0)
+  expiresAt          DateTime?     @map("expires_at") @db.Timestamp(3)
+  createdAt          DateTime      @default(now()) @map("created_at") @db.Timestamp(3)
+  resolvedAt         DateTime?     @map("resolved_at") @db.Timestamp(3)
+  codReconciledAt    DateTime?     @map("cod_reconciled_at") @db.Timestamp(3)
+  vnpayTransactionNo String?       @unique(map: "uq_payment_vnpay_transaction") @map("vnpay_transaction_no") @db.VarChar(15)
 
   masterOrder MasterOrder    @relation(fields: [masterOrderId], references: [id], onDelete: Restrict)
   events      PaymentEvent[]
+  refunds     Refund[]
 
   @@index([status, expiresAt])
   @@map("payment")
+}
+
+enum RefundStatus {
+  PENDING
+  COMPLETED
+}
+
+/// Hoàn tiền cho đơn con đã thanh toán online (MOCK/VNPAY SUCCEEDED) rồi bị hủy (UC-07, UC-19).
+/// Chế độ demo: Admin bấm xác nhận đã hoàn → COMPLETED; hệ thống KHÔNG gọi API hoàn tiền của cổng thật.
+/// Đơn COD bị hủy không sinh refund (chưa thu tiền) mà giảm payment.amount phải thu.
+model Refund {
+  id            String       @id @default(uuid()) @map("refund_id") @db.Char(36)
+  paymentId     String       @map("payment_id") @db.Char(36)
+  subOrderId    String       @unique @map("sub_order_id") @db.Char(36)
+  amount        Decimal      @db.Decimal(16, 0)
+  status        RefundStatus @default(PENDING)
+  reason        String       @db.VarChar(500)
+  requestedById String?      @map("requested_by") @db.Char(36)
+  processedById String?      @map("processed_by") @db.Char(36)
+  processNote   String?      @map("process_note") @db.VarChar(255)
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamp(3)
+  processedAt   DateTime?    @map("processed_at") @db.Timestamp(3)
+
+  payment     Payment  @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  subOrder    SubOrder @relation(fields: [subOrderId], references: [id], onDelete: Restrict)
+  requestedBy User?    @relation("RefundRequestedBy", fields: [requestedById], references: [id], onDelete: SetNull)
+  processedBy User?    @relation("RefundProcessedBy", fields: [processedById], references: [id], onDelete: SetNull)
+
+  @@index([paymentId])
+  @@index([status, createdAt])
+  @@index([requestedById])
+  @@index([processedById])
+  @@map("refund")
 }
 
 model PaymentEvent {

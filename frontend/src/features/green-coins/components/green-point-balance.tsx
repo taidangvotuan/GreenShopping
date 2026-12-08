@@ -7,7 +7,8 @@ import { ErrorMessage } from '../../../shared/components/feedback/error-message'
 import { Button } from '../../../shared/components/ui/button';
 import { AccountNav } from '../../auth-user/components/account-nav';
 import { useCurrentUser } from '../../auth-user/hooks/use-current-user';
-import { greenPointApi } from '../services/green-point-api';
+import { greenPointApi, greenPointKey } from '../services/green-point-api';
+import { GreenPointHistory } from './green-point-history';
 
 const pointFormatter = new Intl.NumberFormat('vi-VN');
 
@@ -15,10 +16,15 @@ export function GreenPointBalance() {
   const account = useCurrentUser();
   const canViewBalance = account.isAuthenticated && account.user?.roles.includes('CUSTOMER');
   const balance = useQuery({
-    queryKey: ['green-coins', 'balance', account.user?.userId],
+    queryKey: [...greenPointKey, 'balance', account.user?.userId],
     queryFn: greenPointApi.balance,
     enabled: canViewBalance === true,
     retry: false,
+  });
+  const rule = useQuery({
+    queryKey: [...greenPointKey, 'active-rule'],
+    queryFn: greenPointApi.activeRule,
+    staleTime: 300_000,
   });
 
   return (
@@ -46,7 +52,24 @@ export function GreenPointBalance() {
                   {pointFormatter.format(BigInt(balance.data.balance))}{' '}
                   <span className="text-base font-medium">điểm</span>
                 </p>
-                <p className="text-sm text-gray-700">Bạn có thể dùng Điểm xanh khi thanh toán đơn hàng.</p>
+                <p className="text-sm text-gray-700">
+                  Dùng khi thanh toán: 1 điểm = {(rule.data?.pointValue ?? 100).toLocaleString('vi-VN')} ₫.
+                </p>
+                {rule.data && (
+                  <div className="rounded-lg bg-white p-3 text-sm text-gray-800">
+                    <p className="font-semibold text-primary-900">Cách nhận Green Coins</p>
+                    <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                      <li>
+                        1 điểm cho mỗi {rule.data.vndPerPoint.toLocaleString('vi-VN')} ₫ tiền hàng thực trả, cộng khi
+                        đơn giao thành công.
+                      </li>
+                      <li>
+                        Giao bằng xe máy điện: nhân {(rule.data.greenMultiplierPct / 100).toLocaleString('vi-VN')}.
+                      </li>
+                      <li>Chọn bao bì xanh: thưởng thêm {rule.data.ecoPackagingBonus} điểm mỗi đơn con.</li>
+                    </ul>
+                  </div>
+                )}
               </>
             ) : (
               <>
@@ -54,6 +77,9 @@ export function GreenPointBalance() {
                 <Button variant="outline" onClick={() => void balance.refetch()}>Thử lại</Button>
               </>
             )}
+          </div>
+          <div className="sm:col-start-2">
+            <GreenPointHistory enabled={canViewBalance === true} />
           </div>
         </div>
       ) : account.error ? (

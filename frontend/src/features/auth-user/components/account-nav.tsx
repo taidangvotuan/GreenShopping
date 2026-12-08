@@ -1,13 +1,14 @@
 import Link from 'next/link';
 import { LogoutButton } from './logout-button';
 
-type AccountDestination = '/account/profile' | '/account/green-coins';
+type AccountDestination = '/account/profile' | '/account/green-coins' | '/account/addresses';
 
 export function AccountNav({ current, isCustomer }: { current: AccountDestination; isCustomer: boolean }) {
   const destinations = [
     { href: '/account/profile', title: 'Thông tin cá nhân' },
     ...(isCustomer ? [
       { href: '/orders', title: 'Đơn hàng' },
+      { href: '/account/addresses', title: 'Sổ địa chỉ' },
       { href: '/account/green-coins', title: 'Green Coins' },
     ] : []),
   ];

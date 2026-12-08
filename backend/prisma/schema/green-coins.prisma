@@ -1,7 +1,8 @@
 // =====================================================================
 // Miền Green Coins (Thành viên A)
-// Hiện mới khai báo GreenPointAccount (1-1 với User) — được tạo khi đăng ký.
-// Lưu ý: GreenReward và RewardRedemption ĐÃ BỊ LOẠI khỏi ERD, không khai báo lại.
+// GreenPointAccount (1-1 với User, tạo khi đăng ký) + sổ cái GreenPointTransaction + quy tắc tích điểm
+// GreenPointRule có phiên bản. Mọi thay đổi số dư đi qua GreenPointLedgerService (src/modules/green-coins).
+// Lưu ý: GreenReward và RewardRedemption ĐÃ BỊ LOẠI khỏi ERD (đổi điểm lấy voucher → hướng phát triển).
 // =====================================================================
 
 model GreenPointAccount {
@@ -11,7 +12,71 @@ model GreenPointAccount {
   balance   BigInt   @default(0)
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user         User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions GreenPointTransaction[]
 
   @@map("green_point_account")
+}
+
+/// EARN: cộng khi đơn con giao thành công · SPEND: trừ khi dùng điểm thanh toán ·
+/// REFUND: hoàn điểm đã tiêu khi đơn/đơn con bị hủy · REVOKE: thu hồi điểm đã cộng ·
+/// ADJUST: số dư đầu kỳ hoặc điều chỉnh thủ công.
+enum GreenPointTransactionType {
+  EARN
+  SPEND
+  REFUND
+  REVOKE
+  ADJUST
+}
+
+/// Quy tắc tích điểm theo PHIÊN BẢN (cùng cách với green_criterion): Admin đổi quy tắc → đóng dòng đang áp dụng
+/// (is_active = false, effective_to = now) và tạo dòng version + 1. Bút toán EARN trỏ tới đúng phiên bản đã dùng
+/// nên lịch sử không bị sửa ngược. Điểm = floor(tiền hàng thực trả / vnd_per_point), nhân green_multiplier_pct/100
+/// nếu giao GREEN, cộng eco_packaging_bonus nếu chọn bao bì xanh.
+model GreenPointRule {
+  id                 String    @id @default(uuid()) @map("rule_id") @db.Char(36)
+  version            Int       @unique
+  vndPerPoint        Int       @map("vnd_per_point")
+  greenMultiplierPct Int       @map("green_multiplier_pct")
+  ecoPackagingBonus  Int       @map("eco_packaging_bonus")
+  isActive           Boolean   @default(true) @map("is_active")
+  effectiveFrom      DateTime  @map("effective_from") @db.Timestamp(0)
+  effectiveTo        DateTime? @map("effective_to") @db.Timestamp(0)
+  updatedById        String?   @map("updated_by") @db.Char(36)
+
+  updatedBy    User?                   @relation("GreenPointRuleUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  transactions GreenPointTransaction[]
+
+  @@index([isActive])
+  @@index([updatedById])
+  @@map("green_point_rule")
+}
+
+/// Sổ cái điểm: mỗi lần số dư đổi có đúng một dòng. idempotency_key UNIQUE (vd. earn:{subOrderId},
+/// spend:{masterOrderId}) chặn cộng/trừ trùng khi webhook hoặc thao tác bị lặp lại.
+model GreenPointTransaction {
+  id             String                    @id @default(uuid()) @map("transaction_id") @db.Char(36)
+  accountId      String                    @map("account_id") @db.Char(36)
+  type           GreenPointTransactionType
+  /// Số điểm có dấu: dương = cộng, âm = trừ (CHECK points <> 0 ở migration).
+  points         Int
+  balanceAfter   BigInt                    @map("balance_after")
+  idempotencyKey String                    @unique @map("idempotency_key") @db.VarChar(100)
+  masterOrderId  String?                   @map("master_order_id") @db.Char(36)
+  subOrderId     String?                   @map("sub_order_id") @db.Char(36)
+  ruleId         String?                   @map("rule_id") @db.Char(36)
+  note           String?                   @db.VarChar(255)
+  createdAt      DateTime                  @default(now()) @map("created_at") @db.Timestamp(3)
+
+  account     GreenPointAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  masterOrder MasterOrder?      @relation(fields: [masterOrderId], references: [id], onDelete: Restrict)
+  subOrder    SubOrder?         @relation(fields: [subOrderId], references: [id], onDelete: Restrict)
+  rule        GreenPointRule?   @relation(fields: [ruleId], references: [id], onDelete: Restrict)
+
+  @@index([accountId, createdAt])
+  @@index([type, createdAt])
+  @@index([masterOrderId])
+  @@index([subOrderId])
+  @@index([ruleId])
+  @@map("green_point_transaction")
 }

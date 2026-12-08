@@ -14,6 +14,7 @@ import {
 } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { lockCustomer } from '../../cart-order/cart/cart.service';
+import { GreenPointLedgerService } from '../../green-coins/points/green-point-ledger.service';
 import {
   VnpaySandboxAdapter,
   type VnpayCallback,
@@ -93,6 +94,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     private readonly db: PrismaService,
     config: ConfigService,
     private readonly vnpay: VnpaySandboxAdapter,
+    private readonly ledger: GreenPointLedgerService,
   ) {
     this.mockEnabled = config.get<boolean>('PAYMENT_MOCK_ENABLED') === true;
   }
@@ -359,10 +361,12 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
           throw new NotFoundException('Không tìm thấy giao dịch COD của đơn hàng.');
         }
         if (payment.codReconciledAt) return payment;
+        // Đơn con đã hủy (UC-07) không thu tiền: chỉ xét các đơn con còn hiệu lực.
+        const activeSubOrders = order.subOrders.filter((subOrder) => subOrder.status !== 'CANCELLED');
         if (
           order.status !== 'COMPLETED' ||
-          !order.subOrders.length ||
-          order.subOrders.some((subOrder) =>
+          !activeSubOrders.length ||
+          activeSubOrders.some((subOrder) =>
             subOrder.status !== 'DELIVERED' || subOrder.shipment?.provider === 'AHAMOVE_STAGING',
           ) ||
           payment.amount.isZero() ||
@@ -472,9 +476,14 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
         });
       }
       if (order.pointsUsed) {
-        await db.greenPointAccount.update({
-          where: { userId },
-          data: { balance: { increment: BigInt(order.pointsUsed) } },
+        // Sổ cái Green Coins: hoàn toàn bộ điểm đã trừ khi đặt hàng (khóa spend-refund:{orderId}).
+        await this.ledger.credit(db, {
+          userId,
+          points: order.pointsUsed,
+          type: 'REFUND',
+          idempotencyKey: `spend-refund:${orderId}`,
+          masterOrderId: orderId,
+          note: `Hoàn điểm do thanh toán ${status === 'EXPIRED' ? 'hết hạn' : 'không thành công'}`,
         });
       }
     }

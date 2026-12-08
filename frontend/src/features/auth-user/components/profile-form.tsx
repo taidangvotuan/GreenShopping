@@ -11,6 +11,7 @@ import { currentUserQueryKey, useCurrentUser } from '../hooks/use-current-user';
 import { userApi } from '../services/user-api';
 import type { AuthUser } from '../types';
 import { AccountNav } from './account-nav';
+import { ChangePasswordForm } from './change-password-form';
 
 export function AccountProfile() {
   const { user, isResolving, error, refetch } = useCurrentUser();
@@ -32,7 +33,10 @@ export function AccountProfile() {
       ) : user ? (
         <div className="grid gap-4 sm:grid-cols-[12rem_minmax(0,1fr)] sm:items-start">
           <AccountNav current="/account/profile" isCustomer={user.roles.includes('CUSTOMER')} />
-          <ProfileForm key={user.userId} user={user} />
+          <div className="space-y-4">
+            <ProfileForm key={user.userId} user={user} />
+            <ChangePasswordForm />
+          </div>
         </div>
       ) : error ? (
         <div className="space-y-3">

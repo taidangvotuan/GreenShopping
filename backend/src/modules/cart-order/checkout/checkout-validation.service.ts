@@ -2,14 +2,24 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { Prisma, ShippingMethod } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import {
+  computeEarnedPoints,
+  GreenPointRulesService,
+  POINT_VALUE,
+} from '../../green-coins/points/green-point-rules.service';
+import {
   evaluatePromotion,
   type PromotionEvaluation,
 } from '../../promotion/promotions/promotions.service';
+import {
+  calculateCarbon,
+  FALLBACK_PACKAGING,
+} from '../../shipment-carbon/carbon/carbon-calculator.service';
 import { CartService, checkStock } from '../cart/cart.service';
+import { PackagingService } from '../packaging/packaging.service';
 import { MAX_POINTS, MAX_TOTAL, type QuoteDto } from './dto/checkout.dto';
 import { splitDiscounts } from './order-split.service';
 
-export const POINT_VALUE = 100;
+export { POINT_VALUE };
 const GREEN_SHIPMENT_WEIGHT_LIMIT = 10_000;
 
 export interface QuoteLine {
@@ -25,6 +35,8 @@ export interface QuoteLine {
 type ShopGroup = {
   shopId: string;
   shopName: string;
+  /** Tỉnh gửi hàng của shop (ước lượng quãng đường khi tính CO2e). */
+  province: string | null;
   shippingMethod: ShippingMethod;
   shippingFee: number;
   subtotal: number;
@@ -42,9 +54,17 @@ export class CheckoutValidationService {
   constructor(
     private readonly db: PrismaService,
     private readonly cart: CartService,
+    private readonly packaging: PackagingService,
+    private readonly pointRules: GreenPointRulesService,
   ) {}
 
-  async quote(userId: string, input: QuoteDto, db: Prisma.TransactionClient = this.db) {
+  /** destinationProvince: tỉnh nhận hàng để ước lượng quãng đường CO2e (mặc định lấy input.province của báo giá). */
+  async quote(
+    userId: string,
+    input: QuoteDto,
+    db: Prisma.TransactionClient = this.db,
+    destinationProvince = input.province,
+  ) {
     if (input.buyNow && input.cartItemIds) {
       throw new BadRequestException('Chọn mua ngay hoặc thanh toán từ giỏ hàng.');
     }
@@ -77,6 +97,7 @@ export class CheckoutValidationService {
         group = {
           shopId: shop.id,
           shopName: shop.name,
+          province: shop.province,
           shippingMethod: shippingSelections.get(shop.id) ?? ShippingMethod.STANDARD,
           subtotal: 0,
           shippingFee: Number(shop.shippingFee),
@@ -109,6 +130,16 @@ export class CheckoutValidationService {
         throw new BadRequestException('Lựa chọn giao hàng không khớp với cửa hàng trong đơn.');
       }
     }
+    const packagingSelections = new Map(
+      input.packagingSelections?.map(({ shopId, packagingOptionId }) => [shopId, packagingOptionId]),
+    );
+    for (const shopId of packagingSelections.keys()) {
+      if (!groups.has(shopId)) {
+        throw new BadRequestException('Lựa chọn bao bì không khớp với cửa hàng trong đơn.');
+      }
+    }
+    const packaging = await this.packaging.resolve(packagingSelections, db);
+    const pointRule = await this.pointRules.active(db);
 
     const shops = [...groups.values()];
     const subtotal = shops.reduce((sum, shop) => sum + shop.subtotal, 0);
@@ -144,17 +175,50 @@ export class CheckoutValidationService {
     const pointDiscount = pointsUsed * POINT_VALUE;
     const pricedShops = splitDiscounts(shops, subtotal, promo.discount, pointDiscount);
 
+    const baselinePackaging = packaging.fallback ?? FALLBACK_PACKAGING;
+    const quotedShops = pricedShops.map((shop) => {
+      const unavailableReason = greenShippingUnavailableReason(shop.shipmentWeightGrams);
+      const methods = unavailableReason ? [ShippingMethod.STANDARD] : Object.values(ShippingMethod);
+      const shippingMethod = unavailableReason ? ShippingMethod.STANDARD : shop.shippingMethod;
+      const chosenPackaging = packaging.byShop(shop.shopId);
+      // Carbon Footprint: E = W/1000 · D · EF_mode + EF_pack, so với giao STANDARD + bao bì mặc định.
+      const carbon = calculateCarbon({
+        items: shop.items,
+        shippingMethod,
+        packaging: chosenPackaging ?? FALLBACK_PACKAGING,
+        baselinePackaging,
+        originProvince: shop.province,
+        destinationProvince,
+      });
+      // UC-08: điểm dự kiến nhận khi đơn con giao thành công (theo quy tắc đang áp dụng).
+      const estimatedPoints = computeEarnedPoints(pointRule, {
+        subtotal: shop.subtotal,
+        voucherDiscount: shop.voucherDiscount,
+        pointDiscount: shop.pointDiscount,
+        shippingMethod,
+        ecoPackaging: chosenPackaging?.isEco ?? false,
+      }).points;
+      return {
+        ...shop,
+        shippingMethod,
+        greenShippingUnavailableReason: unavailableReason,
+        shippingOptions: methods.map((method) => ({ method, shippingFee: shop.shippingFee })),
+        packagingOptionId: chosenPackaging?.id ?? null,
+        ecoPackaging: chosenPackaging?.isEco ?? false,
+        carbon,
+        estimatedPoints,
+      };
+    });
+
     return {
-      shops: pricedShops.map((shop) => {
-        const unavailableReason = greenShippingUnavailableReason(shop.shipmentWeightGrams);
-        const methods = unavailableReason ? [ShippingMethod.STANDARD] : Object.values(ShippingMethod);
-        return {
-          ...shop,
-          shippingMethod: unavailableReason ? ShippingMethod.STANDARD : shop.shippingMethod,
-          greenShippingUnavailableReason: unavailableReason,
-          shippingOptions: methods.map((method) => ({ method, shippingFee: shop.shippingFee })),
-        };
-      }),
+      shops: quotedShops,
+      carbon: {
+        totalGrams: quotedShops.reduce((sum, shop) => sum + shop.carbon.totalGrams, 0),
+        baselineGrams: quotedShops.reduce((sum, shop) => sum + shop.carbon.baselineGrams, 0),
+        savedGrams: quotedShops.reduce((sum, shop) => sum + shop.carbon.savedGrams, 0),
+        factorVersion: quotedShops[0]?.carbon.factorVersion ?? null,
+      },
+      estimatedPoints: quotedShops.reduce((sum, shop) => sum + shop.estimatedPoints, 0),
       subtotal,
       shippingFee,
       voucherCode: promo.code,

@@ -31,7 +31,9 @@ function ShopSummary({ shop }: { shop: OwnedShop }) {
           {shop.name} <MetaBadge meta={shopStatusMeta[shop.status]} />
         </p>
         <p className="text-sm text-gray-600">
-          /{shop.slug} · Phí giao {formatVnd(shop.shippingFee)} · Đăng ký {dateTime(shop.createdAt)}
+          /{shop.slug} · Phí giao {formatVnd(shop.shippingFee)}
+          {shop.province ? ` · Gửi hàng từ ${shop.province}` : ' · Chưa khai báo tỉnh gửi hàng'} · Đăng ký{' '}
+          {dateTime(shop.createdAt)}
           {shop.verifiedAt && ` · Xác minh ${dateTime(shop.verifiedAt)}`}
         </p>
         {shop.description && <p className="text-sm text-gray-700">{shop.description}</p>}

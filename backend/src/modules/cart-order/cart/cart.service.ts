@@ -14,7 +14,8 @@ const productSelect = {
   stock: true,
   weightGrams: true,
   status: true,
-  shop: { select: { id: true, name: true, shippingFee: true, status: true } },
+  // province: tỉnh gửi hàng để ước lượng quãng đường khi tính CO2e ở checkout.
+  shop: { select: { id: true, name: true, shippingFee: true, status: true, province: true } },
   images: { select: { imageUrl: true }, orderBy: { sortOrder: 'asc' }, take: 1 },
 } as const satisfies Prisma.ProductSelect;
 export type CatalogProduct = Prisma.ProductGetPayload<{ select: typeof productSelect }>;

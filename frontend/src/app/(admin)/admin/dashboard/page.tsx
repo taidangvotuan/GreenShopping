@@ -4,24 +4,28 @@ import Link from 'next/link';
 import { useCurrentUser } from '../../../../features/auth-user';
 import { getPrimaryRole } from '../../../../shared/lib/route-permissions';
 
-// TODO(reports): thay bằng số liệu thật (Figma: Screens/Dashboard/Staff/Overview & Admin/Overview).
+// Số liệu tổng hợp nằm ở /admin/reports (UC-14); trang này là lối tắt theo vai trò.
 export default function AdminDashboardPage() {
   const { user } = useCurrentUser();
   const isAdmin = getPrimaryRole(user?.roles ?? []) === 'ADMIN';
 
   const operations = [
+    { href: '/admin/reports', label: 'Báo cáo & tác động xanh (CO2e)' },
     { href: '/admin/green-moderation', label: 'Kiểm duyệt thông tin xanh' },
     { href: '/admin/shops', label: 'Duyệt hồ sơ mở shop' },
     { href: '/admin/products', label: 'Gỡ / khôi phục sản phẩm vi phạm' },
     { href: '/admin/categories', label: 'Danh mục sản phẩm' },
     { href: '/admin/certifications', label: 'Loại chứng nhận xanh' },
     { href: '/admin/green-criteria', label: isAdmin ? 'Bộ tiêu chí xanh' : 'Xem bộ tiêu chí xanh' },
+    { href: '/admin/green-coins', label: isAdmin ? 'Quy tắc Green Coins' : 'Xem Green Coins' },
+    { href: '/admin/packaging', label: 'Bao bì & hệ số CO2e' },
+    { href: '/admin/users', label: isAdmin ? 'Tài khoản & vai trò' : 'Xem tài khoản' },
   ];
   const shortcuts = isAdmin
     ? [
         ...operations,
         { href: '/admin/promotions', label: 'Quản lý ưu đãi (voucher)' },
-        { href: '/admin/payments', label: 'Quản lý thanh toán' },
+        { href: '/admin/payments', label: 'Thanh toán & hoàn tiền' },
         { href: '/admin/shipments', label: 'Tiến độ giao hàng' },
       ]
     : [...operations, { href: '/admin/shipments', label: 'Cập nhật tiến độ giao hàng' }];

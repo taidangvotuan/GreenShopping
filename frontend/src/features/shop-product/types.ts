@@ -250,6 +250,8 @@ export interface Shop {
   /** Lý do Staff từ chối hồ sơ mở shop */
   reviewNote: string | null;
   shippingFee: string;
+  /** Tỉnh/thành gửi hàng (ước lượng CO2e). */
+  province: string | null;
   createdAt: string;
 }
 
@@ -261,6 +263,7 @@ export interface ShopInput {
   name?: string;
   slug?: string;
   description?: string;
+  province?: string;
   logoUrl?: string;
   brandColor?: string;
   shippingFee?: number;

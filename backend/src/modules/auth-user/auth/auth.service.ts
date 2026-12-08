@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
@@ -315,6 +316,39 @@ export class AuthService {
       }
       throw error;
     }
+  }
+
+  /**
+   * UC-03: đổi mật khẩu. Xác minh mật khẩu hiện tại (bcrypt hoặc hash SHA-256 cũ), mật khẩu mới phải khác mật khẩu cũ,
+   * lưu bcrypt cost 12 với điều kiện hash chưa đổi ở request khác, ghi audit log PASSWORD_CHANGE (không lưu mật khẩu).
+   */
+  async changePassword(userId: string, currentPassword: string, newPassword: string): Promise<{ changed: true }> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { passwordHash: true, status: true },
+    });
+    if (!user || user.status !== USER_STATUS.ACTIVE) {
+      throw new UnauthorizedException('Tài khoản không còn hoạt động');
+    }
+    const check = await verifyPassword(currentPassword, user.passwordHash, this.legacySalt);
+    if (!check.valid) throw new BadRequestException('Mật khẩu hiện tại không đúng');
+    if (currentPassword === newPassword) {
+      throw new BadRequestException('Mật khẩu mới phải khác mật khẩu hiện tại');
+    }
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const result = await tx.user.updateMany({
+        where: { id: userId, passwordHash: user.passwordHash },
+        data: { passwordHash: await hashPassword(newPassword) },
+      });
+      if (result.count) {
+        await tx.auditLog.create({
+          data: { actorUserId: userId, action: AUDIT_ACTION.PASSWORD_CHANGE, entityType: 'User', entityId: userId },
+        });
+      }
+      return result.count;
+    });
+    if (!updated) throw new ConflictException('Mật khẩu vừa được thay đổi ở phiên khác. Vui lòng thử lại.');
+    return { changed: true };
   }
 
   // ------------------------------------------------------------------

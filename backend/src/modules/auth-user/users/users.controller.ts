@@ -6,6 +6,7 @@ import { Roles } from '../../../common/decorators/roles.decorator';
 import { AuthService } from '../auth/auth.service';
 import { AuthUserDto } from '../auth/dto/auth-response.dto';
 import { AssignRoleDto } from './dto/assign-role.dto';
+import { ChangePasswordDto } from './dto/change-password.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { UserFilterDto } from './dto/user-filter.dto';
 import { UsersService } from './users.service';
@@ -47,6 +48,14 @@ export class UsersController {
     @Body() dto: UpdateProfileDto,
   ): Promise<AuthUserDto> {
     return this.authService.updateProfile(userId, dto.fullName);
+  }
+
+  @Patch('me/password')
+  @ResponseMessage('Đã đổi mật khẩu')
+  @ApiOperation({ summary: 'UC-03: đổi mật khẩu (xác minh mật khẩu hiện tại, ghi audit log)' })
+  @ApiResponse({ status: 400, description: 'Mật khẩu hiện tại sai / mật khẩu mới không đạt chính sách' })
+  changePassword(@CurrentUser('userId') userId: string, @Body() dto: ChangePasswordDto) {
+    return this.authService.changePassword(userId, dto.currentPassword, dto.newPassword);
   }
 
   @Patch(':id/roles')

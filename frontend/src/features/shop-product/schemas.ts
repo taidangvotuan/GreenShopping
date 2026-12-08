@@ -35,6 +35,8 @@ export const shopSchema = z.object({
     .max(220)
     .refine((value) => value === '' || SLUG_REGEX.test(value), 'Slug chỉ gồm chữ thường không dấu, số và dấu gạch ngang'),
   description: optionalText(2000, 'Mô tả tối đa 2000 ký tự'),
+  /** Tỉnh/thành gửi hàng — dùng ước lượng quãng đường khi tính CO2e của đơn. */
+  province: optionalText(100, 'Tỉnh/thành tối đa 100 ký tự'),
   logoUrl: optionalUrl,
   brandColor: z
     .string()

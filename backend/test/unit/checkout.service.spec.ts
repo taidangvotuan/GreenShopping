@@ -3,6 +3,7 @@ import { ForbiddenException } from '@nestjs/common';
 import type { CheckoutValidationService } from '../../src/modules/cart-order/checkout/checkout-validation.service';
 import { CheckoutService } from '../../src/modules/cart-order/checkout/checkout.service';
 import type { CheckoutDto } from '../../src/modules/cart-order/checkout/dto/checkout.dto';
+import type { GreenPointLedgerService } from '../../src/modules/green-coins/points/green-point-ledger.service';
 import type { PaymentsService } from '../../src/modules/payment-refund/payments/payments.service';
 import type { PrismaService } from '../../src/prisma/prisma.service';
 
@@ -30,6 +31,7 @@ function setup(mockEnabled: boolean, vnpayEnabled = false, grandTotal = 319_000)
     db as unknown as PrismaService,
     validation as unknown as CheckoutValidationService,
     payments as unknown as PaymentsService,
+    { debit: jest.fn(), credit: jest.fn() } as unknown as GreenPointLedgerService,
   );
   return { service, db, payments };
 }

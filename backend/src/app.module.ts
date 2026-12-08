@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+import { EventEmitterModule } from '@nestjs/event-emitter';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AppController } from './app.controller';
@@ -12,7 +13,9 @@ import { RolesGuard } from './common/guards/roles.guard';
 import { ResponseTransformInterceptor } from './common/interceptors/response-transform.interceptor';
 import { AuthUserModule } from './modules/auth-user/auth-user.module';
 import { CartOrderModule } from './modules/cart-order/cart-order.module';
+import { GreenCoinsModule } from './modules/green-coins/green-coins.module';
 import { PromotionModule } from './modules/promotion/promotion.module';
+import { ReportsModule } from './modules/reports/reports.module';
 import { ShipmentCarbonModule } from './modules/shipment-carbon/shipment-carbon.module';
 import { ShopProductModule } from './modules/shop-product/shop-product.module';
 import { PrismaModule } from './prisma/prisma.module';
@@ -29,12 +32,17 @@ import { PrismaModule } from './prisma/prisma.module';
     }),
     // Tác vụ định kỳ (@Cron): quét hồ sơ xanh hết hạn — GreenExpiryScheduler (FR-25)
     ScheduleModule.forRoot(),
+    // Sự kiện miền order.delivered / sub-order.cancelled (common/events/domain-events.ts): phát bằng emitAsync
+    // TRONG transaction → listener Green Coins ghi sổ cái cùng commit/rollback với trạng thái đơn.
+    EventEmitterModule.forRoot(),
     PrismaModule,
     AuthUserModule,
     ShopProductModule,
     CartOrderModule,
     PromotionModule,
     ShipmentCarbonModule,
+    GreenCoinsModule,
+    ReportsModule,
   ],
   controllers: [AppController],
   providers: [

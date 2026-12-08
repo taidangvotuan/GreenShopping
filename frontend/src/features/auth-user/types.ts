@@ -15,6 +15,17 @@ export interface AuthUser {
   createdAt: string;
 }
 
+/** Dòng trong GET /users (UC-13). */
+export interface ManagedUser {
+  userId: string;
+  fullName: string;
+  email: string;
+  phone: string | null;
+  status: UserStatus;
+  createdAt: string;
+  roles: RoleName[];
+}
+
 export interface LoginResponse {
   access_token: string;
   token_type: 'Bearer';

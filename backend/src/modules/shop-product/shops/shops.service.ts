@@ -27,6 +27,7 @@ const shopFields = {
   brandColor: true,
   rating: true,
   shippingFee: true,
+  province: true,
   verifiedAt: true,
   createdAt: true,
   status: true,
@@ -147,7 +148,13 @@ export class ShopsService {
           220,
         );
         const shop = await tx.shop.create({
-          data: { ownerId, name: dto.name, slug, description: dto.description || null },
+          data: {
+            ownerId,
+            name: dto.name,
+            slug,
+            description: dto.description || null,
+            province: dto.province || null,
+          },
           select: shopSelect,
         });
         await writeAudit(tx, {
@@ -180,6 +187,7 @@ export class ShopsService {
         data: {
           name: dto.name,
           ...(dto.description === undefined ? {} : { description: dto.description || null }),
+          ...(dto.province === undefined ? {} : { province: dto.province || null }),
           ...(resubmitting ? { status: 'PENDING', reviewNote: null, rejectionReason: null } : {}),
         },
         select: shopSelect,

@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
+import { AddressesController } from './addresses/addresses.controller';
+import { AddressesService } from './addresses/addresses.service';
 import { AuthController } from './auth/auth.controller';
 import { AuthService } from './auth/auth.service';
 import { JwtStrategy } from './auth/jwt.strategy';
@@ -26,8 +28,8 @@ type TokenTtl = `${number}${'s' | 'm' | 'h' | 'd'}`;
       }),
     }),
   ],
-  controllers: [AuthController, UsersController],
-  providers: [AuthService, JwtStrategy, UsersService],
+  controllers: [AuthController, UsersController, AddressesController],
+  providers: [AuthService, JwtStrategy, UsersService, AddressesService],
   exports: [AuthService],
 })
 export class AuthUserModule {}

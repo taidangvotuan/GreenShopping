@@ -4,6 +4,10 @@ import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { ErrorMessage } from '../../../shared/components/feedback/error-message';
 import { ShopIcon } from '../../../shared/components/ui/shop-icon';
+import { PointEntries } from '../../green-coins/components/point-entries';
+import { RefundStatus } from '../../payment-refund/components/refund-status';
+import { CarbonFootprintCard } from '../../shipment-carbon/components/carbon-footprint-card';
+import { formatCo2 } from '../../shipment-carbon/carbon-format';
 import { orderApi, ordersKey } from '../services/order-api';
 import { shippingMethodLabels } from '../shipping-methods';
 import { dateTime, money, panel, primaryLink, Summary } from './checkout-summary';
@@ -24,6 +28,7 @@ import {
   shipmentTrackingLabel,
   StatusBadge,
 } from './order-status-timeline';
+import { CancelSubOrderAction } from './sub-order-actions';
 
 export function MasterOrderDetail({ id }: { id: string }) {
   const order = useQuery({
@@ -45,6 +50,11 @@ export function MasterOrderDetail({ id }: { id: string }) {
   const payment = data.payment;
   const waiting = data.status === 'AWAITING_PAYMENT';
   const isStagingOrder = hasAhamoveShipment(data);
+  const paidOnline = payment.method !== 'COD' && payment.status === 'SUCCEEDED';
+  const savedGrams = data.subOrders.reduce(
+    (sum, subOrder) => sum + (subOrder.status === 'CANCELLED' ? 0 : (subOrder.carbonMetric?.savedGrams ?? 0)),
+    0,
+  );
 
   return (
     <div className="space-y-5">
@@ -119,8 +129,35 @@ export function MasterOrderDetail({ id }: { id: string }) {
                       : shipmentTrackingLabel(subOrder.shipment)}
                   </span>
                 </p>
-                {subOrder.ecoPackaging && <p className="text-sm text-primary-900">Đóng gói xanh</p>}
+                {subOrder.packagingOption ? (
+                  <p className="flex flex-wrap items-center gap-2 text-sm">
+                    Bao bì: {subOrder.packagingOption.name}
+                    {subOrder.packagingOption.isEco && (
+                      <span className="rounded-full bg-primary-100 px-2 py-0.5 text-xs font-semibold text-primary-900">
+                        Bao bì xanh
+                      </span>
+                    )}
+                  </p>
+                ) : (
+                  subOrder.ecoPackaging && <p className="text-sm text-primary-900">Đóng gói xanh</p>
+                )}
+                {subOrder.attemptCount > 0 && subOrder.status !== 'DELIVERED' && (
+                  <p className="text-sm text-amber-800">Đã giao thất bại {subOrder.attemptCount}/2 lần.</p>
+                )}
                 <ShipmentTimeline history={subOrder.history} />
+                {subOrder.carbonMetric && subOrder.status !== 'CANCELLED' && (
+                  <CarbonFootprintCard carbon={subOrder.carbonMetric} />
+                )}
+                <PointEntries entries={subOrder.pointTransactions} />
+                {subOrder.refund && <RefundStatus refund={subOrder.refund} />}
+                {subOrder.status === 'PROCESSING' && (
+                  <CancelSubOrderAction
+                    orderId={id}
+                    subOrderId={subOrder.id}
+                    shopName={subOrder.shopName}
+                    paidOnline={paidOnline}
+                  />
+                )}
                 {payment.method === 'COD' && subOrder.status !== 'CANCELLED' && (
                   <p className="text-sm text-gray-600">
                     {subOrder.shipment?.provider === 'AHAMOVE_STAGING'
@@ -157,7 +194,18 @@ export function MasterOrderDetail({ id }: { id: string }) {
                 Tiếp tục thanh toán
               </Link>
             )}
+            <PointEntries entries={data.pointTransactions ?? []} />
           </Summary>
+          {savedGrams > 0 && (
+            <p className={`${panel} text-sm font-medium text-primary-900`}>
+              Lựa chọn xanh của bạn giúp giảm {formatCo2(savedGrams)} so với giao tiêu chuẩn.
+            </p>
+          )}
+          {data.subOrders.some((subOrder) => subOrder.refund) && (
+            <Link href={`/orders/${id}/refund`} className="block text-sm font-semibold text-primary-900 underline">
+              Xem trạng thái hoàn tiền
+            </Link>
+          )}
           <section className={`${panel} space-y-2 text-sm`}>
             <h2 className="flex items-center gap-2 font-semibold">
               <ShopIcon name="pin" /> Địa chỉ nhận hàng

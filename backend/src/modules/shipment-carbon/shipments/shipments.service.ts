@@ -5,6 +5,8 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { DomainEvent, type SubOrderDeliveredEvent } from '../../../common/events/domain-events';
 import type { AuthenticatedUser } from '../../../common/interfaces/authenticated-request.interface';
 import {
   Prisma,
@@ -13,7 +15,13 @@ import {
   type SubOrderStatus,
 } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
-import { rollUpOrder, shipmentTransitions } from '../../cart-order/sub-orders/sub-order.fsm';
+import { lockMasterOrder, refreshMasterOrder } from '../../cart-order/orders/order-rollup.service';
+import {
+  deliveryAttemptViolation,
+  nextAttemptCount,
+  shipmentTransitions,
+} from '../../cart-order/sub-orders/sub-order.fsm';
+import { cancelSubOrderInTransaction } from '../../cart-order/sub-orders/sub-orders.service';
 import { AhamoveDispatchService } from './ahamove-dispatch.service';
 import type { AhamoveWebhookEvent } from './ahamove-webhook-event';
 import type { UpdateShipmentStatusDto } from './dto/update-shipment-status.dto';
@@ -39,6 +47,9 @@ const include = {
     },
   },
   shipment: { select: trackingSelect },
+  // Người bán cần biết khách chọn bao bì nào để đóng gói đúng (Eco-Packaging).
+  packagingOption: { select: { code: true, name: true, isEco: true } },
+  carbonMetric: { select: { totalGrams: true, savedGrams: true, distanceBand: true } },
   items: { select: { productName: true, quantity: true } },
   history: {
     orderBy: { id: 'asc' },
@@ -84,6 +95,13 @@ function resolveSource(user: AuthenticatedUser, input: UpdateShipmentStatusDto):
     }
     return 'MANUAL';
   }
+  // Hủy sau khi giao thất bại (hết lượt hoặc khách từ chối nhận) là quyết định vận hành, luôn kèm lý do.
+  if (input.status === 'CANCELLED') {
+    if (!isOperator(user)) {
+      throw new ForbiddenException('Chỉ Admin hoặc Staff được hủy đơn con và hoàn hàng về shop.');
+    }
+    return 'MANUAL';
+  }
   if (input.status === 'READY') {
     if (!user.roles.includes('SELLER')) {
       throw new ForbiddenException(
@@ -107,6 +125,7 @@ export class ShipmentsService {
   constructor(
     private readonly db: PrismaService,
     private readonly ahamove: AhamoveDispatchService,
+    private readonly events: EventEmitter2,
   ) {}
 
   async list(user: AuthenticatedUser, page: number, status?: SubOrderStatus) {
@@ -139,11 +158,13 @@ export class ShipmentsService {
     const detail = await this.db.$transaction(
       async (db) => {
         // Concurrent updates for different shops of one order must roll up in sequence.
-        await db.$queryRaw`SELECT master_order_id FROM master_order WHERE master_order_id = ${target.masterOrderId} FOR UPDATE`;
+        await lockMasterOrder(db, target.masterOrderId);
         const order = await db.subOrder.findFirst({
           where: { id, ...orderScope },
           include: {
-            masterOrder: { select: { payment: { select: { method: true, status: true } } } },
+            masterOrder: {
+              select: { userId: true, payment: { select: { method: true, status: true } } },
+            },
             shipment: { select: { provider: true } },
           },
         });
@@ -168,9 +189,23 @@ export class ShipmentsService {
             'Không thể chuyển sang mốc giao hàng này từ trạng thái hiện tại.',
           );
         }
+        // UC-12: hết lượt giao lại thì chỉ còn hủy và hoàn hàng về shop.
+        const attemptViolation = deliveryAttemptViolation(order.status, input.status, order.attemptCount);
+        if (attemptViolation) throw new BadRequestException(attemptViolation);
         const note = input.note?.trim();
         if (source === 'MANUAL' && !note) {
           throw new BadRequestException('Vui lòng ghi lý do cập nhật ngoại lệ.');
+        }
+        if (input.status === 'CANCELLED') {
+          if (!note) throw new BadRequestException('Vui lòng ghi lý do hủy và hoàn hàng về shop.');
+          await cancelSubOrderInTransaction(db, this.events, {
+            subOrderId: id,
+            actorUserId: user.userId,
+            source,
+            reason: note,
+          });
+          await refreshMasterOrder(db, order.masterOrderId);
+          return this.detail(db, id);
         }
 
         const green = order.shippingMethod === ShippingMethod.GREEN;
@@ -182,6 +217,7 @@ export class ShipmentsService {
           where: { id },
           data: {
             status: input.status,
+            attemptCount: nextAttemptCount(order.attemptCount, input.status),
             history: {
               create: {
                 status: input.status,
@@ -193,8 +229,11 @@ export class ShipmentsService {
             shipment: input.status === 'READY' ? { create: shipment } : undefined,
           },
         });
+        if (input.status === 'DELIVERED') {
+          await this.emitDelivered(db, id, order.masterOrderId, order.masterOrder.userId);
+        }
 
-        await this.refreshMasterOrder(db, order.masterOrderId);
+        await refreshMasterOrder(db, order.masterOrderId);
         return this.detail(db, id);
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
@@ -243,7 +282,7 @@ export class ShipmentsService {
 
     return this.db.$transaction(
       async (db) => {
-        await db.$queryRaw`SELECT master_order_id FROM master_order WHERE master_order_id = ${target.masterOrderId} FOR UPDATE`;
+        await lockMasterOrder(db, target.masterOrderId);
         const order = await db.subOrder.findUnique({
           where: { id },
           select: {
@@ -307,7 +346,10 @@ export class ShipmentsService {
     if (!this.ahamove.enabled) return;
     const reference = event.trackingNumber;
     const byTracking = { provider: 'AHAMOVE_STAGING', trackingCode: event.orderId } as const;
-    const select = { id: true, subOrder: { select: { id: true, masterOrderId: true } } } as const;
+    const select = {
+      id: true,
+      subOrder: { select: { id: true, masterOrderId: true, masterOrder: { select: { userId: true } } } },
+    } as const;
     let target = await this.db.shipment.findFirst({ where: byTracking, select });
     if (!target && reference && uuid.test(reference)) {
       // A webhook may arrive before the create-order response. Only bind an in-flight request.
@@ -326,10 +368,14 @@ export class ShipmentsService {
     const { subOrder, id } = target;
 
     await this.db.$transaction(async (db) => {
-      await db.$queryRaw`SELECT master_order_id FROM master_order WHERE master_order_id = ${subOrder.masterOrderId} FOR UPDATE`;
+      await lockMasterOrder(db, subOrder.masterOrderId);
       const shipment = await db.shipment.findUnique({
         where: { id },
-        select: { trackingCode: true, providerStatusAt: true, subOrder: { select: { status: true } } },
+        select: {
+          trackingCode: true,
+          providerStatusAt: true,
+          subOrder: { select: { status: true, attemptCount: true } },
+        },
       });
       if (!shipment) return;
       if (!shipment.trackingCode) {
@@ -348,38 +394,33 @@ export class ShipmentsService {
         where: { id: subOrder.id },
         data: {
           status: event.status,
+          attemptCount: nextAttemptCount(shipment.subOrder.attemptCount, event.status),
           history: { create: { status: event.status, source: 'AHAMOVE' } },
           shipment: event.occurredAt ? { update: { providerStatusAt: event.occurredAt } } : undefined,
         },
       });
-      await this.refreshMasterOrder(db, subOrder.masterOrderId);
+      if (event.status === 'DELIVERED') {
+        await this.emitDelivered(db, subOrder.id, subOrder.masterOrderId, subOrder.masterOrder.userId);
+      }
+      await refreshMasterOrder(db, subOrder.masterOrderId);
     }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
   }
 
-  private async refreshMasterOrder(db: Prisma.TransactionClient, id: string) {
-    const siblings = await db.subOrder.findMany({
-      where: { masterOrderId: id },
-      select: { status: true, shipment: { select: { provider: true } } },
-    });
-    const status = rollUpOrder(siblings.map((subOrder) => subOrder.status));
-    const { payment } = await db.masterOrder.update({
-      where: { id }, data: { status }, select: { payment: true },
-    });
-    if (
-      status === 'COMPLETED' &&
-      payment?.method === 'COD' &&
-      payment.status === 'PENDING' &&
-      !siblings.some((subOrder) => subOrder.shipment?.provider === 'AHAMOVE_STAGING')
-    ) {
-      // Chờ Admin đối soát COD. Vận đơn sandbox không xác nhận rằng đã giao hàng hay thu tiền thật.
-      await db.payment.update({
-        where: { id: payment.id },
-        data: {
-          status: 'PENDING_MANUAL_RECONCILIATION',
-          events: { create: { status: 'PENDING_MANUAL_RECONCILIATION' } },
-        },
-      });
-    }
+  /** UC-08: phát order.delivered TRONG transaction → Green Coins cộng điểm cùng commit với trạng thái DELIVERED. */
+  private async emitDelivered(
+    db: Prisma.TransactionClient,
+    subOrderId: string,
+    masterOrderId: string,
+    userId: string,
+  ) {
+    const event: SubOrderDeliveredEvent = {
+      tx: db,
+      subOrderId,
+      masterOrderId,
+      userId,
+      occurredAt: new Date(),
+    };
+    await this.events.emitAsync(DomainEvent.SubOrderDelivered, event);
   }
 
   private async detail(db: Prisma.TransactionClient, id: string) {
