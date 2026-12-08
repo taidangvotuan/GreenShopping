@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
+import type { EventEmitter2 } from '@nestjs/event-emitter';
 import type { AuthenticatedUser } from '../../src/common/interfaces/authenticated-request.interface';
 import type { AhamoveDispatchService } from '../../src/modules/shipment-carbon/shipments/ahamove-dispatch.service';
 import {
@@ -56,11 +57,13 @@ function setup(options: {
     payment: { update: jest.fn() },
   };
   Object.assign(db, { $transaction: jest.fn((fn: (client: typeof db) => unknown) => fn(db)) });
+  const events = { emitAsync: jest.fn().mockResolvedValue([]) };
   const service = new ShipmentsService(
     db as unknown as PrismaService,
     { enabled: false } as AhamoveDispatchService,
+    events as unknown as EventEmitter2,
   );
-  return { service, db };
+  return { service, db, events };
 }
 
 describe('ShipmentsService.update — đồng bộ thanh toán ↔ giao hàng', () => {
@@ -220,6 +223,7 @@ describe('ShipmentsService.fallbackToSimulation — lối thoát cho vận đơn
     const service = new ShipmentsService(
       db as unknown as PrismaService,
       { enabled: true } as AhamoveDispatchService,
+      { emitAsync: jest.fn() } as unknown as EventEmitter2,
     );
     return { service, db };
   }
@@ -326,5 +330,105 @@ describe('ShipmentsService.fallbackToSimulation — lối thoát cho vận đơn
       ForbiddenException,
     );
     expect(db.subOrder.findUnique).not.toHaveBeenCalled();
+  });
+});
+
+describe('ShipmentsService.update — Green Coins và giới hạn giao lại (UC-08, UC-12)', () => {
+  function setupAttempt(status: string, attemptCount: number, to: string) {
+    const payment = { method: 'COD', status: 'PENDING' };
+    const order = {
+      id: SUB_ORDER_ID,
+      masterOrderId: MASTER_ORDER_ID,
+      status,
+      attemptCount,
+      shippingMethod: 'STANDARD',
+      masterOrder: { userId: 'customer-1', payment },
+    };
+    const db = {
+      $queryRaw: jest.fn(),
+      subOrder: {
+        findFirst: jest
+          .fn()
+          .mockResolvedValueOnce({ masterOrderId: MASTER_ORDER_ID })
+          .mockResolvedValueOnce(order),
+        update: jest.fn(),
+        findMany: jest.fn().mockResolvedValue([{ status: to }, { status: 'PROCESSING' }]),
+        findUniqueOrThrow: jest.fn().mockResolvedValue({ id: SUB_ORDER_ID }),
+      },
+      masterOrder: { update: jest.fn().mockResolvedValue({ payment: { id: 'payment-1', ...payment } }) },
+      payment: { update: jest.fn() },
+    };
+    Object.assign(db, { $transaction: jest.fn((fn: (client: typeof db) => unknown) => fn(db)) });
+    const events = { emitAsync: jest.fn().mockResolvedValue([]) };
+    const service = new ShipmentsService(
+      db as unknown as PrismaService,
+      { enabled: false } as AhamoveDispatchService,
+      events as unknown as EventEmitter2,
+    );
+    return { service, db, events };
+  }
+
+  it('giao thành công → phát order.delivered TRONG transaction kèm chủ đơn', async () => {
+    const { service, db, events } = setupAttempt('OUT_FOR_DELIVERY', 0, 'DELIVERED');
+    await service.update(staff, SUB_ORDER_ID, { expectedStatus: 'OUT_FOR_DELIVERY', status: 'DELIVERED' });
+    expect(events.emitAsync).toHaveBeenCalledWith(
+      'order.delivered',
+      expect.objectContaining({
+        tx: db,
+        subOrderId: SUB_ORDER_ID,
+        masterOrderId: MASTER_ORDER_ID,
+        userId: 'customer-1',
+      }),
+    );
+  });
+
+  it('các mốc khác không phát sự kiện cộng điểm', async () => {
+    const { service, events } = setupAttempt('IN_TRANSIT', 0, 'OUT_FOR_DELIVERY');
+    await service.update(staff, SUB_ORDER_ID, { expectedStatus: 'IN_TRANSIT', status: 'OUT_FOR_DELIVERY' });
+    expect(events.emitAsync).not.toHaveBeenCalled();
+  });
+
+  it('giao thất bại → tăng attempt_count', async () => {
+    const { service, db } = setupAttempt('OUT_FOR_DELIVERY', 1, 'DELIVERY_FAILED');
+    await service.update(staff, SUB_ORDER_ID, {
+      expectedStatus: 'OUT_FOR_DELIVERY',
+      status: 'DELIVERY_FAILED',
+    });
+    expect(db.subOrder.update.mock.calls[0][0].data).toMatchObject({
+      status: 'DELIVERY_FAILED',
+      attemptCount: 2,
+    });
+  });
+
+  it('còn lượt → được giao lại', async () => {
+    const { service, db } = setupAttempt('DELIVERY_FAILED', 1, 'IN_TRANSIT');
+    await service.update(staff, SUB_ORDER_ID, { expectedStatus: 'DELIVERY_FAILED', status: 'IN_TRANSIT' });
+    expect(db.subOrder.update.mock.calls[0][0].data).toMatchObject({ status: 'IN_TRANSIT', attemptCount: 1 });
+  });
+
+  it('đã thất bại 2 lần → 400, không cho giao lại', async () => {
+    const { service, db } = setupAttempt('DELIVERY_FAILED', 2, 'IN_TRANSIT');
+    await expect(
+      service.update(staff, SUB_ORDER_ID, { expectedStatus: 'DELIVERY_FAILED', status: 'IN_TRANSIT' }),
+    ).rejects.toThrow(BadRequestException);
+    expect(db.subOrder.update).not.toHaveBeenCalled();
+  });
+
+  it('hủy và hoàn hàng về shop chỉ dành cho Admin/Staff', async () => {
+    const { service } = setupAttempt('DELIVERY_FAILED', 2, 'CANCELLED');
+    await expect(
+      service.update(seller, SUB_ORDER_ID, {
+        expectedStatus: 'DELIVERY_FAILED',
+        status: 'CANCELLED',
+        note: 'Khách từ chối nhận',
+      }),
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('hủy sau giao thất bại bắt buộc ghi lý do', async () => {
+    const { service } = setupAttempt('DELIVERY_FAILED', 2, 'CANCELLED');
+    await expect(
+      service.update(staff, SUB_ORDER_ID, { expectedStatus: 'DELIVERY_FAILED', status: 'CANCELLED' }),
+    ).rejects.toThrow(BadRequestException);
   });
 });

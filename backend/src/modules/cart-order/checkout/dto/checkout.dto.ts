@@ -47,6 +47,22 @@ export class ShippingSelectionDto {
   method!: ShippingMethod;
 }
 
+export class PackagingSelectionDto {
+  @ApiProperty({ format: 'uuid' })
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.toLowerCase() : value,
+  )
+  @IsUUID('4')
+  shopId!: string;
+
+  @ApiProperty({ format: 'uuid', description: 'packaging_option_id (GET /packaging-options).' })
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.toLowerCase() : value,
+  )
+  @IsUUID('4')
+  packagingOptionId!: string;
+}
+
 export class QuoteDto {
   @IsOptional()
   @IsObject()
@@ -86,6 +102,30 @@ export class QuoteDto {
   @Type(() => ShippingSelectionDto)
   @ValidateNested({ each: true })
   shippingSelections?: ShippingSelectionDto[];
+
+  @ApiPropertyOptional({
+    type: [PackagingSelectionDto],
+    description: 'Chọn bao bì theo cửa hàng (Eco-Packaging). Cửa hàng không được chọn dùng bao bì mặc định.',
+    maxItems: MAX_CART_LINES,
+  })
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsArray()
+  @ArrayMaxSize(MAX_CART_LINES)
+  @IsObject({ each: true })
+  @ArrayUnique((selection: PackagingSelectionDto | null) => selection?.shopId)
+  @Type(() => PackagingSelectionDto)
+  @ValidateNested({ each: true })
+  packagingSelections?: PackagingSelectionDto[];
+
+  @ApiPropertyOptional({
+    maxLength: 100,
+    description: 'Tỉnh/thành người nhận, chỉ dùng ước lượng quãng đường khi báo giá CO2e.',
+  })
+  @IsOptional()
+  @Transform(trimString)
+  @IsString()
+  @MaxLength(100)
+  province?: string;
 }
 
 export class DeliveryAddressDto {
@@ -135,11 +175,4 @@ export class CheckoutDto extends QuoteDto {
   @Min(0)
   @Max(MAX_TOTAL)
   expectedTotal!: number;
-
-  @IsOptional()
-  @IsArray()
-  @ArrayMaxSize(MAX_CART_LINES)
-  @ArrayUnique()
-  @IsUUID('4', { each: true })
-  ecoShopIds?: string[];
 }

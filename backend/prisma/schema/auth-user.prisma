@@ -37,6 +37,10 @@ model User {
   submittedGreenClaims   GreenClaim[]           @relation("GreenClaimSubmittedBy")
   reviewedGreenClaims    GreenClaim[]           @relation("GreenClaimReviewedBy")
   greenEvaluations       GreenEvaluation[]      @relation("GreenEvaluationEvaluatedBy")
+  // Green Coins & hoàn tiền (UC-08, UC-07, UC-19)
+  updatedGreenPointRules GreenPointRule[]       @relation("GreenPointRuleUpdatedBy")
+  requestedRefunds       Refund[]               @relation("RefundRequestedBy")
+  processedRefunds       Refund[]               @relation("RefundProcessedBy")
 
   @@map("user")
 }

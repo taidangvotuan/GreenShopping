@@ -25,23 +25,59 @@ enum ShipmentDispatchStatus {
   UNKNOWN
 }
 
+/// CUSTOMER: khách tự hủy đơn con khi còn PROCESSING (UC-07).
 enum ShipmentEventSource {
   SELLER
   SIMULATION
   MANUAL
   AHAMOVE
+  CUSTOMER
+}
+
+/// Cặp tỉnh gửi–nhận dùng ước lượng quãng đường (carbon-calculator.service.ts).
+enum DistanceBand {
+  SAME_PROVINCE
+  SAME_REGION
+  OTHER_REGION
+}
+
+/// Ảnh chụp ước tính CO2e của một đơn con lúc đặt hàng: E = W/1000 · D · EF_mode + EF_pack.
+/// Không tính lại khi hệ số đổi (factor_version ghi bộ hệ số đã dùng) nên báo cáo lịch sử không bị sửa ngược.
+/// baseline = cùng đơn nhưng giao STANDARD với bao bì mặc định; saved = baseline − total.
+model CarbonMetric {
+  id              String         @id @default(uuid()) @map("carbon_metric_id") @db.Char(36)
+  subOrderId      String         @unique @map("sub_order_id") @db.Char(36)
+  shippingMethod  ShippingMethod @map("shipping_method")
+  packagingCode   String         @map("packaging_code") @db.VarChar(30)
+  weightGrams     Int            @map("weight_grams") @db.UnsignedInt
+  /// true khi có sản phẩm chưa khai báo khối lượng → dùng khối lượng mặc định cho món đó.
+  weightEstimated Boolean        @map("weight_estimated")
+  distanceBand    DistanceBand   @map("distance_band")
+  distanceKm      Int            @map("distance_km") @db.UnsignedInt
+  shippingGrams   Int            @map("shipping_g_co2e") @db.UnsignedInt
+  packagingGrams  Int            @map("packaging_g_co2e") @db.UnsignedInt
+  totalGrams      Int            @map("total_g_co2e") @db.UnsignedInt
+  baselineGrams   Int            @map("baseline_g_co2e") @db.UnsignedInt
+  savedGrams      Int            @map("saved_g_co2e")
+  factorVersion   String         @map("factor_version") @db.VarChar(30)
+  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamp(3)
+
+  subOrder SubOrder @relation(fields: [subOrderId], references: [id], onDelete: Restrict)
+
+  @@index([createdAt])
+  @@map("carbon_metric")
 }
 
 model OrderStatusEvent {
-  id          Int            @id @default(autoincrement()) @map("order_status_event_id")
-  subOrderId  String         @map("sub_order_id") @db.Char(36)
-  actorUserId String?        @map("actor_user_id") @db.Char(36)
+  id          Int                  @id @default(autoincrement()) @map("order_status_event_id")
+  subOrderId  String               @map("sub_order_id") @db.Char(36)
+  actorUserId String?              @map("actor_user_id") @db.Char(36)
   status      SubOrderStatus
   source      ShipmentEventSource?
-  note        String?        @db.VarChar(500)
-  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamp(3)
-  subOrder    SubOrder       @relation(fields: [subOrderId], references: [id], onDelete: Restrict)
-  actor       User?          @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+  note        String?              @db.VarChar(500)
+  createdAt   DateTime             @default(now()) @map("created_at") @db.Timestamp(3)
+  subOrder    SubOrder             @relation(fields: [subOrderId], references: [id], onDelete: Restrict)
+  actor       User?                @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
 
   @@index([subOrderId, id])
   @@index([actorUserId])

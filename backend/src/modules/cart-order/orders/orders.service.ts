@@ -13,6 +13,16 @@ const subOrderDetail = {
     orderBy: { id: 'asc' },
     select: { id: true, status: true, source: true, note: true, createdAt: true },
   },
+  // Lõi xanh: bao bì đã chọn, snapshot CO2e, hoàn tiền (nếu hủy sau khi trả online), điểm phát sinh theo đơn con.
+  packagingOption: { select: { code: true, name: true, isEco: true, emissionGrams: true } },
+  carbonMetric: { omit: { id: true, subOrderId: true } },
+  refund: {
+    select: { id: true, amount: true, status: true, reason: true, createdAt: true, processedAt: true },
+  },
+  pointTransactions: {
+    orderBy: { createdAt: 'asc' },
+    select: { id: true, type: true, points: true, note: true, createdAt: true },
+  },
 } as const;
 
 @Injectable()
@@ -44,6 +54,7 @@ export class OrdersService {
               shippingMethod: true,
               status: true,
               shipment: { select: { provider: true } },
+              carbonMetric: { select: { totalGrams: true, savedGrams: true } },
               items: { select: { productName: true, quantity: true } },
             },
           },
@@ -62,6 +73,11 @@ export class OrdersService {
       include: {
         payment: { select: paymentSummary },
         subOrders: { include: subOrderDetail, orderBy: { id: 'asc' } },
+        pointTransactions: {
+          where: { subOrderId: null },
+          orderBy: { createdAt: 'asc' },
+          select: { id: true, type: true, points: true, note: true, createdAt: true },
+        },
       },
     });
     if (!order) throw new NotFoundException('Không tìm thấy đơn hàng.');

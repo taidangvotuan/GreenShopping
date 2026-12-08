@@ -6,6 +6,7 @@ import {
   VNPAY_NOTIFICATION_GRACE_MS,
 } from '../../src/modules/payment-refund/payments/payments.service';
 import { VnpaySandboxAdapter } from '../../src/modules/payment-refund/payments/vnpay-sandbox.adapter';
+import type { GreenPointLedgerService } from '../../src/modules/green-coins/points/green-point-ledger.service';
 import type { PrismaService } from '../../src/prisma/prisma.service';
 
 const USER_ID = '7d4f6f0e-2a59-4a8e-9a43-0b6f3f6b1c11';
@@ -14,6 +15,7 @@ const ORDER_ID = '2c3d4e5f-6a7b-4c8d-9e0f-1a2b3c4d5e6f';
 const configWith = (values: Record<string, unknown>) =>
   ({ get: (key: string) => values[key] }) as unknown as ConfigService;
 const disabledVnpay = { enabled: false } as VnpaySandboxAdapter;
+const ledgerMock = () => ({ credit: jest.fn().mockResolvedValue({ applied: true }), debit: jest.fn() });
 
 function pendingPayment(overrides: Record<string, unknown> = {}) {
   return {
@@ -58,7 +60,6 @@ function setup(
     },
     cartItem: { deleteMany: jest.fn() },
     product: { update: jest.fn() },
-    greenPointAccount: { update: jest.fn() },
     orderStatusEvent: { createMany: jest.fn() },
     payment: {
       update: jest.fn((args: { data: { status: string } }) => args.data),
@@ -71,12 +72,14 @@ function setup(
       findUnique: jest.fn().mockResolvedValue({ userId: USER_ID }),
     },
   };
+  const ledger = ledgerMock();
   const service = new PaymentsService(
     db as unknown as PrismaService,
     configWith({ PAYMENT_MOCK_ENABLED: true }),
     adapter,
+    ledger as unknown as GreenPointLedgerService,
   );
-  return { service, tx };
+  return { service, tx, ledger };
 }
 
 describe('PAYMENT_MOCK_ENABLED (NV-01)', () => {
@@ -89,6 +92,7 @@ describe('PAYMENT_MOCK_ENABLED (NV-01)', () => {
       {} as PrismaService,
       configWith({ PAYMENT_MOCK_ENABLED: flag }),
       disabledVnpay,
+      ledgerMock() as unknown as GreenPointLedgerService,
     );
     expect(service.mockEnabled).toBe(expected);
   });
@@ -132,7 +136,7 @@ describe('PaymentsService.vnpayIpn', () => {
       expiresAt: new Date(Date.now() - VNPAY_NOTIFICATION_GRACE_MS - 1000),
       vnpayTransactionNo: null,
     });
-    const { service, tx } = setup(payment, 15, adapter);
+    const { service, tx, ledger } = setup(payment, 15, adapter);
 
     await expect(service.vnpayIpn({})).resolves.toMatchObject({
       RspCode: '02',
@@ -179,7 +183,7 @@ describe('PaymentsService.vnpayIpn', () => {
     expect(tx.payment.update).toHaveBeenCalledTimes(2);
     expect(tx.auditLog.create).toHaveBeenCalledTimes(1);
     expect(tx.product.update).toHaveBeenCalledTimes(2);
-    expect(tx.greenPointAccount.update).toHaveBeenCalledTimes(1);
+    expect(ledger.credit).toHaveBeenCalledTimes(1);
     expect(tx.cartItem.deleteMany).not.toHaveBeenCalled();
   });
 });
@@ -207,8 +211,8 @@ describe('PaymentsService.resolve', () => {
     expect(tx.product.update).not.toHaveBeenCalled();
   });
 
-  it('FAILED: hoàn tồn kho từng dòng (theo thứ tự productId), hoàn Điểm xanh, đơn → CANCELLED', async () => {
-    const { service, tx } = setup(pendingPayment(), 15);
+  it('FAILED: hoàn tồn kho từng dòng (theo thứ tự productId), hoàn Điểm xanh qua sổ cái, đơn → CANCELLED', async () => {
+    const { service, tx, ledger } = setup(pendingPayment(), 15);
 
     await service.resolve(USER_ID, ORDER_ID, 'FAILED');
 
@@ -216,9 +220,13 @@ describe('PaymentsService.resolve', () => {
       { where: { id: 'product-a' }, data: { stock: { increment: 2 } } },
       { where: { id: 'product-b' }, data: { stock: { increment: 1 } } },
     ]);
-    expect(tx.greenPointAccount.update).toHaveBeenCalledWith({
-      where: { userId: USER_ID },
-      data: { balance: { increment: 15n } },
+    expect(ledger.credit).toHaveBeenCalledWith(tx, {
+      userId: USER_ID,
+      points: 15,
+      type: 'REFUND',
+      idempotencyKey: `spend-refund:${ORDER_ID}`,
+      masterOrderId: ORDER_ID,
+      note: 'Hoàn điểm do thanh toán không thành công',
     });
     expect(tx.subOrder.updateMany).toHaveBeenCalledWith({
       where: { masterOrderId: ORDER_ID },

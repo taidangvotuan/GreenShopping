@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { PaymentMethod, Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { GreenPointLedgerService } from '../../green-coins/points/green-point-ledger.service';
 import {
   PAYMENT_WINDOW_MS,
   PaymentsService,
@@ -23,6 +24,7 @@ export class CheckoutService {
     private readonly db: PrismaService,
     private readonly validation: CheckoutValidationService,
     private readonly payments: PaymentsService,
+    private readonly ledger: GreenPointLedgerService,
   ) {}
 
   private paymentMethods(total: number): PaymentMethod[] {
@@ -53,6 +55,9 @@ export class CheckoutService {
     const shippingSelections = input.shippingSelections
       ?.toSorted((left, right) => left.shopId.localeCompare(right.shopId))
       .map(({ shopId, method }) => [shopId, method]);
+    const packagingSelections = input.packagingSelections
+      ?.toSorted((left, right) => left.shopId.localeCompare(right.shopId))
+      .map(({ shopId, packagingOptionId }) => [shopId, packagingOptionId]);
     const requestHash = createHash('sha256')
       .update(
         JSON.stringify([
@@ -64,9 +69,11 @@ export class CheckoutService {
           input.cartItemIds?.toSorted(),
           input.voucherCode?.toUpperCase(),
           input.points ?? 0,
-          input.ecoShopIds?.toSorted() ?? [],
+          // Vị trí cũ của ecoShopIds (đã thay bằng packagingSelections) — giữ [] để hash yêu cầu cũ không đổi.
+          [],
           // Keep the original request hash for earlier orders without an explicit selection.
           ...(shippingSelections?.length ? [shippingSelections] : []),
+          ...(packagingSelections?.length ? [['packaging', packagingSelections]] : []),
         ]),
       )
       .digest('hex');
@@ -82,7 +89,8 @@ export class CheckoutService {
           return { id: prior.id };
         }
 
-        const quote = await this.validation.quote(userId, input, db);
+        // Tỉnh nhận hàng của địa chỉ giao → quãng đường dùng cho snapshot CO2e.
+        const quote = await this.validation.quote(userId, input, db, input.address.province);
         if (quote.promotionError || quote.pointsError) {
           throw new BadRequestException(quote.promotionError ?? quote.pointsError);
         }
@@ -102,10 +110,6 @@ export class CheckoutService {
               'VNPAY Sandbox chỉ áp dụng cho đơn từ 5.000 ₫ đến 1.000.000.000 ₫. Vui lòng chọn phương thức khác.',
             );
           }
-        }
-        const ecoShops = new Set(input.ecoShopIds);
-        if ([...ecoShops].some((id) => !quote.shops.some((shop) => shop.shopId === id))) {
-          throw new BadRequestException('Lựa chọn đóng gói không khớp với cửa hàng trong đơn.');
         }
         const items = quote.shops.flatMap((shop) => shop.items);
         const greenProductIds = new Set(
@@ -148,14 +152,6 @@ export class CheckoutService {
             );
           }
         }
-        if (quote.pointsUsed) {
-          const debit = await db.greenPointAccount.updateMany({
-            where: { userId, balance: { gte: BigInt(quote.pointsUsed) } },
-            data: { balance: { decrement: BigInt(quote.pointsUsed) } },
-          });
-          if (!debit.count) throw new ConflictException('Số dư Điểm xanh đã thay đổi.');
-        }
-
         const now = new Date();
         const isFree = quote.grandTotal === 0;
         const waiting = paymentMethod !== PaymentMethod.COD && !isFree;
@@ -196,7 +192,10 @@ export class CheckoutService {
                 pointDiscount: shop.pointDiscount,
                 grandTotal: shop.grandTotal,
                 status,
-                ecoPackaging: ecoShops.has(shop.shopId),
+                packagingOptionId: shop.packagingOptionId,
+                ecoPackaging: shop.ecoPackaging,
+                // Snapshot CO2e lúc đặt hàng — báo cáo không bị sửa ngược khi hệ số đổi.
+                carbonMetric: { create: shop.carbon },
                 history: { create: { status } },
                 items: {
                   create: shop.items.map((item) => ({
@@ -214,6 +213,21 @@ export class CheckoutService {
           },
           select: { id: true },
         });
+        if (quote.pointsUsed) {
+          // Sổ cái Green Coins: trừ điểm cùng transaction với đơn; khóa spend:{orderId} chống trừ trùng.
+          await this.ledger.debit(
+            db,
+            {
+              userId,
+              points: quote.pointsUsed,
+              type: 'SPEND',
+              idempotencyKey: `spend:${order.id}`,
+              masterOrderId: order.id,
+              note: `Dùng điểm thanh toán đơn hàng (-${quote.pointDiscount.toLocaleString('vi-VN')} ₫)`,
+            },
+            { insufficientMessage: 'Số dư Điểm xanh đã thay đổi.' },
+          );
+        }
         if (!waiting) await clearPurchasedCartItems(db, userId, order.id);
         return order;
       },

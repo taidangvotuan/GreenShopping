@@ -78,21 +78,24 @@ enum GreenCriterionResult {
 }
 
 model Shop {
-  id          String     @id @default(uuid()) @map("shop_id") @db.Char(36)
-  ownerId     String     @map("owner_user_id") @db.Char(36)
-  name        String     @db.VarChar(150)
-  slug        String     @unique @db.VarChar(220)
-  description String?    @db.Text
-  logoUrl     String?    @map("logo_url") @db.Text
-  brandColor  String?    @map("brand_color") @db.VarChar(7)
-  status      ShopStatus @default(PENDING)
-  rating      Decimal    @default(0) @db.Decimal(3, 2)
-  verifiedAt  DateTime?  @map("verified_at") @db.Timestamp(0)
-  rejectionReason String? @map("rejection_reason") @db.Text
+  id              String     @id @default(uuid()) @map("shop_id") @db.Char(36)
+  ownerId         String     @map("owner_user_id") @db.Char(36)
+  name            String     @db.VarChar(150)
+  slug            String     @unique @db.VarChar(220)
+  description     String?    @db.Text
+  logoUrl         String?    @map("logo_url") @db.Text
+  brandColor      String?    @map("brand_color") @db.VarChar(7)
+  status          ShopStatus @default(PENDING)
+  rating          Decimal    @default(0) @db.Decimal(3, 2)
+  verifiedAt      DateTime?  @map("verified_at") @db.Timestamp(0)
+  rejectionReason String?    @map("rejection_reason") @db.Text
   /// Mở rộng ngoài ERD (UC-15): lý do Staff từ chối hồ sơ mở shop, Seller xem để sửa và gửi lại.
-  reviewNote  String?    @map("review_note") @db.Text
-  shippingFee Decimal    @default(0) @map("shipping_fee") @db.Decimal(12, 0)
-  createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamp(0)
+  reviewNote      String?    @map("review_note") @db.Text
+  shippingFee     Decimal    @default(0) @map("shipping_fee") @db.Decimal(12, 0)
+  /// Mở rộng ngoài ERD: tỉnh/thành nơi shop gửi hàng, dùng ước lượng quãng đường khi tính CO2e.
+  /// NULL → coi như cùng vùng với người nhận (mức trung bình).
+  province        String?    @db.VarChar(100)
+  createdAt       DateTime   @default(now()) @map("created_at") @db.Timestamp(0)
 
   owner     User       @relation(fields: [ownerId], references: [id], onDelete: Restrict)
   products  Product[]

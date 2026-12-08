@@ -8,6 +8,7 @@ import type { App } from 'supertest/types';
 import { AppModule } from '../../src/app.module';
 import { setupApp } from '../../src/common/config/app-setup';
 import { hashPassword } from '../../src/common/utils/password.util';
+import { allocateSpentPoints } from '../../src/modules/green-coins/points/green-point-rules.service';
 import { VnpaySandboxAdapter } from '../../src/modules/payment-refund/payments/vnpay-sandbox.adapter';
 import {
   AhamoveStagingAdapter,
@@ -240,6 +241,12 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
       if (!db || !userIds.length) return;
       const orders = { userId: { in: userIds } };
       const subOrders = { masterOrder: orders };
+      // Bảng lõi xanh tham chiếu đơn hàng (RESTRICT) → xóa trước đơn con/đơn tổng.
+      await db.greenPointTransaction.deleteMany({
+        where: { OR: [{ masterOrder: orders }, { subOrder: subOrders }] },
+      });
+      await db.refund.deleteMany({ where: { subOrder: subOrders } });
+      await db.carbonMetric.deleteMany({ where: { subOrder: subOrders } });
       await db.paymentEvent.deleteMany({ where: { payment: { masterOrder: orders } } });
       await db.payment.deleteMany({ where: { masterOrder: orders } });
       await db.orderStatusEvent.deleteMany({ where: { subOrder: subOrders } });
@@ -519,6 +526,7 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
     for (const productId of [primaryProduct, secondaryProduct]) {
       await api('post', '/cart/items', buyer.token).send({ productId, quantity: 1 }).expect(201);
     }
+    const recycled = await db.packagingOption.findUniqueOrThrow({ where: { code: 'RECYCLED_PAPER' } });
     const placed = await api('post', '/checkout', buyer.token)
       .send({
         voucherCode,
@@ -526,7 +534,7 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
         requestId: randomUUID(),
         expectedTotal: 480_000,
         address,
-        ecoShopIds: [shopIds[0]],
+        packagingSelections: [{ shopId: shopIds[0], packagingOptionId: recycled.id }],
       })
       .expect(201);
     const id = placed.body.data.id as string;
@@ -534,6 +542,22 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
     const initial = (await customerOrder()).body.data;
     expect(initial.subOrders).toHaveLength(2);
     expect(initial.payment).toMatchObject({ status: 'PENDING', expiresAt: null });
+    // Day 3 DoD: đơn 2 shop → 2 snapshot CarbonMetric; bao bì xanh chỉ ở shop đã chọn.
+    for (const subOrder of initial.subOrders as {
+      shopId: string;
+      ecoPackaging: boolean;
+      packagingOption: { code: string };
+      carbonMetric: { totalGrams: number; shippingGrams: number; packagingGrams: number; factorVersion: string };
+    }[]) {
+      const eco = subOrder.shopId === shopIds[0];
+      expect(subOrder.ecoPackaging).toBe(eco);
+      expect(subOrder.packagingOption.code).toBe(eco ? 'RECYCLED_PAPER' : 'STANDARD_BOX');
+      expect(subOrder.carbonMetric.totalGrams).toBe(
+        subOrder.carbonMetric.shippingGrams + subOrder.carbonMetric.packagingGrams,
+      );
+      expect(subOrder.carbonMetric.factorVersion).toMatch(/^\d{4}\./);
+    }
+    expect(await db.carbonMetric.count({ where: { subOrder: { masterOrderId: id } } })).toBe(2);
     const [first, second] = initial.subOrders as { id: string }[];
     const move = (
       token: string,
@@ -572,8 +596,25 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
     await move(staff, second.id, 'DELIVERY_FAILED', 'IN_TRANSIT').expect(200);
     await move(staff, second.id, 'IN_TRANSIT', 'OUT_FOR_DELIVERY').expect(200);
     await move(staff, second.id, 'OUT_FOR_DELIVERY', 'DELIVERED').expect(200);
+    // Lặp lại thao tác giao thành công → không đổi gì, không cộng điểm lần 2.
+    await move(staff, second.id, 'OUT_FOR_DELIVERY', 'DELIVERED').expect(200);
     const delivered = (await customerOrder()).body.data;
     expect(delivered.status).toBe('COMPLETED');
+    // UC-08: shop A (≈450.000 ₫ thực trả sau voucher, bao bì tái chế) → floor(thực trả / 10.000) + 5 điểm;
+    // shop B (1 ₫ tiền hàng) → 0 điểm nên không có bút toán.
+    const shopA = await db.subOrder.findFirstOrThrow({ where: { masterOrderId: id, shopId: shopIds[0] } });
+    const paidGoods = Number(shopA.subtotal) - Number(shopA.voucherDiscount) - Number(shopA.pointDiscount);
+    const earned = await db.greenPointTransaction.findMany({
+      where: { type: 'EARN', subOrder: { masterOrderId: id } },
+      select: { points: true, idempotencyKey: true, subOrder: { select: { shopId: true } } },
+    });
+    expect(earned).toEqual([
+      {
+        points: Math.floor(paidGoods / 10_000) + 5,
+        idempotencyKey: `earn:${shopA.id}`,
+        subOrder: { shopId: shopIds[0] },
+      },
+    ]);
     // NV-01: giao đủ không đồng nghĩa đã nhận tiền → chờ đối soát thủ công, chưa có resolvedAt
     expect(delivered.payment).toMatchObject({
       status: 'PENDING_MANUAL_RECONCILIATION',
@@ -888,6 +929,139 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
         status: 'COMPLETED',
         payment: { status: 'PENDING_MANUAL_RECONCILIATION' },
       });
+    });
+  });
+
+  describe('Lõi xanh: Carbon Footprint, Eco-Packaging, Green Coins, hủy đơn con và hoàn tiền', () => {
+    it('báo giá trả CO2e từng đơn con theo phương thức giao và bao bì, kèm điểm dự kiến', async () => {
+      const buyer = await createUser('CUSTOMER');
+      const item = await api('post', '/cart/items', buyer.token)
+        .send({ productId: primaryProduct, quantity: 1 })
+        .expect(201);
+      const options = (await api('get', '/packaging-options').expect(200)).body.data as {
+        id: string;
+        code: string;
+        isEco: boolean;
+      }[];
+      expect(options.map(({ code }) => code)).toEqual(['STANDARD_BOX', 'RECYCLED_PAPER', 'REUSABLE_BAG']);
+      const quote = (selection?: { method: string; packaging?: string }) =>
+        api('post', '/checkout/quote', buyer.token)
+          .send({
+            cartItemIds: [item.body.data.id],
+            province: address.province,
+            shippingSelections: selection ? [{ shopId: shopIds[0], method: selection.method }] : undefined,
+            packagingSelections: selection?.packaging
+              ? [{ shopId: shopIds[0], packagingOptionId: options.find((o) => o.code === selection.packaging)!.id }]
+              : undefined,
+          })
+          .expect(201);
+      const standard = (await quote()).body.data;
+      const green = (await quote({ method: 'GREEN', packaging: 'REUSABLE_BAG' })).body.data;
+      expect(standard.shops[0].carbon).toMatchObject({
+        shippingMethod: 'STANDARD',
+        packagingCode: 'STANDARD_BOX',
+        weightGrams: 5_000,
+        weightEstimated: false,
+        savedGrams: 0,
+      });
+      expect(green.shops[0].carbon).toMatchObject({ shippingMethod: 'GREEN', packagingCode: 'REUSABLE_BAG' });
+      expect(green.carbon.totalGrams).toBeLessThan(standard.carbon.totalGrams);
+      expect(green.carbon.savedGrams).toBe(standard.carbon.totalGrams - green.carbon.totalGrams);
+      // 499.999 ₫ → 49 điểm gốc; giao xanh ×1,5 → 73; bao bì xanh +5 → 78
+      expect(standard.estimatedPoints).toBe(49);
+      expect(green.estimatedPoints).toBe(78);
+      await api('post', '/checkout/quote', buyer.token)
+        .send({
+          cartItemIds: [item.body.data.id],
+          packagingSelections: [{ shopId: shopIds[0], packagingOptionId: randomUUID() }],
+        })
+        .expect(400);
+    });
+
+    it('UC-07/UC-19: hủy 1 đơn con của đơn 2 shop đã trả online → đơn tổng COMPLETED, hoàn điểm đúng, refund chờ Admin', async () => {
+      const buyer = await createUser('CUSTOMER'); // số dư 500 điểm
+      for (const productId of [primaryProduct, secondaryProduct]) {
+        await api('post', '/cart/items', buyer.token).send({ productId, quantity: 1 }).expect(201);
+      }
+      const stockBefore = (await db.product.findUniqueOrThrow({ where: { id: secondaryProduct } })).stock;
+      const placed = await api('post', '/checkout', buyer.token)
+        .send({
+          paymentMethod: 'MOCK',
+          requestId: randomUUID(),
+          points: 100,
+          expectedTotal: 520_000,
+          address,
+        })
+        .expect(201);
+      const id = placed.body.data.id as string;
+      await api('post', `/payments/${id}/mock-result`, buyer.token).send({ outcome: 'SUCCEEDED' }).expect(201);
+      const spend = await db.greenPointTransaction.findUniqueOrThrow({ where: { idempotencyKey: `spend:${id}` } });
+      expect(spend).toMatchObject({ type: 'SPEND', points: -100, balanceAfter: 400n });
+
+      const order = (await api('get', `/orders/${id}`, buyer.token).expect(200)).body.data;
+      const shopA = order.subOrders.find((subOrder: { shopId: string }) => subOrder.shopId === shopIds[0]);
+      const shopB = order.subOrders.find((subOrder: { shopId: string }) => subOrder.shopId === shopIds[1]);
+      for (const [from, to, token] of [
+        ['PROCESSING', 'READY', seller],
+        ['READY', 'IN_TRANSIT', staff],
+        ['IN_TRANSIT', 'OUT_FOR_DELIVERY', staff],
+        ['OUT_FOR_DELIVERY', 'DELIVERED', staff],
+      ] as const) {
+        await api('patch', `/shipments/${shopA.id}/status`, token).send({ expectedStatus: from, status: to }).expect(200);
+      }
+      await api('post', `/orders/${id}/sub-orders/${shopA.id}/cancel`, buyer.token)
+        .send({ reason: 'Muốn hủy hàng đã giao' })
+        .expect(409);
+      await api('post', `/orders/${id}/sub-orders/${shopB.id}/cancel`, otherCustomer)
+        .send({ reason: 'Không phải đơn của tôi' })
+        .expect(404);
+      await api('post', `/orders/${id}/sub-orders/${shopB.id}/cancel`, buyer.token).send({ reason: '' }).expect(400);
+
+      const cancelled = await api('post', `/orders/${id}/sub-orders/${shopB.id}/cancel`, buyer.token)
+        .send({ reason: 'Đặt nhầm sản phẩm' })
+        .expect(200);
+      // Lỗ hổng rollup đã sửa: 1 đơn con DELIVERED + 1 đơn con CANCELLED → COMPLETED, không kẹt SHIPPING.
+      expect(cancelled.body.data).toMatchObject({ status: 'CANCELLED', orderStatus: 'COMPLETED' });
+      await api('post', `/orders/${id}/sub-orders/${shopB.id}/cancel`, buyer.token)
+        .send({ reason: 'Bấm lại' })
+        .expect(409);
+      expect((await db.product.findUniqueOrThrow({ where: { id: secondaryProduct } })).stock).toBe(stockBefore);
+
+      const subOrders = await db.subOrder.findMany({ where: { masterOrderId: id }, select: { id: true, pointDiscount: true } });
+      const expectedRefund = allocateSpentPoints(
+        subOrders.map(({ id: subOrderId, pointDiscount }) => ({ id: subOrderId, pointDiscount: Number(pointDiscount) })),
+      ).get(shopB.id)!;
+      const ledger = await db.greenPointTransaction.findMany({
+        where: { masterOrderId: id },
+        orderBy: { createdAt: 'asc' },
+        select: { type: true, points: true, idempotencyKey: true },
+      });
+      expect(ledger).toEqual(
+        expect.arrayContaining([
+          { type: 'SPEND', points: -100, idempotencyKey: `spend:${id}` },
+          { type: 'EARN', points: expect.any(Number), idempotencyKey: `earn:${shopA.id}` },
+          ...(expectedRefund ? [{ type: 'REFUND', points: expectedRefund, idempotencyKey: `refund:${shopB.id}` }] : []),
+        ]),
+      );
+      const history = (await api('get', '/me/green-points', buyer.token).expect(200)).body.data;
+      const account = await db.greenPointAccount.findUniqueOrThrow({ where: { userId: buyer.id } });
+      expect(history.balance).toBe(account.balance.toString());
+      expect(history.items.length).toBe(ledger.length);
+
+      const refund = await db.refund.findUniqueOrThrow({ where: { subOrderId: shopB.id } });
+      expect(refund).toMatchObject({ status: 'PENDING', reason: 'Đặt nhầm sản phẩm' });
+      const cancelledSubOrder = await db.subOrder.findUniqueOrThrow({ where: { id: shopB.id } });
+      expect(refund.amount.toString()).toBe(cancelledSubOrder.grandTotal.toString());
+      await api('get', '/refunds?status=PENDING', staff).expect(403);
+      const pendingRefunds = (await api('get', '/refunds?status=PENDING', admin).expect(200)).body.data.items;
+      expect(pendingRefunds.map((item: { id: string }) => item.id)).toContain(refund.id);
+      await api('patch', `/refunds/${refund.id}/complete`, admin).send({ note: 'Đã hoàn thủ công (demo)' }).expect(200);
+      await api('patch', `/refunds/${refund.id}/complete`, admin).send({}).expect(200);
+      const detail = (await api('get', `/orders/${id}`, buyer.token).expect(200)).body.data;
+      expect(detail.subOrders.find((subOrder: { id: string }) => subOrder.id === shopB.id).refund).toMatchObject({
+        status: 'COMPLETED',
+      });
+      expect(await db.auditLog.count({ where: { action: 'REFUND_COMPLETED', entityId: refund.id } })).toBe(1);
     });
   });
 });

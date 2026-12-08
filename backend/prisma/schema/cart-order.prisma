@@ -68,9 +68,10 @@ model MasterOrder {
   createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamp(3)
   updatedAt       DateTime          @updatedAt @map("updated_at") @db.Timestamp(3)
 
-  user      User       @relation(fields: [userId], references: [id], onDelete: Restrict)
-  subOrders SubOrder[]
-  payment   Payment?
+  user              User                    @relation(fields: [userId], references: [id], onDelete: Restrict)
+  subOrders         SubOrder[]
+  payment           Payment?
+  pointTransactions GreenPointTransaction[]
 
   @@unique([userId, requestId])
   @@index([userId, createdAt])
@@ -78,29 +79,60 @@ model MasterOrder {
 }
 
 model SubOrder {
-  id              String         @id @default(uuid()) @map("sub_order_id") @db.Char(36)
-  masterOrderId   String         @map("master_order_id") @db.Char(36)
-  shopId          String         @map("shop_id") @db.Char(36)
-  shopName        String         @map("shop_name") @db.VarChar(150)
-  status          SubOrderStatus
-  shippingMethod  ShippingMethod @default(STANDARD) @map("shipping_method")
-  ecoPackaging    Boolean        @default(false) @map("eco_packaging")
-  subtotal        Decimal        @db.Decimal(16, 0)
-  shippingFee     Decimal        @map("shipping_fee") @db.Decimal(16, 0)
-  voucherDiscount Decimal        @map("voucher_discount") @db.Decimal(16, 0)
-  pointDiscount   Decimal        @map("point_discount") @db.Decimal(16, 0)
-  grandTotal      Decimal        @map("grand_total") @db.Decimal(16, 0)
-  updatedAt       DateTime       @updatedAt @map("updated_at") @db.Timestamp(3)
+  id                String         @id @default(uuid()) @map("sub_order_id") @db.Char(36)
+  masterOrderId     String         @map("master_order_id") @db.Char(36)
+  shopId            String         @map("shop_id") @db.Char(36)
+  shopName          String         @map("shop_name") @db.VarChar(150)
+  status            SubOrderStatus
+  shippingMethod    ShippingMethod @default(STANDARD) @map("shipping_method")
+  /// Bản sao packaging_option.is_eco lúc đặt hàng (giữ cho đơn cũ chưa có packaging_option_id).
+  ecoPackaging      Boolean        @default(false) @map("eco_packaging")
+  /// Bao bì khách chọn cho đơn con (Eco-Packaging). NULL ở đơn tạo trước khi có bảng packaging_option.
+  packagingOptionId String?        @map("packaging_option_id") @db.Char(36)
+  /// UC-12: số lần giao thất bại; tối đa MAX_DELIVERY_ATTEMPTS (2), hết lượt chỉ còn hủy và hoàn hàng về shop.
+  attemptCount      Int            @default(0) @map("attempt_count")
+  subtotal          Decimal        @db.Decimal(16, 0)
+  shippingFee       Decimal        @map("shipping_fee") @db.Decimal(16, 0)
+  voucherDiscount   Decimal        @map("voucher_discount") @db.Decimal(16, 0)
+  pointDiscount     Decimal        @map("point_discount") @db.Decimal(16, 0)
+  grandTotal        Decimal        @map("grand_total") @db.Decimal(16, 0)
+  updatedAt         DateTime       @updatedAt @map("updated_at") @db.Timestamp(3)
 
-  masterOrder MasterOrder        @relation(fields: [masterOrderId], references: [id], onDelete: Restrict)
-  shop        Shop               @relation(fields: [shopId], references: [id], onDelete: Restrict)
-  items       OrderItem[]
-  shipment    Shipment?
-  history     OrderStatusEvent[]
+  masterOrder       MasterOrder             @relation(fields: [masterOrderId], references: [id], onDelete: Restrict)
+  shop              Shop                    @relation(fields: [shopId], references: [id], onDelete: Restrict)
+  packagingOption   PackagingOption?        @relation(fields: [packagingOptionId], references: [id], onDelete: Restrict)
+  items             OrderItem[]
+  shipment          Shipment?
+  history           OrderStatusEvent[]
+  carbonMetric      CarbonMetric?
+  refund            Refund?
+  pointTransactions GreenPointTransaction[]
 
   @@unique([masterOrderId, shopId])
   @@index([shopId, status])
+  @@index([packagingOptionId])
   @@map("sub_order")
+}
+
+/// Lựa chọn bao bì khi đặt hàng (Eco-Packaging, bản tối giản thay cho bảng order_packaging của ERD ban đầu).
+/// Danh sách là dữ liệu tham chiếu (migration + seed), không có màn hình quản lý.
+model PackagingOption {
+  id            String  @id @default(uuid()) @map("packaging_option_id") @db.Char(36)
+  code          String  @unique @db.VarChar(30)
+  name          String  @db.VarChar(100)
+  description   String? @db.VarChar(255)
+  /// Phát thải ước tính cho một kiện bao bì, gram CO2e (giá trị minh họa, xem carbon-factors.ts).
+  emissionGrams Int     @map("emission_g_co2e") @db.UnsignedInt
+  /// true: bao bì xanh (giấy tái chế, túi tái sử dụng) → được thưởng Green Coins khi giao thành công.
+  isEco         Boolean @default(false) @map("is_eco")
+  /// Bao bì dùng khi khách không chọn; cũng là mốc so sánh khi tính CO2e tiết kiệm.
+  isDefault     Boolean @default(false) @map("is_default")
+  isActive      Boolean @default(true) @map("is_active")
+  sortOrder     Int     @default(0) @map("sort_order")
+
+  subOrders SubOrder[]
+
+  @@map("packaging_option")
 }
 
 model OrderItem {
