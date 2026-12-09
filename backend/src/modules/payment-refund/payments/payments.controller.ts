@@ -77,8 +77,8 @@ export class PaymentsController {
   @Public()
   @Get('vnpay/return')
   @ApiExcludeEndpoint()
-  vnpayReturn(@Req() request: Request, @Res() response: Response) {
-    const url = this.service.vnpayReturnUrl(request.query);
+  async vnpayReturn(@Req() request: Request, @Res() response: Response) {
+    const url = await this.service.vnpayReturnUrl(request.query);
     response.set('Cache-Control', 'no-store').redirect(302, url);
   }
 

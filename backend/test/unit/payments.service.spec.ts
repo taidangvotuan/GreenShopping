@@ -188,6 +188,63 @@ describe('PaymentsService.vnpayIpn', () => {
   });
 });
 
+describe('PaymentsService.vnpayReturnUrl', () => {
+  const RESULT_URL = `https://shop.example.test/checkout/result?order=${ORDER_ID}&vnpayReturn=1`;
+  const ORDERS_URL = 'https://shop.example.test/orders';
+
+  function returnAdapter(callback: unknown) {
+    return {
+      enabled: true,
+      verifyCallback: jest.fn().mockReturnValue(callback),
+      resultUrl: jest.fn((orderId?: string) => (orderId ? RESULT_URL : ORDERS_URL)),
+    } as unknown as VnpaySandboxAdapter;
+  }
+  const vnpayPayment = () =>
+    pendingPayment({ method: 'VNPAY', amount: { toFixed: () => '100000' }, vnpayTransactionNo: null });
+
+  it('chữ ký hợp lệ → ghi nhận thanh toán như IPN rồi chuyển về trang kết quả (không cần IPN/ngrok)', async () => {
+    const adapter = returnAdapter({
+      orderId: ORDER_ID,
+      amount: '100000',
+      outcome: 'SUCCEEDED',
+      transactionNo: '14000001',
+    });
+    const { service, tx } = setup(vnpayPayment(), 0, adapter);
+
+    await expect(service.vnpayReturnUrl({})).resolves.toBe(RESULT_URL);
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(tx.payment.update).toHaveBeenCalledWith({
+      where: { id: 'payment-1' },
+      data: expect.objectContaining({ status: 'SUCCEEDED', vnpayTransactionNo: '14000001' }),
+    });
+    expect(tx.masterOrder.update).toHaveBeenCalledWith({
+      where: { id: ORDER_ID },
+      data: { status: 'PROCESSING' },
+    });
+  });
+
+  it('sai chữ ký → chỉ chuyển hướng, không chạm cơ sở dữ liệu', async () => {
+    const { service, tx } = setup(vnpayPayment(), 0, returnAdapter(null));
+
+    await expect(service.vnpayReturnUrl({})).resolves.toBe(ORDERS_URL);
+    expect(tx.$queryRaw).not.toHaveBeenCalled();
+    expect(tx.payment.update).not.toHaveBeenCalled();
+  });
+
+  it('lỗi khi ghi nhận → vẫn chuyển trình duyệt về trang kết quả để chờ IPN', async () => {
+    const adapter = returnAdapter({
+      orderId: ORDER_ID,
+      amount: '100000',
+      outcome: 'SUCCEEDED',
+      transactionNo: '14000001',
+    });
+    const { service, tx } = setup(vnpayPayment(), 0, adapter);
+    tx.masterOrder.findFirst.mockRejectedValue(new Error('db down'));
+
+    await expect(service.vnpayReturnUrl({})).resolves.toBe(RESULT_URL);
+  });
+});
+
 describe('PaymentsService.resolve', () => {
   it('SUCCEEDED: khóa theo khách, xóa dòng giỏ đã mua, đơn → PROCESSING, ghi sự kiện thanh toán', async () => {
     const { service, tx } = setup();
