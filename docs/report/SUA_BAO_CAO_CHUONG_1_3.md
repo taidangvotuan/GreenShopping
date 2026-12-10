@@ -59,7 +59,7 @@ quốc gia… phương thức COD được xử lý trực tiếp trong hệ th�
 > với toàn bộ ngân hàng, ví điện tử và đơn vị vận chuyển. Thanh toán và vận chuyển được thiết kế theo mẫu **Adapter**:
 > mỗi tích hợp là một adapter cài đặt cùng một hợp đồng nghiệp vụ. Chế độ mặc định là **mô phỏng** (thanh toán MOCK và
 > COD xử lý trong hệ thống; vận chuyển SIMULATION do Staff đóng vai đơn vị vận chuyển). Bên cạnh đó, nhóm cài đặt hai
-> adapter **sandbox thử nghiệm** — VNPAY Sandbox (thanh toán, nhận kết quả qua IPN có kiểm tra chữ ký) và Ahamove
+> adapter **sandbox thử nghiệm** — VNPAY Sandbox (thanh toán, nhận kết quả có kiểm tra chữ ký qua Return URL và IPN) và Ahamove
 > Staging (vận chuyển, nhận cập nhật qua webhook) — để chứng minh kiến trúc mở rộng được. Các adapter sandbox bật bằng
 > biến môi trường, không xử lý tiền thật; buổi trình diễn dùng chế độ mô phỏng để không phụ thuộc mạng.
 
@@ -77,8 +77,10 @@ hay xác minh chữ ký từ nhà cung cấp thực tế. Khi mở rộng, các 
 thay bằng:
 
 > Đồ án không tích hợp cổng thanh toán production và không xử lý tiền thật. Ngoài adapter mô phỏng, nhóm cài đặt
-> adapter VNPAY Sandbox: tạo URL thanh toán có chữ ký HMAC-SHA512, chỉ đổi trạng thái giao dịch khi nhận IPN hợp lệ
-> (đúng chữ ký, đúng số tiền, xử lý idempotent); trang Return chỉ dùng để chuyển hướng người dùng.
+> adapter VNPAY Sandbox: tạo URL thanh toán có chữ ký HMAC-SHA512, chỉ đổi trạng thái giao dịch khi nhận kết quả
+> hợp lệ (đúng chữ ký, đúng mã website, đúng số tiền) từ Return URL hoặc IPN. Hai đường này dùng chung một luồng xử lý
+> idempotent dưới khóa giao dịch nên mỗi giao dịch chỉ được ghi nhận một lần; tham số sai chữ ký chỉ được chuyển hướng,
+> không làm thay đổi đơn hàng. Nhờ vậy buổi demo trên máy cá nhân không cần mở đường hầm công khai cho IPN.
 
 **2d. Mục 2.5.3.3** (trang 24), câu cuối "Phiên bản đồ án không yêu cầu tạo vận đơn thật, gọi Tracking API hoặc nhận
 Webhook từ GHN, GHTK, GoShip hay nhà cung cấp 3PL khác." thay bằng:

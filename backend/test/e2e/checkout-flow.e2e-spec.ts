@@ -181,7 +181,7 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
       return body.data.id as string;
     }
 
-    it('tạo liên kết của chủ đơn; Return chỉ chuyển hướng; IPN hợp lệ xử lý đúng một lần', async () => {
+    it('tạo liên kết của chủ đơn; Return sai chữ ký không đổi đơn; IPN hợp lệ xử lý đúng một lần', async () => {
       const orderId = await placeVnpay();
       const urlPath = `/payments/${orderId}/vnpay-url`;
       await api('post', urlPath).expect(401);
@@ -194,10 +194,11 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
       expect(paymentUrl.searchParams.get('vnp_TxnRef')).toBe(orderId.replaceAll('-', ''));
 
       const valid = signedCallback(orderId);
-      const resultUrl = new URL((await api('get', '/payments/vnpay/return').query(valid).expect(302)).headers.location);
-      expect(resultUrl.origin).toBe('https://store.example.com');
-      expect(resultUrl.pathname).toBe('/checkout/result');
-      expect(resultUrl.searchParams.get('order')).toBe(orderId);
+      const forged = new URL(
+        (await api('get', '/payments/vnpay/return').query({ ...valid, vnp_Amount: '52000000' }).expect(302)).headers.location,
+      );
+      expect(forged.origin).toBe('https://store.example.com');
+      expect(forged.pathname).toBe('/orders');
       expect((await api('get', `/orders/${orderId}`, otherCustomer).expect(200)).body.data)
         .toMatchObject({ status: 'AWAITING_PAYMENT', payment: { method: 'VNPAY', status: 'PENDING' } });
       expect((await api('get', ipn).query({ ...valid, vnp_Amount: '52000000' }).expect(200)).body.RspCode).toBe('97');
@@ -218,6 +219,29 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
       expect(payment.vnpayTransactionNo).toBe(valid.vnp_TransactionNo);
       expect(payment.events.map(({ status }) => status)).toEqual(['PENDING', 'SUCCEEDED']);
       await api('post', urlPath, otherCustomer).expect(409);
+      // Return đến sau IPN: không ghi nhận lần hai.
+      await api('get', '/payments/vnpay/return').query(valid).expect(302);
+      expect(await db.paymentEvent.count({ where: { paymentId: payment.id } })).toBe(2);
+    });
+
+    it('Return có chữ ký hợp lệ ghi nhận thanh toán khi IPN không tới (không cần ngrok)', async () => {
+      const orderId = await placeVnpay();
+      const valid = signedCallback(orderId);
+      const resultUrl = new URL((await api('get', '/payments/vnpay/return').query(valid).expect(302)).headers.location);
+      expect(resultUrl.origin).toBe('https://store.example.com');
+      expect(resultUrl.pathname).toBe('/checkout/result');
+      expect(resultUrl.searchParams.get('order')).toBe(orderId);
+      expect((await api('get', `/orders/${orderId}`, otherCustomer).expect(200)).body.data)
+        .toMatchObject({ status: 'PROCESSING', payment: { method: 'VNPAY', status: 'SUCCEEDED' } });
+      // Tải lại trang Return và IPN đến muộn đều không ghi nhận lần hai.
+      await api('get', '/payments/vnpay/return').query(valid).expect(302);
+      expect((await api('get', ipn).query(valid).expect(200)).body.RspCode).toBe('02');
+      const payment = await db.payment.findUniqueOrThrow({
+        where: { masterOrderId: orderId },
+        include: { events: { orderBy: { id: 'asc' } } },
+      });
+      expect(payment.vnpayTransactionNo).toBe(valid.vnp_TransactionNo);
+      expect(payment.events.map(({ status }) => status)).toEqual(['PENDING', 'SUCCEEDED']);
     });
 
     it('IPN hủy đơn hoàn tồn kho và giữ giỏ hàng', async () => {

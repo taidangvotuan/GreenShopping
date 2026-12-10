@@ -191,9 +191,22 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  vnpayReturnUrl(query: Record<string, unknown>): string {
+  /**
+   * Trình duyệt quay về từ VNPAY. Return mang cùng bộ tham số có chữ ký HMAC như IPN, nên kết quả
+   * có chữ ký hợp lệ được ghi nhận ngay qua cùng luồng idempotent với IPN: demo trên máy cá nhân
+   * không cần đường hầm công khai (ngrok). IPN đến sau (nếu có) chỉ nhận RspCode 02.
+   */
+  async vnpayReturnUrl(query: Record<string, unknown>): Promise<string> {
     this.requireVnpay();
     const callback = this.vnpay.verifyCallback(query);
+    if (callback) {
+      try {
+        await this.applyVnpayCallback(callback);
+      } catch {
+        // Không chặn trình duyệt: trang kết quả vẫn tự cập nhật khi IPN tới.
+        this.logger.error('Không thể ghi nhận kết quả VNPAY Sandbox từ Return URL.');
+      }
+    }
     return this.vnpay.resultUrl(callback?.orderId);
   }
 
