@@ -14,6 +14,8 @@ import { GreenEvaluationService } from './green-evaluation/green-evaluation.serv
 import { GreenExpiryScheduler } from './green-evaluation/green-expiry.scheduler';
 import { GreenModerationController } from './moderation/green-moderation.controller';
 import { ProductModerationService } from './moderation/product-moderation.service';
+import { ProductImageFilesController } from './products/product-image-files.controller';
+import { ProductImageFilesService } from './products/product-image-files.service';
 import { ProductImagesService } from './products/product-images.service';
 import { ProductSearchService } from './products/product-search.service';
 import { ProductsController } from './products/products.controller';
@@ -44,6 +46,7 @@ import { ShopsService } from './shops/shops.service';
     SellerProductsController,
     SellerGreenDossierController,
     GreenDocumentsController,
+    ProductImageFilesController,
     ShopApprovalController,
   ],
   providers: [
@@ -59,6 +62,7 @@ import { ShopsService } from './shops/shops.service';
     CertificationModerationService,
     ProductModerationService,
     ProductImagesService,
+    ProductImageFilesService,
     SellerProductsService,
     ShopApprovalService,
     ShopOwnershipGuard,

@@ -14,6 +14,7 @@ import {
   certificationSubmitSchema,
   claimSubmitSchema,
   evidenceSubmitSchema,
+  todayInVietnam,
   type CertificationSubmitInput,
   type ClaimSubmitInput,
   type ClaimSubmitValues,
@@ -26,7 +27,7 @@ import type {
   EvidenceSubmission,
 } from '../types';
 import { DocumentSourceField, type DocumentMode } from './document-source-field';
-import { claimTypeLabels } from './green-status';
+import { claimTypeLabels, CRITERION_REQUIREMENT_NOTE } from './green-status';
 
 interface FormProps<T> {
   isPending?: boolean;
@@ -161,16 +162,25 @@ export function EvidenceSubmitForm({ isPending, error, onSubmit }: FormProps<Evi
         setDocumentMode('URL');
       }))}
     >
+      <p className="rounded-lg bg-gray-50 p-3 text-xs text-gray-700 sm:col-span-2">{CRITERION_REQUIREMENT_NOTE}</p>
       <Select label="Tiêu chí" required error={errors.criterionId?.message} {...register('criterionId')}>
         <option value="">— Chọn tiêu chí —</option>
         {criteria.data?.criteria.map((criterion) => (
           <option key={criterion.id} value={criterion.id}>
-            {criterion.name} · {criterion.weight}%{criterion.isRequired ? ' · bắt buộc' : ''}
+            {criterion.name} · {criterion.weight}% · {criterion.isRequired ? 'Bắt buộc' : 'Không bắt buộc (cộng điểm)'}
           </option>
         ))}
       </Select>
       <Input label="Nguồn phát hành" placeholder="Vd. SGS Việt Nam" error={errors.source?.message} {...register('source')} />
-      <Input label="Hiệu lực từ" type="date" required error={errors.validFrom?.message} {...register('validFrom')} />
+      <Input
+        label="Hiệu lực từ"
+        type="date"
+        required
+        min={todayInVietnam()}
+        hint="Từ hôm nay trở đi. Nếu chọn ngày sau, minh chứng được tính vào Green Score công bố từ ngày đó."
+        error={errors.validFrom?.message}
+        {...register('validFrom')}
+      />
       <Input label="Hiệu lực đến" type="date" required error={errors.validTo?.message} {...register('validTo')} />
       <div className="sm:col-span-2">
         <DocumentSourceField

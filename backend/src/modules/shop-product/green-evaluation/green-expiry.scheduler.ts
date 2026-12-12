@@ -1,13 +1,17 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
+import type { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { SHOP_PRODUCT_AUDIT, writeAudit } from '../shop-product.shared';
 import { GreenEvaluationService, lockProduct } from './green-evaluation.service';
+import { evidenceStartCutoff } from './green-score';
 
 export interface ExpirySweepResult {
   checkedAt: string;
   expiredCertifications: number;
   expiredEvidences: number;
+  /** Sản phẩm được tính lại vì minh chứng đã duyệt vừa đến ngày bắt đầu hiệu lực */
+  activatedProducts: number;
   reevaluatedProducts: number;
 }
 
@@ -17,6 +21,7 @@ const BATCH = 500;
 /**
  * FR-25 / UC-09 (System - Scheduler): định kỳ chuyển chứng nhận / minh chứng APPROVED đã quá hạn sang EXPIRED
  * (ẩn nhãn xanh tương ứng), rồi tính lại Green Score và tạo GreenEvaluation version mới (evaluated_by = NULL).
+ * Đồng thời tính lại sản phẩm có minh chứng APPROVED vừa đến ngày bắt đầu hiệu lực (Seller khai báo ngày tương lai).
  * Mỗi sản phẩm xử lý trong transaction riêng có khóa dòng product → không chen với lượt duyệt của Staff.
  */
 @Injectable()
@@ -67,6 +72,7 @@ export class GreenExpiryScheduler {
       checkedAt: now.toISOString(),
       expiredCertifications: 0,
       expiredEvidences: 0,
+      activatedProducts: 0,
       reevaluatedProducts: 0,
     };
     for (const productId of productIds) {
@@ -103,6 +109,67 @@ export class GreenExpiryScheduler {
       result.expiredEvidences += changed.evs;
       result.reevaluatedProducts += 1;
     }
+
+    for (const productId of await this.productsWithNewlyEffectiveEvidence(now)) {
+      const activated = await this.db.$transaction(async (tx) => {
+        await lockProduct(tx, productId);
+        // Kiểm tra lại trong khóa: Staff có thể vừa tính lại điểm của sản phẩm này
+        if (!(await this.productsWithNewlyEffectiveEvidence(now, productId, tx)).length) return false;
+        await this.evaluations.evaluate(
+          tx,
+          productId,
+          null,
+          now,
+          'Hệ thống: minh chứng đã duyệt đến ngày bắt đầu hiệu lực nên được tính vào Green Score.',
+        );
+        return true;
+      });
+      if (!activated) continue;
+      result.activatedProducts += 1;
+      result.reevaluatedProducts += 1;
+    }
     return result;
+  }
+
+  /**
+   * Sản phẩm có minh chứng APPROVED đã đến ngày bắt đầu hiệu lực, chưa hết hạn, nhưng phiên bản GreenEvaluation hiện
+   * hành được tính TRƯỚC ngày đó (00:00 giờ Việt Nam) → điểm công bố chưa tính minh chứng này. Sau khi tính lại,
+   * evaluated_at mới >= ngày bắt đầu nên mỗi minh chứng chỉ kích hoạt một lần. Sản phẩm chưa từng được đánh giá
+   * (đang trong lượt duyệt đầu) để lượt duyệt tự tính.
+   */
+  private async productsWithNewlyEffectiveEvidence(
+    now: Date,
+    productId?: string,
+    db: Prisma.TransactionClient | PrismaService = this.db,
+  ): Promise<string[]> {
+    const cutoff = evidenceStartCutoff(now);
+    const rows = await db.productGreenEvidence.findMany({
+      where: {
+        ...(productId && { productId }),
+        verificationStatus: 'APPROVED',
+        validFrom: { lte: cutoff },
+        validTo: { gt: now },
+        product: { greenEvaluations: { some: { status: { not: 'SUPERSEDED' } } } },
+      },
+      select: {
+        productId: true,
+        validFrom: true,
+        product: {
+          select: {
+            greenEvaluations: {
+              where: { status: { not: 'SUPERSEDED' } },
+              orderBy: { version: 'desc' },
+              take: 1,
+              select: { evaluatedAt: true },
+            },
+          },
+        },
+      },
+    });
+    const due = rows.filter((row) => {
+      const evaluatedAt = row.product.greenEvaluations[0]?.evaluatedAt;
+      return evaluatedAt !== undefined && evidenceStartCutoff(evaluatedAt).getTime() < row.validFrom.getTime();
+    });
+    return [...new Set(due.map((row) => row.productId))].sort().slice(0, BATCH);
   }
 }

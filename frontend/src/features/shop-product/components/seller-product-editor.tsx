@@ -1,5 +1,6 @@
 'use client';
 
+import { CheckCircle2, XCircle } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
@@ -60,6 +61,22 @@ function StatusPanel({ dossier }: { dossier: ProductDossier }) {
   const canToggle = product.status === 'ACTIVE' || product.status === 'HIDDEN';
   const canSubmit = product.status === 'DRAFT' || product.status === 'SUSPENDED';
   const error = actions.submit.error ?? actions.visibility.error ?? actions.remove.error;
+  const missingRequired = dossier.preview.projected.missingRequired;
+  // Điều kiện backend kiểm khi gửi duyệt (seller-products.service.ts) — hiện trước để Seller biết còn thiếu gì
+  const checklist = [
+    {
+      ok: Boolean(product.categoryId),
+      label: 'Đã chọn danh mục',
+      fix: 'Chọn ở mục "Thông tin sản phẩm" → Danh mục, rồi bấm "Lưu thay đổi".',
+    },
+    { ok: product.images.length > 0, label: 'Có ít nhất 1 ảnh sản phẩm', fix: 'Thêm ảnh ở mục "Thông tin sản phẩm".' },
+    {
+      ok: missingRequired.length === 0,
+      label: 'Có minh chứng cho mọi tiêu chí bắt buộc',
+      fix: `Còn thiếu: ${missingRequired.map((item) => item.name).join(', ')}.`,
+    },
+  ];
+  const ready = checklist.every((item) => item.ok);
 
   return (
     <section className={`${panel} space-y-3`} aria-labelledby="product-status-title">
@@ -87,9 +104,29 @@ function StatusPanel({ dossier }: { dossier: ProductDossier }) {
           Sản phẩm nháp chưa hiển thị với khách. Khai báo đủ minh chứng cho tiêu chí bắt buộc rồi gửi duyệt.
         </p>
       )}
+      {canSubmit && (
+        <div className="space-y-1 text-sm" aria-label="Điều kiện gửi duyệt">
+          <p className="font-medium">Điều kiện gửi duyệt</p>
+          <ul className="space-y-1">
+            {checklist.map((item) => (
+              <li key={item.label} className="flex items-start gap-2">
+                {item.ok ? (
+                  <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-primary-800" aria-label="Đã đạt" />
+                ) : (
+                  <XCircle className="mt-0.5 size-4 shrink-0 text-red-700" aria-label="Chưa đạt" />
+                )}
+                <span>
+                  {item.label}
+                  {!item.ok && <span className="block text-xs text-red-800">{item.fix}</span>}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <div className="flex flex-wrap gap-2">
         {canSubmit && (
-          <Button isLoading={actions.submit.isPending} onClick={() => actions.submit.mutate()}>
+          <Button isLoading={actions.submit.isPending} disabled={!ready} onClick={() => actions.submit.mutate()}>
             {product.status === 'SUSPENDED' ? 'Gửi duyệt lại' : 'Gửi duyệt'}
           </Button>
         )}

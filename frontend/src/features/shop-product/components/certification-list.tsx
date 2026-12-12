@@ -9,7 +9,7 @@ import type { ReviewDecision } from '../types';
 import type { CertificationRecord, ClaimRecord, EvidenceRecord } from '../types';
 import { CertificationDocument } from './certification-document';
 import { GreenDocumentLink } from './green-document-link';
-import { claimStatusMeta, claimTypeLabels, MetaBadge, verificationMeta } from './green-status';
+import { claimStatusMeta, claimTypeLabels, CriterionRequirementBadge, MetaBadge, verificationMeta } from './green-status';
 import { ReasonForm } from './reason-form';
 
 export type DossierTarget = 'certification' | 'evidence' | 'claim';
@@ -183,14 +183,18 @@ export function EvidenceRecords({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="font-semibold">
               {item.criterion.name}
-              {item.criterion.isRequired && <span className="ml-1 text-xs text-red-700">(bắt buộc)</span>}{' '}
+              <CriterionRequirementBadge required={item.criterion.isRequired} />{' '}
               <span className="font-normal text-gray-600">· bộ tiêu chí v{item.criterion.ruleVersion}</span>
             </p>
             <MetaBadge meta={verificationMeta[item.verificationStatus]} />
           </div>
           <p className="text-gray-700">
             {item.source && `${item.source} · `}Hiệu lực {formatDateOnly(item.validFrom)} – {formatDateOnly(item.validTo)}
-            {item.isExpired && <b className="text-red-700"> · đã quá hạn</b>} ·{' '}
+            {item.isExpired && <b className="text-red-700"> · đã quá hạn</b>}
+            {item.isUpcoming && !item.isExpired && (
+              <b className="text-blue-800"> · chưa đến ngày hiệu lực (tính điểm từ {formatDateOnly(item.validFrom)})</b>
+            )}{' '}
+            ·{' '}
             <GreenDocumentLink kind="evidence" id={item.id} url={item.documentUrl} mime={item.documentMime} />
           </p>
           {item.description && <p className="text-gray-700">{item.description}</p>}

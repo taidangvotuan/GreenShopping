@@ -116,7 +116,8 @@ export function useProductModeration() {
       onSuccess: async (result) => {
         await refresh();
         toast.success(
-          `Đã quét hồ sơ hết hạn: ${result.expiredCertifications} chứng nhận, ${result.expiredEvidences} minh chứng, tính lại ${result.reevaluatedProducts} sản phẩm`,
+          `Đã quét hồ sơ: ${result.expiredCertifications} chứng nhận và ${result.expiredEvidences} minh chứng hết hạn, ` +
+            `${result.activatedProducts} sản phẩm có minh chứng đến ngày hiệu lực, tính lại ${result.reevaluatedProducts} sản phẩm`,
         );
       },
     }),

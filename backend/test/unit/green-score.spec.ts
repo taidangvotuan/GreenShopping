@@ -88,6 +88,46 @@ describe('computeGreenScore — công thức Green Score (UC-09)', () => {
     expect(result.status).toBe('INCOMPLETE');
   });
 
+  it('điểm công bố: minh chứng đã duyệt chưa đến ngày hiệu lực không được tính nhưng có giải thích và startsOn', () => {
+    const result = computeGreenScore(
+      criteria,
+      [evidence('later', 'MATERIAL', 'APPROVED', day(31), day(400)), evidence('a1', 'PACKAGING')],
+      NOW,
+    );
+    expect(result).toMatchObject({ status: 'INCOMPLETE', score: null, missingRequired: [{ code: 'MATERIAL' }] });
+    expect(result.details.find((item) => item.code === 'MATERIAL')).toMatchObject({
+      score: 0,
+      evidenceId: null,
+      startsOn: '2026-12-31',
+      explanation: expect.stringContaining('chưa đến ngày hiệu lực (từ 31/12/2026)'),
+    });
+    expect(result.details.find((item) => item.code === 'PACKAGING')?.startsOn).toBeNull();
+    expect(result.explanation).toContain('Vật liệu tái chế (minh chứng có hiệu lực từ 31/12/2026)');
+  });
+
+  it('ngày bắt đầu hiệu lực tính theo lịch Việt Nam: ngày D có hiệu lực từ 00:00 giờ VN (17:00 UTC hôm trước)', () => {
+    const startsOnDec1 = [evidence('m', 'MATERIAL', 'APPROVED', day(1), day(400))]; // valid_from = 01/12/2026
+    expect(computeGreenScore(criteria, startsOnDec1, new Date('2026-11-30T16:59:59.000Z')).status).toBe('INCOMPLETE');
+    expect(computeGreenScore(criteria, startsOnDec1, new Date('2026-11-30T17:00:00.000Z')).status).toBe('PUBLISHED');
+  });
+
+  it('chế độ dự kiến tính cả minh chứng có ngày bắt đầu ở tương lai (chờ duyệt hoặc đã duyệt) và ghi startsOn', () => {
+    const result = computeGreenScore(
+      criteria,
+      [evidence('p-later', 'MATERIAL', 'PENDING', day(31), day(400)), evidence('a-later', 'CARBON', 'APPROVED', day(5), day(400))],
+      NOW,
+      { includePending: true },
+    );
+    expect(result).toMatchObject({ status: 'PUBLISHED', score: 70, missingRequired: [] });
+    expect(result.details.find((item) => item.code === 'MATERIAL')).toMatchObject({
+      pending: true,
+      evidenceId: 'p-later',
+      startsOn: '2026-12-31',
+      explanation: expect.stringContaining('được tính vào Green Score công bố từ 31/12/2026'),
+    });
+    expect(result.details.find((item) => item.code === 'CARBON')).toMatchObject({ evidenceId: 'a-later', startsOn: '2026-12-05' });
+  });
+
   it('chế độ dự kiến (includePending) coi minh chứng PENDING còn hạn là đạt và đánh dấu pending', () => {
     const result = computeGreenScore(
       criteria,

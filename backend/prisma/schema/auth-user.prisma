@@ -41,6 +41,7 @@ model User {
   updatedGreenPointRules GreenPointRule[]       @relation("GreenPointRuleUpdatedBy")
   requestedRefunds       Refund[]               @relation("RefundRequestedBy")
   processedRefunds       Refund[]               @relation("RefundProcessedBy")
+  uploadedProductImages  ProductImageFile[]     @relation("ProductImageFileUploadedBy")
 
   @@map("user")
 }

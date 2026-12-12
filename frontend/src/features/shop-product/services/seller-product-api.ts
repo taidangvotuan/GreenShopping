@@ -15,6 +15,7 @@ import type {
   ProductDossier,
   ProductInput,
   SellerProduct,
+  UploadedProductImage,
 } from '../types';
 import { query } from './green-evaluation-api';
 
@@ -57,6 +58,16 @@ export const sellerProductApi = {
     apiRequest<{ product: SellerProduct; projected: GreenScoreResult }>('post', `/seller/products/${productId}/submit`),
   preview: (productId: string) =>
     apiRequest<GreenScorePreview>('get', `/seller/products/${productId}/green-score-preview`),
+  /** Tải một ảnh sản phẩm từ máy (trường `image`); không gắn với sản phẩm nào cho tới khi lưu `images`. */
+  uploadImage: async (file: File) => {
+    const form = new FormData();
+    form.set('image', file);
+    const response = await apiClient.post<ApiSuccessResponse<UploadedProductImage>>('/seller/product-images', form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 60_000,
+    });
+    return response.data.data;
+  },
 
   submitCertification: async (productId: string, { document, documentUrl, ...fields }: CertificationSubmission) => {
     const endpoint = `/seller/products/${productId}/certifications`;

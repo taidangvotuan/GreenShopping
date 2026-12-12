@@ -13,7 +13,8 @@ import {
   type GreenScorePreview,
 } from '../green-evaluation/green-evaluation.service';
 import { GREEN_SCORE_GUIDANCE } from '../green-evaluation/green-score-rubric';
-import { criterionWeightedScore } from '../green-evaluation/green-score';
+import { criterionWeightedScore, hasStarted } from '../green-evaluation/green-score';
+import { todayInVietnam } from '../../auth-user/auth/auth.constants';
 import {
   decimalToNumber,
   isAdmin,
@@ -104,6 +105,8 @@ export type EvidenceItem = Omit<EvidenceRow, 'validFrom' | 'validTo'> & {
   /** URL: mở documentUrl; FILE: tải qua GET /green-documents/evidences/:id (documentMime cho biết PDF hay ảnh) */
   documentType: 'URL' | 'FILE';
   isExpired: boolean;
+  /** Chưa đến ngày valid_from (theo lịch Việt Nam): chưa được tính vào Green Score công bố */
+  isUpcoming: boolean;
   scoreGuidance: string | null;
 };
 
@@ -121,6 +124,7 @@ export const toEvidenceItem = (row: EvidenceRow, now: Date): EvidenceItem => ({
   validTo: toDateOnly(row.validTo),
   documentType: row.documentUrl === null ? 'FILE' : 'URL',
   isExpired: row.validTo.getTime() <= now.getTime(),
+  isUpcoming: !hasStarted(row, now),
   scoreGuidance: Object.hasOwn(GREEN_SCORE_GUIDANCE, row.criterion.code)
     ? GREEN_SCORE_GUIDANCE[row.criterion.code] ?? null
     : null,
@@ -430,6 +434,11 @@ export class GreenDossierService {
     if (!document) throw new BadRequestException('Cần một tài liệu minh chứng: URL hoặc tệp PDF/ảnh.');
     const validFrom = parseDateOnly(dto.validFrom)!;
     const validTo = parseDateOnly(dto.validTo)!;
+    // Ngày bắt đầu hiệu lực: từ hôm nay (giờ Việt Nam) trở đi; ngày tương lai thì minh chứng được tính vào điểm
+    // công bố từ ngày đó (tác vụ định kỳ tự tính lại), điểm dự kiến tính ngay.
+    if (dto.validFrom < todayInVietnam(now)) {
+      throw new BadRequestException('Ngày bắt đầu hiệu lực phải từ hôm nay trở đi');
+    }
     if (validTo <= validFrom) throw new BadRequestException('Ngày hết hiệu lực phải sau ngày bắt đầu');
     if (validTo.getTime() <= now.getTime()) {
       throw new BadRequestException('Minh chứng đã hết hiệu lực, không thể khai báo');

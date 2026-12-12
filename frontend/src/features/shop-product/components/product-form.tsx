@@ -48,6 +48,7 @@ export function ProductForm({
     control,
     handleSubmit,
     reset,
+    setValue,
     formState: { errors, isDirty },
   } = useForm<ProductFormInput, unknown, ProductFormValues>({
     resolver: zodResolver(productSchema),
@@ -128,7 +129,13 @@ export function ProductForm({
             ))}
           </Select>
         </div>
-        <ProductImageUploader control={control} register={register} errors={errors} disabled={disabled} />
+        <ProductImageUploader
+          control={control}
+          register={register}
+          setValue={setValue}
+          errors={errors}
+          disabled={disabled}
+        />
       </fieldset>
       <ErrorMessage error={error} />
       {!disabled && (

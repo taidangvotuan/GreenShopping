@@ -21,6 +21,8 @@ const optionalUrl = z
 const dateField = (label: string) =>
   z.string().regex(DATE_REGEX, `Vui lòng chọn ${label}`);
 const todayIso = () => new Date().toISOString().slice(0, 10);
+/** Hôm nay theo giờ Việt Nam (YYYY-MM-DD) — khớp todayInVietnam() của backend. */
+export const todayInVietnam = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date());
 
 /** '' → undefined trước khi gửi API (trường tùy chọn). */
 export const blankToUndefined = <T extends Record<string, unknown>>(values: T): T =>
@@ -76,6 +78,24 @@ export const productSchema = z.object({
 });
 export type ProductFormInput = z.input<typeof productSchema>;
 export type ProductFormValues = z.output<typeof productSchema>;
+
+/** Ảnh sản phẩm tải từ máy — khớp product-image-files.service.ts (backend kiểm lại bằng chữ ký tệp). */
+export const PRODUCT_IMAGE_ACCEPT = 'image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp';
+const MAX_PRODUCT_IMAGE_BYTES = 5 * 1024 * 1024;
+const UPLOADED_IMAGE_URL = /^\/api\/product-images\/[0-9a-f-]{36}$/i;
+
+/** Đường dẫn ảnh do backend cấp sau khi tải lên (`/api/product-images/<id>`). */
+export const isUploadedImageUrl = (url: string) => UPLOADED_IMAGE_URL.test(url.trim());
+
+/** Kiểm tra nhanh trước khi tải lên; trả về thông báo lỗi hoặc null. */
+export function productImageFileError(file: File): string | null {
+  if (!/\.(jpe?g|png|webp)$/i.test(file.name) && !/^image\/(jpeg|png|webp)$/.test(file.type)) {
+    return 'Chỉ nhận ảnh JPG, PNG hoặc WebP';
+  }
+  if (file.size === 0) return 'Tệp ảnh trống';
+  if (file.size > MAX_PRODUCT_IMAGE_BYTES) return 'Ảnh tối đa 5 MiB';
+  return null;
+}
 
 // ---- UC-10: danh mục
 export const categorySchema = z.object({
@@ -204,6 +224,10 @@ export const evidenceSubmitSchema = z
     validTo: dateField('ngày hết hiệu lực'),
   })
   .refine((value) => Boolean(value.documentUrl) !== Boolean(value.document), { path: ['documentUrl'], message: ONE_DOCUMENT })
+  .refine((value) => value.validFrom >= todayInVietnam(), {
+    path: ['validFrom'],
+    message: 'Ngày bắt đầu hiệu lực phải từ hôm nay trở đi',
+  })
   .refine((value) => value.validTo > value.validFrom, { path: ['validTo'], message: 'Ngày hết hiệu lực phải sau ngày bắt đầu' })
   .refine((value) => value.validTo > todayIso(), { path: ['validTo'], message: 'Minh chứng đã hết hiệu lực' });
 export type EvidenceSubmitInput = z.input<typeof evidenceSubmitSchema>;

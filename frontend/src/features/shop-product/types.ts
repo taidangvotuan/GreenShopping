@@ -295,6 +295,14 @@ export interface SellerProduct {
   pending: { certifications: number; evidences: number; claims: number };
 }
 
+/** POST /seller/product-images — `url` dùng trực tiếp trong ProductInput.images */
+export interface UploadedProductImage {
+  id: string;
+  url: string;
+  mime: 'image/jpeg' | 'image/png' | 'image/webp';
+  byteSize: number;
+}
+
 export interface ProductInput {
   name?: string;
   description?: string;
@@ -350,6 +358,8 @@ export interface EvidenceRecord {
   criterion: { id: string; code: string; name: string; ruleVersion: number; isActive: boolean; isRequired: boolean };
   reviewedBy: UserRef | null;
   isExpired: boolean;
+  /** Chưa đến ngày bắt đầu hiệu lực: chưa được tính vào Green Score công bố */
+  isUpcoming: boolean;
 }
 
 export interface ClaimRecord {
@@ -380,6 +390,8 @@ export interface CriterionScore {
   weightedScore: number;
   evidenceId: string | null;
   pending: boolean;
+  /** YYYY-MM-DD khi minh chứng của tiêu chí chưa đến ngày bắt đầu hiệu lực */
+  startsOn: string | null;
   explanation: string;
 }
 
@@ -552,5 +564,7 @@ export interface ExpirySweepResult {
   checkedAt: string;
   expiredCertifications: number;
   expiredEvidences: number;
+  /** Sản phẩm được tính lại vì minh chứng đã duyệt vừa đến ngày bắt đầu hiệu lực */
+  activatedProducts: number;
   reevaluatedProducts: number;
 }

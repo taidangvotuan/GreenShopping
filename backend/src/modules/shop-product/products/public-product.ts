@@ -1,5 +1,5 @@
 import type { GreenEvaluationStatus, Prisma } from '../../../generated/prisma/client';
-import { criterionWeightedScore } from '../green-evaluation/green-score';
+import { criterionWeightedScore, evidenceStartCutoff } from '../green-evaluation/green-score';
 
 /**
  * Quy tắc hiển thị công khai — dùng chung cho danh sách, chi tiết và thả tim:
@@ -46,11 +46,11 @@ export const productCardSelect = (now: Date) =>
     },
   }) satisfies Prisma.ProductSelect;
 
-/** Minh chứng công khai: APPROVED và đang trong thời hạn hiệu lực (valid_from <= now < valid_to). */
+/** Minh chứng công khai: APPROVED và đang trong thời hạn hiệu lực (đã đến ngày valid_from theo giờ VN, now < valid_to). */
 export const validEvidenceWhere = (now: Date) =>
   ({
     verificationStatus: 'APPROVED',
-    validFrom: { lte: now },
+    validFrom: { lte: evidenceStartCutoff(now) },
     validTo: { gt: now },
   }) satisfies Prisma.ProductGreenEvidenceWhereInput;
 

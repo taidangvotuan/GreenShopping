@@ -1,7 +1,8 @@
-import { CheckCircle2, CircleMinus, Clock, XCircle } from 'lucide-react';
+import { CalendarClock, CheckCircle2, CircleMinus, Clock, XCircle } from 'lucide-react';
+import { formatDateOnly } from '../../../shared/utils/date.util';
 import { dateTime, panel } from '../../cart-order/components/checkout-summary';
 import type { EvaluationRecord, GreenScorePreview, GreenScoreResult } from '../types';
-import { evaluationMeta, MetaBadge } from './green-status';
+import { CRITERION_REQUIREMENT_NOTE, CriterionRequirementBadge, evaluationMeta, MetaBadge } from './green-status';
 
 const formatScore = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
 
@@ -34,9 +35,10 @@ export function GreenScorePreviewCard({ preview }: { preview: GreenScorePreview 
         </h2>
         <p className="text-sm text-gray-600">
           {preview.ruleVersion ? `Theo bộ tiêu chí phiên bản ${preview.ruleVersion}. ` : ''}
-          Minh chứng đang chờ duyệt được tính theo mức tối đa để xem trước. Điểm công bố dựa trên điểm kiểm duyệt và
-          chứng nhận hợp lệ.
+          Minh chứng đang chờ duyệt được tính theo mức tối đa để xem trước, kể cả minh chứng có ngày bắt đầu hiệu lực ở
+          tương lai. Điểm công bố dựa trên điểm kiểm duyệt và chỉ tính minh chứng đã đến ngày hiệu lực.
         </p>
+        <p className="mt-2 text-xs text-gray-600">{CRITERION_REQUIREMENT_NOTE}</p>
       </header>
       {projected.details.length === 0 ? (
         <p className="text-sm text-gray-600">{projected.explanation}</p>
@@ -55,7 +57,9 @@ export function GreenScorePreviewCard({ preview }: { preview: GreenScorePreview 
           <ul className="divide-y divide-gray-100 text-sm">
             {projected.details.map((item) => (
               <li key={item.criterionId} className="flex items-start gap-2 py-2">
-                {item.pending ? (
+                {item.startsOn ? (
+                  <CalendarClock className="mt-0.5 size-4 shrink-0 text-blue-800" aria-label="Chưa đến ngày hiệu lực" />
+                ) : item.pending ? (
                   <Clock className="mt-0.5 size-4 shrink-0 text-amber-700" aria-label="Chờ duyệt" />
                 ) : item.result === 'PASS' ? (
                   <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-primary-800" aria-label="Đạt" />
@@ -67,9 +71,14 @@ export function GreenScorePreviewCard({ preview }: { preview: GreenScorePreview 
                 <div className="min-w-0 flex-1">
                   <p className="font-medium">
                     {item.name}
-                    {item.isRequired && <span className="ml-1 text-xs text-red-700">(bắt buộc)</span>}
+                    <CriterionRequirementBadge required={item.isRequired} />
                     <span className="ml-1 text-gray-600">· {formatScore.format(item.weight)}%</span>
                   </p>
+                  {item.startsOn && (
+                    <p className="text-xs font-medium text-blue-800">
+                      Có hiệu lực từ {formatDateOnly(item.startsOn)} — được tính vào Green Score công bố từ ngày này.
+                    </p>
+                  )}
                   <p className="tabular-nums text-gray-700">
                     {formatScore.format(item.score)}/100 · Đóng góp {formatScore.format(item.weightedScore)} điểm
                   </p>

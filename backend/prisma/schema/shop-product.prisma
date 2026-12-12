@@ -171,6 +171,23 @@ model ProductImage {
   @@map("product_image")
 }
 
+/// Ảnh sản phẩm Seller tải lên từ máy: JPEG/PNG/WebP tối đa 5 MiB, loại tệp xác định bằng chữ ký đầu tệp.
+/// Công khai qua GET /api/product-images/:id; product_image.image_url lưu đường dẫn "/api/product-images/<id>"
+/// nên bảng product_image và ảnh chụp trong order_item giữ nguyên. Nội dung không bao giờ sửa (mỗi lần tải một id).
+model ProductImageFile {
+  id           String   @id @default(uuid()) @map("image_file_id") @db.Char(36)
+  uploadedById String   @map("uploaded_by") @db.Char(36)
+  mime         String   @db.VarChar(20)
+  byteSize     Int      @map("byte_size")
+  data         Bytes    @db.MediumBlob
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+
+  uploadedBy User @relation("ProductImageFileUploadedBy", fields: [uploadedById], references: [id], onDelete: Restrict)
+
+  @@index([uploadedById, createdAt])
+  @@map("product_image_file")
+}
+
 /// Loại chứng nhận (FSC, GRS, Organic, ISO 14001...). UC-20: thêm/sửa/ngưng sử dụng (is_active);
 /// không xóa loại đang được sản phẩm tham chiếu (FK RESTRICT); tên và mã chuẩn không trùng.
 model Certification {

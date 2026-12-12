@@ -13,6 +13,9 @@ process.env.NODE_ENV = 'test';
 type Method = 'get' | 'post' | 'patch' | 'put' | 'delete';
 const DAY = 86_400_000;
 const dateOnly = (offsetDays: number) => new Date(Date.now() + offsetDays * DAY).toISOString().slice(0, 10);
+/** Ngày theo lịch Việt Nam (khớp luật "ngày bắt đầu hiệu lực của minh chứng từ hôm nay trở đi") */
+const vnDate = (offsetDays: number) =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(Date.now() + offsetDays * DAY));
 
 /**
  * Luồng khép kín Phase 1 (UC-10 → UC-20 → UC-15 → UC-11 → UC-09 → UC-22) chạy HOÀN TOÀN qua API trên DB test,
@@ -138,6 +141,7 @@ describe('Kiểm duyệt xanh & quản lý danh mục — luồng khép kín (e2
       }
       await db.auditLog.deleteMany({ where: { actorUserId: { in: userIds } } });
       await db.auditLog.deleteMany({ where: { entityId: { in: [...userIds, ...shopIds, productId].filter(Boolean) } } });
+      await db.productImageFile.deleteMany({ where: { uploadedById: { in: userIds } } });
       await db.user.deleteMany({ where: { id: { in: userIds } } });
     } finally {
       await app?.close();
@@ -325,7 +329,7 @@ describe('Kiểm duyệt xanh & quản lý danh mục — luồng khép kín (e2
           criterionId: criterion[key],
           documentUrl: `https://example.com/${key.toLowerCase()}.pdf`,
           source: 'SGS Việt Nam',
-          validFrom: dateOnly(-10),
+          validFrom: vnDate(0),
           validTo: dateOnly(200),
         });
       item.material = (await evidence('MATERIAL').expect(201)).body.data.id;
@@ -418,7 +422,7 @@ describe('Kiểm duyệt xanh & quản lý danh mục — luồng khép kín (e2
         .send({
           criterionId: criterion.PACKAGING,
           documentUrl: 'https://example.com/packaging-v2.pdf',
-          validFrom: dateOnly(-1),
+          validFrom: vnDate(0),
           validTo: dateOnly(300),
         })
         .expect(201);
@@ -511,7 +515,7 @@ describe('Kiểm duyệt xanh & quản lý danh mục — luồng khép kín (e2
       // Minh chứng bắt buộc đã EXPIRED → phải nộp lại trước khi gửi duyệt
       await api('post', `/seller/products/${productId}/submit`, seller).expect(400);
       const renewed = await api('post', `/seller/products/${productId}/evidences`, seller)
-        .send({ criterionId: criterion.MATERIAL, documentUrl: 'https://example.com/material-v2.pdf', validFrom: dateOnly(-1), validTo: dateOnly(400) })
+        .send({ criterionId: criterion.MATERIAL, documentUrl: 'https://example.com/material-v2.pdf', validFrom: vnDate(0), validTo: dateOnly(400) })
         .expect(201);
       expect((await api('post', `/seller/products/${productId}/submit`, seller).expect(200)).body.data.product.status).toBe(
         'PENDING_REVIEW',
@@ -553,7 +557,7 @@ describe('Kiểm duyệt xanh & quản lý danh mục — luồng khép kín (e2
     const evidenceForm = () =>
       api('post', `/seller/products/${docProductId}/evidences`, seller).field({
         criterionId,
-        validFrom: dateOnly(-1),
+        validFrom: vnDate(0),
         validTo: dateOnly(200),
       });
 
@@ -601,7 +605,7 @@ describe('Kiểm duyệt xanh & quản lý danh mục — luồng khép kín (e2
       expect(webpEvidence.body.data.documentMime).toBe('image/webp');
       await api('delete', `/seller/products/${docProductId}/evidences/${webpEvidence.body.data.id as string}`, seller).expect(200);
       const viaUrl = await api('post', `/seller/products/${docProductId}/evidences`, seller)
-        .send({ criterionId, documentUrl: 'https://example.com/r.pdf', validFrom: dateOnly(-1), validTo: dateOnly(200) })
+        .send({ criterionId, documentUrl: 'https://example.com/r.pdf', validFrom: vnDate(0), validTo: dateOnly(200) })
         .expect(201);
       expect(viaUrl.body.data).toMatchObject({ documentType: 'URL', documentMime: null });
       await api('get', `/green-documents/evidences/${viaUrl.body.data.id as string}`, seller).expect(404);
@@ -634,6 +638,152 @@ describe('Kiểm duyệt xanh & quản lý danh mục — luồng khép kín (e2
 
       const noEvidence = await api('post', claimPath, seller).send(fields).expect(201);
       expect(noEvidence.body.data).toMatchObject({ evidenceUrl: null, evidenceMime: null });
+    });
+  });
+
+  // ------------------------------------------------------------------ Ngày bắt đầu hiệu lực của minh chứng
+  describe('UC-11 — ngày bắt đầu hiệu lực của minh chứng: từ hôm nay trở đi, ngày tương lai tính điểm từ ngày đó', () => {
+    let laterProductId = '';
+    let laterEvidenceId = '';
+    const startsOn = vnDate(30);
+    const laterDossier = async () => (await api('get', `/seller/products/${laterProductId}`, seller).expect(200)).body.data;
+
+    beforeAll(async () => {
+      const created = await api('post', `/seller/shops/${shopId}/products`, seller)
+        .send({
+          name: `Hộp cơm tre ${run}`,
+          description: 'Hộp cơm làm từ sợi tre.',
+          price: 120000,
+          stock: 10,
+          categoryId: childCategoryId,
+          images: ['/shopping/lunchbox.png'],
+        })
+        .expect(201);
+      laterProductId = created.body.data.id;
+    });
+
+    it('ngày bắt đầu trước hôm nay (giờ Việt Nam) → 400; không tạo hồ sơ', async () => {
+      const res = await api('post', `/seller/products/${laterProductId}/evidences`, seller)
+        .send({ criterionId: criterion.MATERIAL, documentUrl: 'https://example.com/old.pdf', validFrom: vnDate(-1), validTo: dateOnly(200) })
+        .expect(400);
+      expect(res.body.message).toContain('từ hôm nay trở đi');
+      expect(await db.productGreenEvidence.count({ where: { productId: laterProductId } })).toBe(0);
+    });
+
+    it('ngày tương lai: điểm dự kiến tính ngay, gửi duyệt được; điểm công bố chưa tính cho tới ngày hiệu lực', async () => {
+      const created = await api('post', `/seller/products/${laterProductId}/evidences`, seller)
+        .send({ criterionId: criterion.MATERIAL, documentUrl: 'https://example.com/later.pdf', validFrom: startsOn, validTo: dateOnly(400) })
+        .expect(201);
+      laterEvidenceId = created.body.data.id;
+      expect(created.body.data).toMatchObject({ validFrom: startsOn, isUpcoming: true, isExpired: false });
+
+      const preview = (await api('get', `/seller/products/${laterProductId}/green-score-preview`, seller).expect(200)).body.data;
+      expect(preview.projected).toMatchObject({ status: 'PUBLISHED', weightedScore: 40, missingRequired: [] });
+      expect(preview.projected.details).toContainEqual(
+        expect.objectContaining({ evidenceId: laterEvidenceId, pending: true, startsOn }),
+      );
+      await api('post', `/seller/products/${laterProductId}/submit`, seller).expect(200);
+
+      const reviewed = await api('patch', `/green-moderation/evidences/${laterEvidenceId}`, staff)
+        .send({ decision: 'APPROVED' })
+        .expect(200);
+      expect(reviewed.body.data.round).toMatchObject({
+        completed: true,
+        productStatus: 'ACTIVE',
+        evaluation: { version: 1, status: 'INCOMPLETE', score: null },
+      });
+      const own = await laterDossier();
+      expect(own.preview.current.details).toContainEqual(
+        expect.objectContaining({ evidenceId: null, startsOn, explanation: expect.stringContaining('chưa đến ngày hiệu lực') }),
+      );
+      expect(own.evaluations[0].explanation).toContain('minh chứng có hiệu lực từ');
+      const detail = (await api('get', `/products/${laterProductId}`).expect(200)).body.data;
+      expect(detail.greenEvidences).toEqual([]);
+    });
+
+    it('đến ngày hiệu lực: tác vụ định kỳ tự tính lại đúng một lần → PUBLISHED (evaluated_by NULL)', async () => {
+      // Giả lập thời gian trôi qua: ngày bắt đầu về hôm nay, lùi mốc đánh giá hiện hành về trước ngày đó
+      await db.productGreenEvidence.update({
+        where: { id: laterEvidenceId },
+        data: { validFrom: new Date(`${vnDate(0)}T00:00:00.000Z`) },
+      });
+      await db.greenEvaluation.updateMany({
+        where: { productId: laterProductId, status: { not: 'SUPERSEDED' } },
+        data: { evaluatedAt: new Date(Date.now() - 2 * DAY) },
+      });
+
+      const sweep = (await api('post', '/green-moderation/expiry-sweep', staff).expect(200)).body.data;
+      expect(sweep.activatedProducts).toBeGreaterThanOrEqual(1);
+      const own = await laterDossier();
+      expect(own.evaluations[0]).toMatchObject({ version: 2, status: 'PUBLISHED', score: 40, evaluatedBy: null });
+      expect(own.evidences[0]).toMatchObject({ id: laterEvidenceId, isUpcoming: false });
+
+      await api('post', '/green-moderation/expiry-sweep', staff).expect(200);
+      expect((await laterDossier()).evaluations[0].version).toBe(2);
+    });
+  });
+
+  // ------------------------------------------------------------------ Ảnh sản phẩm tải lên từ máy
+  describe('UC-11 — ảnh sản phẩm tải lên từ máy (công khai)', () => {
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64, 7)]);
+    const webp = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WEBPVP8 '), Buffer.alloc(16, 3)]);
+    const pdf = Buffer.from('%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n');
+    let uploadedUrl = '';
+
+    const upload = (token?: string) => api('post', '/seller/product-images', token);
+    const fetchImage = (path: string) =>
+      api('get', path)
+        .buffer(true)
+        .parse((response, done) => {
+          const chunks: Buffer[] = [];
+          response.on('data', (chunk: Buffer) => chunks.push(chunk));
+          response.on('end', () => done(null, Buffer.concat(chunks)));
+        });
+
+    it('Seller tải ảnh → nhận url /api/product-images/:id; ai cũng xem được, cache lâu dài, nhúng được từ frontend', async () => {
+      await upload().attach('image', png, 'a.png').expect(401);
+      await upload(customer).attach('image', png, 'a.png').expect(403);
+
+      const res = await upload(seller).attach('image', png, 'anh-san-pham.jpg').expect(201);
+      const id = res.body.data.id as string;
+      uploadedUrl = res.body.data.url as string;
+      expect(res.body.data).toEqual({ id, url: `/api/product-images/${id}`, mime: 'image/png', byteSize: png.length });
+
+      const image = await fetchImage(`/product-images/${id}`)
+        .expect('Content-Type', /image\/png/)
+        .expect('Cache-Control', /immutable/)
+        .expect('Cross-Origin-Resource-Policy', 'cross-origin')
+        .expect('X-Content-Type-Options', 'nosniff')
+        .expect(200);
+      expect(image.body).toEqual(png);
+      await api('get', `/product-images/${randomUUID()}`).expect(404);
+
+      const other = await upload(seller).attach('image', webp, 'b.webp').expect(201);
+      expect(other.body.data.mime).toBe('image/webp');
+    });
+
+    it('thiếu tệp, PDF, tệp không phải ảnh → 400; quá 5 MiB → 413; không lưu gì', async () => {
+      const before = await db.productImageFile.count();
+      await upload(seller).expect(400);
+      await upload(seller).attach('image', pdf, 'a.pdf').expect(400);
+      await upload(seller).attach('image', Buffer.from('không phải ảnh'), 'fake.png').expect(400);
+      await upload(seller).attach('image', Buffer.concat([png, Buffer.alloc(5 * 1024 * 1024)]), 'large.png').expect(413);
+      expect(await db.productImageFile.count()).toBe(before);
+    });
+
+    it('dùng url ảnh tải lên khi tạo / sửa sản phẩm; url ảnh tải lên không tồn tại → 400', async () => {
+      const created = await api('post', `/seller/shops/${shopId}/products`, seller)
+        .send({ name: `Ống hút tre ${run}`, description: 'Ống hút tre.', price: 30000, stock: 50, images: [uploadedUrl, '/shopping/straw.png'] })
+        .expect(201);
+      expect(created.body.data.imageUrl).toBe(uploadedUrl);
+
+      const missing = `/api/product-images/${randomUUID()}`;
+      const res = await api('patch', `/seller/products/${created.body.data.id as string}`, seller)
+        .send({ images: [missing] })
+        .expect(400);
+      expect(res.body.message).toContain('tải lại ảnh');
+      const own = (await api('get', `/seller/products/${created.body.data.id as string}`, seller).expect(200)).body.data;
+      expect(own.product.images.map((row: { imageUrl: string }) => row.imageUrl)).toEqual([uploadedUrl, '/shopping/straw.png']);
     });
   });
 
