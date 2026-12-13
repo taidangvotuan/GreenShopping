@@ -9,11 +9,9 @@ import { cn } from '../../../shared/utils/cn.util';
 import { formatVnd } from '../../../shared/utils/currency.util';
 import type { ManagedRefund, RefundStatus } from '../../cart-order/types';
 import { refundApi, refundsKey } from '../services/refund-api';
+import { formatDateTime } from '../../../shared/utils/date.util';
 
-const dateTime = (value: string) =>
-  new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short' }).format(
-    new Date(value),
-  );
+const dateTime = formatDateTime;
 
 /**
  * UC-19 — Admin xử lý hoàn tiền cho đơn con đã trả online rồi bị hủy. Ranh giới demo/tiền thật: hệ thống KHÔNG gọi

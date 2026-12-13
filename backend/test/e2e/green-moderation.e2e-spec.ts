@@ -13,7 +13,7 @@ process.env.NODE_ENV = 'test';
 type Method = 'get' | 'post' | 'patch' | 'put' | 'delete';
 const DAY = 86_400_000;
 const dateOnly = (offsetDays: number) => new Date(Date.now() + offsetDays * DAY).toISOString().slice(0, 10);
-/** Ngày theo lịch Việt Nam (khớp luật "ngày bắt đầu hiệu lực của minh chứng từ hôm nay trở đi") */
+/** Ngày theo lịch Việt Nam (ngày bắt đầu hiệu lực của minh chứng tính từ 00:00 giờ Việt Nam) */
 const vnDate = (offsetDays: number) =>
   new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(Date.now() + offsetDays * DAY));
 
@@ -642,7 +642,7 @@ describe('Kiểm duyệt xanh & quản lý danh mục — luồng khép kín (e2
   });
 
   // ------------------------------------------------------------------ Ngày bắt đầu hiệu lực của minh chứng
-  describe('UC-11 — ngày bắt đầu hiệu lực của minh chứng: từ hôm nay trở đi, ngày tương lai tính điểm từ ngày đó', () => {
+  describe('UC-11 — ngày bắt đầu hiệu lực tự do: quá khứ tính ngay, tương lai tính điểm công bố từ ngày đó', () => {
     let laterProductId = '';
     let laterEvidenceId = '';
     const startsOn = vnDate(30);
@@ -662,12 +662,28 @@ describe('Kiểm duyệt xanh & quản lý danh mục — luồng khép kín (e2
       laterProductId = created.body.data.id;
     });
 
-    it('ngày bắt đầu trước hôm nay (giờ Việt Nam) → 400; không tạo hồ sơ', async () => {
-      const res = await api('post', `/seller/products/${laterProductId}/evidences`, seller)
-        .send({ criterionId: criterion.MATERIAL, documentUrl: 'https://example.com/old.pdf', validFrom: vnDate(-1), validTo: dateOnly(200) })
-        .expect(400);
-      expect(res.body.message).toContain('từ hôm nay trở đi');
-      expect(await db.productGreenEvidence.count({ where: { productId: laterProductId } })).toBe(0);
+    it('ngày bắt đầu ở quá khứ và ngày cấp chứng nhận ở tương lai đều được nhận (ngày bắt đầu tự do)', async () => {
+      const past = await api('post', `/seller/products/${laterProductId}/evidences`, seller)
+        .send({ criterionId: criterion.PACKAGING, documentUrl: 'https://example.com/old.pdf', validFrom: vnDate(-400), validTo: dateOnly(200) })
+        .expect(201);
+      expect(past.body.data).toMatchObject({ isUpcoming: false, isExpired: false });
+      const preview = (await api('get', `/seller/products/${laterProductId}/green-score-preview`, seller).expect(200)).body.data;
+      expect(preview.projected.details).toContainEqual(
+        expect.objectContaining({ evidenceId: past.body.data.id, startsOn: null, weightedScore: 40 }),
+      );
+
+      const cert = await api('post', `/seller/products/${laterProductId}/certifications`, seller)
+        .send({
+          certificationId: certificationTypeId,
+          certificateNumber: `FSC-${RUN}-LATER`,
+          issuedAt: dateOnly(10),
+          expiresAt: dateOnly(400),
+          documentUrl: 'https://example.com/fsc-later.pdf',
+        })
+        .expect(201);
+      // Dọn để lượt duyệt ở bước sau chỉ còn minh chứng tiêu chí bắt buộc
+      await api('delete', `/seller/products/${laterProductId}/evidences/${past.body.data.id as string}`, seller).expect(200);
+      await api('delete', `/seller/products/${laterProductId}/certifications/${cert.body.data.id as string}`, seller).expect(200);
     });
 
     it('ngày tương lai: điểm dự kiến tính ngay, gửi duyệt được; điểm công bố chưa tính cho tới ngày hiệu lực', async () => {

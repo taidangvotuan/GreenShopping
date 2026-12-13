@@ -7,12 +7,10 @@ import { StatCard } from '../../reports/components/stat-card';
 import { greenPointApi, greenPointKey } from '../services/green-point-api';
 import { transactionTypeLabels } from '../types';
 import { PointRuleForm } from './point-rule-form';
+import { formatDateTime } from '../../../shared/utils/date.util';
 
 const count = new Intl.NumberFormat('vi-VN');
-const dateTime = (value: string) =>
-  new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short' }).format(
-    new Date(value),
-  );
+const dateTime = formatDateTime;
 
 /** UC-08 phía quản trị: quy tắc tích điểm có phiên bản, tổng điểm đã phát/tiêu và giao dịch gần nhất. */
 export function GreenCoinsAdmin() {

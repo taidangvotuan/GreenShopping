@@ -6,11 +6,10 @@ import { ErrorMessage } from '../../../shared/components/feedback/error-message'
 import { Input } from '../../../shared/components/ui/input';
 import { Pagination } from '../../../shared/components/ui/pagination';
 import { useDebounce } from '../../../shared/hooks/use-debounce';
+import { formatDate } from '../../../shared/utils/date.util';
 import { useCurrentUser } from '../hooks/use-current-user';
 import { userApi, usersKey } from '../services/user-api';
 import { AssignRoleControl, roleLabels } from './assign-role-dialog';
-
-const dateFormat = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short' });
 
 const statusLabels: Record<string, string> = {
   ACTIVE: 'Hoạt động',
@@ -85,7 +84,7 @@ export function UserTable() {
                       ))}
                     </div>
                   </td>
-                  <td className="px-4 py-3 tabular-nums">{dateFormat.format(new Date(user.createdAt))}</td>
+                  <td className="px-4 py-3 tabular-nums">{formatDate(user.createdAt)}</td>
                   {isAdmin && (
                     <td className="px-4 py-3">
                       <AssignRoleControl
