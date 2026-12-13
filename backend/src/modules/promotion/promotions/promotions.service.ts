@@ -1,9 +1,56 @@
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import { Prisma, type Promotion } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { PaymentsService } from '../../payment-refund/payments/payments.service';
 import type { CreatePromotionDto } from './dto/create-promotion.dto';
 
 const vnd = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' });
+
+interface PromotionAccount {
+  hasOrder: boolean;
+  qualifiedReferrals: number;
+  usedCount: number;
+}
+
+function activePromotions(now: Date) {
+  return { active: true, startsAt: { lte: now }, endsAt: { gt: now } };
+}
+
+// Đọc điều kiện một lần cho cả danh sách, hoặc chỉ mã đang báo giá trong transaction đặt hàng.
+export async function accountPromotions(db: Prisma.TransactionClient, userId: string, code?: string) {
+  const promotions = await db.promotion.findMany({
+    where: code ? { code } : activePromotions(new Date()),
+    orderBy: { code: 'asc' },
+    include: {
+      _count: { select: { redemptions: { where: { userId, status: 'APPLIED' } } } },
+    },
+  });
+  const [order, qualifiedReferrals] = await Promise.all([
+    promotions.some((p) => p.eligibility === 'NEW_CUSTOMER')
+      ? db.masterOrder.findFirst({ where: { userId, status: { not: 'CANCELLED' } }, select: { id: true } })
+      : null,
+    promotions.some((p) => p.eligibility === 'REFERRER')
+      ? db.referral.count({ where: { inviterId: userId, status: 'QUALIFIED' } })
+      : 0,
+  ]);
+  return promotions.map(({ _count, ...promotion }) => ({
+    promotion,
+    account: { hasOrder: !!order, qualifiedReferrals, usedCount: _count.redemptions },
+  }));
+}
+
+function eligibilityError(promotion: Promotion, account: PromotionAccount): string | null {
+  if (promotion.eligibility === 'NEW_CUSTOMER' && account.hasOrder) {
+    return 'Voucher chỉ dành cho tài khoản chưa có đơn hàng còn hiệu lực.';
+  }
+  if (promotion.eligibility === 'REFERRER' && account.qualifiedReferrals < promotion.minReferrals) {
+    return `Cần mời ít nhất ${promotion.minReferrals} bạn có đơn giao thành công. Bạn đã mời được ${account.qualifiedReferrals} bạn đủ điều kiện.`;
+  }
+  if (account.usedCount >= promotion.perUserLimit) {
+    return `Bạn đã dùng hết ${promotion.perUserLimit} lượt của voucher này.`;
+  }
+  return null;
+}
 
 export interface PromotionEvaluation {
   code: string | null;
@@ -20,11 +67,11 @@ export interface PromotionEvaluation {
  * Ví dụ voucher đơn từ 500.000đ → 499.999đ bị từ chối, kèm số tiền còn thiếu.
  */
 export function evaluatePromotion(
-  promotion: Promotion | null,
+  offer: { promotion: Promotion; account: PromotionAccount } | undefined,
   subtotal: number,
   now: Date,
 ): PromotionEvaluation {
-  const minSubtotal = promotion ? Number(promotion.minSubtotal) : null;
+  const minSubtotal = offer ? Number(offer.promotion.minSubtotal) : null;
   const rejected = (error: string, shortfall = 0) => ({
     code: null,
     discount: 0,
@@ -32,16 +79,18 @@ export function evaluatePromotion(
     minSubtotal,
     shortfall,
   });
-  if (!promotion) return rejected('Không tìm thấy mã voucher.');
+  if (!offer) return rejected('Không tìm thấy mã voucher.');
+  const { promotion, account } = offer;
   if (!promotion.active) return rejected('Voucher đã ngừng áp dụng.');
   if (now < promotion.startsAt) return rejected('Voucher chưa đến thời gian áp dụng.');
   if (now >= promotion.endsAt) return rejected('Voucher đã hết hạn.');
+  const error = eligibilityError(promotion, account);
+  if (error) return rejected(error);
 
-  const minimum = Number(promotion.minSubtotal);
-  if (subtotal < minimum) {
+  if (minSubtotal !== null && subtotal < minSubtotal) {
     return rejected(
-      `Voucher ${promotion.code} áp dụng cho tiền hàng từ ${vnd.format(minimum)}. Đơn hiện tại ${vnd.format(subtotal)}, còn thiếu ${vnd.format(minimum - subtotal)}.`,
-      minimum - subtotal,
+      `Voucher ${promotion.code} áp dụng cho tiền hàng từ ${vnd.format(minSubtotal)}. Đơn hiện tại ${vnd.format(subtotal)}, còn thiếu ${vnd.format(minSubtotal - subtotal)}.`,
+      minSubtotal - subtotal,
     );
   }
   const value = Number(promotion.value);
@@ -58,13 +107,24 @@ export function evaluatePromotion(
 
 @Injectable()
 export class PromotionsService {
-  constructor(private readonly db: PrismaService) {}
+  constructor(
+    private readonly db: PrismaService,
+    private readonly payments: PaymentsService,
+  ) {}
 
   list(forAdmin: boolean) {
-    const now = new Date();
     return this.db.promotion.findMany({
-      where: forAdmin ? undefined : { active: true, startsAt: { lte: now }, endsAt: { gt: now } },
+      where: forAdmin ? undefined : activePromotions(new Date()),
       orderBy: { code: 'asc' },
+    });
+  }
+
+  async forAccount(userId: string) {
+    await this.payments.expirePending(userId);
+    const offers = await accountPromotions(this.db, userId);
+    return offers.map(({ promotion, account }) => {
+      const error = eligibilityError(promotion, account);
+      return { ...promotion, eligible: !error, eligibilityError: error, usedCount: account.usedCount };
     });
   }
 

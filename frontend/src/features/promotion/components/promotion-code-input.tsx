@@ -1,6 +1,5 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { ErrorMessage } from '../../../shared/components/feedback/error-message';
@@ -10,8 +9,9 @@ import { ShopIcon } from '../../../shared/components/ui/shop-icon';
 import { cn } from '../../../shared/utils/cn.util';
 import { money, panel } from '../../cart-order/components/checkout-summary';
 import type { Discounts, Quote } from '../../cart-order/types';
-import { promotionApi } from '../services/promotion-api';
+import { usePromotions } from '../hooks/use-promotions';
 import type { Promotion } from '../types';
+import { PromotionConditions } from './promotion-conditions';
 
 export function promotionValue(promotion: Promotion) {
   return promotion.type === 'FIXED'
@@ -40,11 +40,10 @@ export function PromotionCodeInput({
   const dialog = useRef<HTMLDialogElement>(null);
   const ineligibleDialog = useRef<HTMLDialogElement>(null);
   const ineligibleShownFor = useRef<string | null>(null);
-  const promotions = useQuery({
-    queryKey: ['shopping', 'promotions'],
-    queryFn: promotionApi.list,
-    enabled: open,
-  });
+  const enteredCode = code.trim().toUpperCase();
+  const promotions = usePromotions(open || !!enteredCode);
+  const matched = promotions.data?.find((item) => item.code === enteredCode);
+  const quoteForCode = !updating && enteredCode === discounts.voucherCode?.toUpperCase();
   const applyVoucher = (value: string) => {
     const voucherCode = value.trim().toUpperCase() || undefined;
     setCode(voucherCode ?? '');
@@ -83,7 +82,7 @@ export function PromotionCodeInput({
             maxLength={32}
             placeholder="VD: GREEN50"
             error={
-              discounts.voucherCode && quote?.promotionError && !ineligible
+              quoteForCode && quote?.promotionError && !ineligible
                 ? quote.promotionError
                 : undefined
             }
@@ -101,13 +100,15 @@ export function PromotionCodeInput({
           disabled={!code.trim() || updating}
           onClick={() => applyVoucher(code)}
         >
-          {quote?.voucherCode && quote.voucherCode === code.trim().toUpperCase()
+          {quote?.voucherCode && quote.voucherCode === enteredCode
             ? 'Đã áp dụng'
             : 'Áp dụng'}
         </Button>
         <Button
           variant="outline"
           onClick={() => {
+            // Có mã đang nhập thì truy vấn đã bật. Cập nhật cả lượt vừa dùng hoặc được hoàn.
+            if (enteredCode && promotions.isFetched) void promotions.refetch();
             setOpen(true);
             dialog.current?.showModal();
           }}
@@ -115,6 +116,21 @@ export function PromotionCodeInput({
           Chọn voucher
         </Button>
       </div>
+      {matched && (
+        <PromotionConditions
+          promotion={matched}
+          showEligibility={!(quoteForCode && quote?.promotionError && !ineligible)}
+        />
+      )}
+      {discounts.voucherCode && !updating && !quote?.voucherCode && !ineligible && (
+        <button
+          type="button"
+          onClick={() => applyVoucher('')}
+          className="text-sm font-medium text-primary-900 underline"
+        >
+          Bỏ mã {discounts.voucherCode}
+        </button>
+      )}
       {discounts.voucherCode && quote?.voucherCode && (
         <div className="flex items-start justify-between gap-3 text-sm">
           <p className="flex items-center gap-1 font-medium text-primary-900">
@@ -241,7 +257,8 @@ export function PromotionCodeInput({
             const missing = quote
               ? Math.max(0, Number(promotion.minSubtotal) - Number(quote.subtotal))
               : 0;
-            const selected = quote?.voucherCode === promotion.code;
+            const unavailable = missing > 0 || promotion.eligible === false;
+            const selected = quote?.voucherCode === promotion.code && !unavailable;
             return (
               <li
                 key={promotion.id}
@@ -250,7 +267,7 @@ export function PromotionCodeInput({
                   'flex flex-wrap items-center gap-3 rounded-lg border p-3 text-sm',
                   selected
                     ? 'border-primary-900 bg-primary-50'
-                    : missing > 0
+                    : unavailable
                       ? 'border-gray-200 bg-gray-50 text-gray-500'
                       : 'border-gray-200',
                 )}
@@ -262,9 +279,10 @@ export function PromotionCodeInput({
                   <p>
                     {promotion.name} · Đơn từ {money(promotion.minSubtotal)}
                   </p>
+                  <PromotionConditions promotion={promotion} />
                   {missing > 0 && (
                     <p className="mt-1 inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">
-                      Không đủ điều kiện · còn thiếu {money(missing)}
+                      Tiền hàng còn thiếu {money(missing)}
                     </p>
                   )}
                 </div>
@@ -276,7 +294,7 @@ export function PromotionCodeInput({
                   <Button
                     variant="outline"
                     size="sm"
-                    disabled={missing > 0}
+                    disabled={unavailable || promotions.isFetching}
                     onClick={() => applyVoucher(promotion.code)}
                   >
                     Chọn

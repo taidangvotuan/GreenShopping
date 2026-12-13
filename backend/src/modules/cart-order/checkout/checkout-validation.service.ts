@@ -7,6 +7,7 @@ import {
   POINT_VALUE,
 } from '../../green-coins/points/green-point-rules.service';
 import {
+  accountPromotions,
   evaluatePromotion,
   type PromotionEvaluation,
 } from '../../promotion/promotions/promotions.service';
@@ -150,8 +151,9 @@ export class CheckoutValidationService {
 
     const code = input.voucherCode?.toUpperCase();
     // Tối đa 1 voucher / đơn: DTO chỉ nhận MỘT voucherCode (chuỗi), không nhận mảng.
+    const [offer] = code ? await accountPromotions(db, userId, code) : [];
     const promo: PromotionEvaluation = code
-      ? evaluatePromotion(await db.promotion.findUnique({ where: { code } }), subtotal, new Date())
+      ? evaluatePromotion(offer, subtotal, new Date())
       : { code: null, discount: 0, error: null, minSubtotal: null, shortfall: 0 };
     const account = await db.greenPointAccount.findUnique({
       where: { userId },
@@ -222,6 +224,7 @@ export class CheckoutValidationService {
       subtotal,
       shippingFee,
       voucherCode: promo.code,
+      promotionId: promo.code ? offer.promotion.id : null,
       voucherDiscount: promo.discount,
       promotionError: promo.error,
       promotionMinSubtotal: promo.minSubtotal,

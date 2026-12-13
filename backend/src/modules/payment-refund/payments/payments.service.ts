@@ -15,6 +15,7 @@ import {
 import { PrismaService } from '../../../prisma/prisma.service';
 import { lockCustomer } from '../../cart-order/cart/cart.service';
 import { GreenPointLedgerService } from '../../green-coins/points/green-point-ledger.service';
+import { releaseRedemption } from '../../promotion/promotions/release-redemption';
 import {
   VnpaySandboxAdapter,
   type VnpayCallback,
@@ -479,6 +480,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     if (succeeded) {
       await clearPurchasedCartItems(db, userId, orderId);
     } else {
+      await releaseRedemption(db, orderId);
       const items = subOrders.flatMap((subOrder) => subOrder.items);
       for (const item of items.toSorted((a, b) =>
         a.productId.localeCompare(b.productId),

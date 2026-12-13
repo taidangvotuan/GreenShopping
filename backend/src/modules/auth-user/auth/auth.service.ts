@@ -101,6 +101,18 @@ export class AuthService {
   async register(dto: RegisterDto, meta: RequestMeta): Promise<AuthUserDto> {
     const email = dto.email.toLowerCase();
     const phone = normalizeVnPhone(dto.phone);
+    let inviterId: string | undefined;
+    if (dto.referralCode) {
+      const inviter = await this.prisma.user.findUnique({
+        where: { referralCode: dto.referralCode },
+        select: { id: true, email: true, phone: true },
+      });
+      if (!inviter) throw new BadRequestException('Mã mời không hợp lệ');
+      if (inviter.email.toLowerCase() === email || (inviter.phone && normalizeVnPhone(inviter.phone) === phone)) {
+        throw new BadRequestException('Bạn không thể tự mời chính mình');
+      }
+      inviterId = inviter.id;
+    }
 
     // SECURITY: Chống SQL Injection bằng parameterized query
     const existing = await this.prisma.user.findFirst({
@@ -126,7 +138,7 @@ export class AuthService {
     const passwordHash = await hashPassword(dto.password);
 
     try {
-      // Tạo User + UserRole + GreenPointAccount + AuditLog trong MỘT transaction:
+      // Tạo tài khoản, vai trò, ví điểm, địa chỉ, lời mời và nhật ký trong cùng giao dịch:
       // bất kỳ bước nào lỗi thì rollback toàn bộ, không để lại tài khoản "nửa vời".
       const user = await this.prisma.$transaction(async (tx) => {
         // SECURITY: Chống SQL Injection bằng parameterized query
@@ -155,6 +167,9 @@ export class AuthService {
           include: userWithAccessInclude,
         });
 
+        if (inviterId) {
+          await tx.referral.create({ data: { inviterId, inviteeId: created.id } });
+        }
         await tx.auditLog.create({
           data: {
             actorUserId: created.id,
@@ -184,6 +199,9 @@ export class AuthService {
       // DL-01: hai request đăng ký song song cùng email/SĐT cùng qua bước kiểm tra phía trên
       // → UNIQUE(email) / UNIQUE(phone) của MySQL chặn lại; báo 409 đúng trường bị trùng.
       const target = uniqueViolationTarget(e);
+      if (target?.includes('referral_code') || target?.includes('referralcode')) {
+        throw new ConflictException('Chưa tạo được mã mời cho tài khoản. Vui lòng đăng ký lại.');
+      }
       if (target !== null) {
         throw new ConflictException(
           target.includes('phone')

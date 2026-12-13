@@ -60,6 +60,7 @@ function setup(
     },
     cartItem: { deleteMany: jest.fn() },
     product: { update: jest.fn() },
+    promotionRedemption: { updateMany: jest.fn() },
     orderStatusEvent: { createMany: jest.fn() },
     payment: {
       update: jest.fn((args: { data: { status: string } }) => args.data),

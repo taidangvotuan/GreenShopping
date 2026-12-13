@@ -12,6 +12,7 @@ import { useDebounce } from '../../../shared/hooks/use-debounce';
 import { useCurrentUser } from '../../auth-user';
 import { greenPointApi, greenPointKey } from '../../green-coins/services/green-point-api';
 import { PromotionCodeInput } from '../../promotion/components/promotion-code-input';
+import { promotionsKey } from '../../promotion/services/promotion-api';
 import {
   CarbonFootprintCard,
   CarbonSummaryCard,
@@ -96,6 +97,8 @@ export function CheckoutForm({
     queryKey: [...quoteKey, input],
     queryFn: () => checkoutApi.quote(input),
     placeholderData: keepPreviousData,
+    refetchOnWindowFocus: discounts.voucherCode ? 'always' : false,
+    refetchOnMount: discounts.voucherCode ? 'always' : true,
     retry: false,
   });
   const order = useMutation({
@@ -105,11 +108,14 @@ export function CheckoutForm({
       await Promise.all([
         cache.invalidateQueries({ queryKey: cartKey }),
         cache.invalidateQueries({ queryKey: ordersKey }),
+        cache.invalidateQueries({ queryKey: quoteKey, refetchType: 'none' }),
+        cache.invalidateQueries({ queryKey: promotionsKey, refetchType: 'none' }),
         cache.invalidateQueries({ queryKey: ['products'] }),
       ]);
     },
     onError: () => {
       void quote.refetch();
+      void cache.invalidateQueries({ queryKey: promotionsKey });
     },
   });
   const totals = quote.data;

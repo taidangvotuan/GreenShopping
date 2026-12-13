@@ -71,6 +71,7 @@ model MasterOrder {
   user              User                    @relation(fields: [userId], references: [id], onDelete: Restrict)
   subOrders         SubOrder[]
   payment           Payment?
+  redemption        PromotionRedemption?
   pointTransactions GreenPointTransaction[]
 
   @@unique([userId, requestId])

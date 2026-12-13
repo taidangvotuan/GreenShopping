@@ -11,8 +11,9 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
-import { PromotionType } from '../../../../generated/prisma/client';
+import { PromotionEligibility, PromotionType } from '../../../../generated/prisma/client';
 import { trimString } from '../../../cart-order/checkout/dto/checkout.dto';
 
 export class CreatePromotionDto {
@@ -30,6 +31,23 @@ export class CreatePromotionDto {
 
   @IsEnum(PromotionType)
   type!: PromotionType;
+
+  // Client cũ có thể bỏ qua các trường này. Khi sửa, giữ cấu hình hiện tại nếu không gửi.
+  @ValidateIf((_, value) => value !== undefined)
+  @IsEnum(PromotionEligibility)
+  eligibility?: PromotionEligibility;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsInt()
+  @Min(1)
+  @Max(2_147_483_647)
+  minReferrals?: number;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsInt()
+  @Min(1)
+  @Max(2_147_483_647)
+  perUserLimit?: number;
 
   @IsInt()
   @Min(1)

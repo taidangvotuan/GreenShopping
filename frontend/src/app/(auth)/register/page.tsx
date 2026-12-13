@@ -4,7 +4,14 @@ import { RegisterForm } from '../../../features/auth-user';
 
 export const metadata: Metadata = { title: 'Đăng ký' };
 
-export default function RegisterPage() {
+export default async function RegisterPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ ref?: string | string[] }>;
+}) {
+  const { ref } = await searchParams;
+  const referralCode = (Array.isArray(ref) ? ref[0] : ref)?.trim().toUpperCase() ?? '';
+
   return (
     <>
       <div className="mb-6 space-y-3">
@@ -16,7 +23,7 @@ export default function RegisterPage() {
           </Link>
         </p>
       </div>
-      <RegisterForm />
+      <RegisterForm key={referralCode} referralCode={referralCode} />
     </>
   );
 }

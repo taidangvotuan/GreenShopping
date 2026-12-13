@@ -8,6 +8,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type { RoleName } from '../../../common/decorators/roles.decorator';
+import { pageArgs, pageMeta, type PaginationQueryDto } from '../../../common/utils/pagination.util';
 import type { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AUDIT_ACTION, USER_STATUS } from '../auth/auth.constants';
@@ -33,6 +34,35 @@ export class UsersService {
       select: { balance: true },
     });
     return { balance: (account?.balance ?? 0n).toString() };
+  }
+
+  async referrals(userId: string, query: PaginationQueryDto) {
+    const { page, limit, skip, take } = pageArgs(query);
+    const where = { inviterId: userId };
+    const [user, referrals, total, qualifiedCount] = await this.prisma.$transaction([
+      this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { referralCode: true } }),
+      this.prisma.referral.findMany({
+        where,
+        skip,
+        take,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: {
+          id: true,
+          status: true,
+          createdAt: true,
+          qualifiedAt: true,
+          invitee: { select: { fullName: true } },
+        },
+      }),
+      this.prisma.referral.count({ where }),
+      this.prisma.referral.count({ where: { ...where, status: 'QUALIFIED' } }),
+    ]);
+    return {
+      referralCode: user.referralCode,
+      qualifiedCount,
+      items: referrals.map(({ invitee, ...referral }) => ({ ...referral, inviteeName: invitee.fullName })),
+      meta: pageMeta(total, page, limit),
+    };
   }
 
   /** Danh sách tài khoản cho ADMIN/STAFF — không trả password_hash. */

@@ -7,9 +7,10 @@ import { Button } from '../../../shared/components/ui/button';
 import { Input } from '../../../shared/components/ui/input';
 import { dateTime, money, panel } from '../../cart-order/components/checkout-summary';
 import { StatusBadge } from '../../cart-order/components/order-status-timeline';
-import { promotionApi } from '../services/promotion-api';
+import { promotionApi, promotionsKey } from '../services/promotion-api';
 import type { Promotion, PromotionInput } from '../types';
 import { promotionValue } from './promotion-code-input';
+import { PromotionConditions } from './promotion-conditions';
 
 const manageKey = ['manage-promotions'];
 const toLocalInput = (date: string) =>
@@ -22,7 +23,7 @@ export function PromotionManagement() {
   const refresh = () =>
     Promise.all([
       cache.invalidateQueries({ queryKey: manageKey }),
-      cache.invalidateQueries({ queryKey: ['shopping', 'promotions'] }),
+      cache.invalidateQueries({ queryKey: promotionsKey }),
       cache.invalidateQueries({ queryKey: ['shopping', 'quote'] }),
     ]);
 
@@ -55,13 +56,14 @@ export function PromotionManagement() {
       {query.data?.length === 0 && <p>Chưa có voucher. Chọn “Thêm voucher” để bắt đầu.</p>}
       {!!query.data?.length && (
         <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white">
-          <table className="w-full min-w-[45rem] text-left text-sm">
+          <table className="w-full min-w-[55rem] text-left text-sm">
             <thead className="bg-gray-100 text-gray-700">
               <tr>
                 {[
                   'Voucher',
                   'Giá trị giảm',
                   'Đơn tối thiểu',
+                  'Điều kiện tài khoản',
                   'Hiệu lực',
                   'Trạng thái',
                   'Thao tác',
@@ -92,6 +94,9 @@ export function PromotionManagement() {
                     </td>
                     <td className="p-3">{promotionValue(promotion)}</td>
                     <td className="p-3">{money(promotion.minSubtotal)}</td>
+                    <td className="p-3">
+                      <PromotionConditions promotion={promotion} />
+                    </td>
                     <td className="p-3">
                       {dateTime(promotion.startsAt)}
                       <br />
@@ -131,6 +136,9 @@ function PromotionForm({
   onSave: () => Promise<void>;
 }) {
   const [type, setType] = useState<PromotionInput['type']>(promotion?.type ?? 'FIXED');
+  const [eligibility, setEligibility] = useState<PromotionInput['eligibility']>(
+    promotion?.eligibility ?? 'ALL',
+  );
   const [validation, setValidation] = useState('');
   const save = useMutation({
     mutationFn: (data: PromotionInput) => promotionApi.save(data, promotion?.id),
@@ -155,6 +163,9 @@ function PromotionForm({
       value: Number(value('value')),
       minSubtotal: Number(value('minSubtotal')),
       maxDiscount: type === 'PERCENT' && value('maxDiscount') ? Number(value('maxDiscount')) : null,
+      eligibility,
+      minReferrals: eligibility === 'REFERRER' ? Number(value('minReferrals')) : 1,
+      perUserLimit: Number(value('perUserLimit')),
       startsAt: starts.toISOString(),
       endsAt: ends.toISOString(),
       active: fields.has('active'),
@@ -246,6 +257,42 @@ function PromotionForm({
           Bật voucher
         </label>
       </div>
+      <fieldset className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <legend className="mb-3 font-semibold">Điều kiện tài khoản</legend>
+        <label className="block text-sm font-semibold text-gray-900">
+          Đối tượng áp dụng
+          <select
+            className="mt-1.5 block h-11 w-full rounded-lg border border-gray-300 bg-white px-3 font-normal"
+            value={eligibility}
+            onChange={(event) => setEligibility(event.target.value as PromotionInput['eligibility'])}
+          >
+            <option value="ALL">Tất cả tài khoản</option>
+            <option value="NEW_CUSTOMER">Khách chưa có đơn hàng còn hiệu lực</option>
+            <option value="REFERRER">Người đã mời bạn thành công</option>
+          </select>
+        </label>
+        <Input
+          required
+          label="Số lượt tối đa mỗi tài khoản"
+          name="perUserLimit"
+          type="number"
+          min={1}
+          max={2_147_483_647}
+          defaultValue={promotion?.perUserLimit ?? 1}
+        />
+        {eligibility === 'REFERRER' && (
+          <Input
+            required
+            label="Số bạn cần mời tối thiểu"
+            name="minReferrals"
+            type="number"
+            min={1}
+            max={2_147_483_647}
+            defaultValue={promotion?.minReferrals ?? 1}
+            hint="Mỗi người được tính khi nhận thành công đơn hàng đầu tiên."
+          />
+        )}
+      </fieldset>
       {validation && (
         <p role="alert" className="text-sm text-red-700">
           {validation}

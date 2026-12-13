@@ -29,6 +29,11 @@ export class OrderPointsListener {
   @OnEvent(DomainEvent.SubOrderDelivered, LISTEN_IN_TRANSACTION)
   async onSubOrderDelivered(event: SubOrderDeliveredEvent) {
     const { tx } = event;
+    // Lần giao đầu tiên xác nhận lời mời, kể cả đơn không được cộng điểm.
+    await tx.referral.updateMany({
+      where: { inviteeId: event.userId, status: 'PENDING' },
+      data: { status: 'QUALIFIED', qualifiedAt: event.occurredAt },
+    });
     const subOrder = await tx.subOrder.findUniqueOrThrow({
       where: { id: event.subOrderId },
       select: {

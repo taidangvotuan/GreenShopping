@@ -3,18 +3,68 @@ enum PromotionType {
   PERCENT
 }
 
+enum PromotionEligibility {
+  ALL
+  NEW_CUSTOMER
+  REFERRER
+}
+
+enum ReferralStatus {
+  PENDING
+  QUALIFIED
+}
+
+enum RedemptionStatus {
+  APPLIED
+  RELEASED
+}
+
 model Promotion {
-  id          String        @id @default(uuid()) @map("promotion_id") @db.Char(36)
-  code        String        @unique @db.VarChar(32)
-  name        String        @db.VarChar(150)
-  type        PromotionType
-  value       Decimal       @db.Decimal(12, 0)
-  minSubtotal Decimal       @default(0) @map("min_subtotal") @db.Decimal(16, 0)
-  maxDiscount Decimal?      @map("max_discount") @db.Decimal(12, 0)
-  startsAt    DateTime      @map("starts_at") @db.DateTime(3)
-  endsAt      DateTime      @map("ends_at") @db.DateTime(3)
-  active      Boolean       @default(true)
+  id           String                @id @default(uuid()) @map("promotion_id") @db.Char(36)
+  code         String                @unique @db.VarChar(32)
+  name         String                @db.VarChar(150)
+  type         PromotionType
+  value        Decimal               @db.Decimal(12, 0)
+  minSubtotal  Decimal               @default(0) @map("min_subtotal") @db.Decimal(16, 0)
+  maxDiscount  Decimal?              @map("max_discount") @db.Decimal(12, 0)
+  startsAt     DateTime              @map("starts_at") @db.DateTime(3)
+  endsAt       DateTime              @map("ends_at") @db.DateTime(3)
+  active       Boolean               @default(true)
+  eligibility  PromotionEligibility  @default(ALL)
+  minReferrals Int                   @default(1) @map("min_referrals")
+  perUserLimit Int                   @default(1) @map("per_user_limit")
+  redemptions  PromotionRedemption[]
 
   @@index([active, startsAt, endsAt])
   @@map("promotion")
+}
+
+model Referral {
+  id          String         @id @default(uuid()) @map("referral_id") @db.Char(36)
+  inviterId   String         @map("inviter_id") @db.Char(36)
+  inviteeId   String         @unique @map("invitee_id") @db.Char(36)
+  status      ReferralStatus @default(PENDING)
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamp(3)
+  qualifiedAt DateTime?      @map("qualified_at") @db.Timestamp(3)
+  inviter     User           @relation("Inviter", fields: [inviterId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  invitee     User           @relation("Invitee", fields: [inviteeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([inviterId, status])
+  @@map("referral")
+}
+
+model PromotionRedemption {
+  id            String           @id @default(uuid()) @map("redemption_id") @db.Char(36)
+  promotionId   String           @map("promotion_id") @db.Char(36)
+  userId        String           @map("user_id") @db.Char(36)
+  masterOrderId String           @unique @map("master_order_id") @db.Char(36)
+  status        RedemptionStatus @default(APPLIED)
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamp(3)
+  releasedAt    DateTime?        @map("released_at") @db.Timestamp(3)
+  promotion     Promotion        @relation(fields: [promotionId], references: [id], onDelete: Restrict)
+  user          User             @relation(fields: [userId], references: [id], onDelete: Restrict)
+  masterOrder   MasterOrder      @relation(fields: [masterOrderId], references: [id], onDelete: Restrict)
+
+  @@index([userId, promotionId, status])
+  @@map("promotion_redemption")
 }

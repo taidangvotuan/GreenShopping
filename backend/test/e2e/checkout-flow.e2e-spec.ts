@@ -50,6 +50,9 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
   };
   const password = 'GreenShop@2026';
   const voucherCode = `E2E-${run.toUpperCase()}`;
+  const newCustomerCode = `${voucherCode}-NEW`;
+  const referralVoucherCode = `${voucherCode}-INVITE`;
+  const limitedCode = `${voucherCode}-ONCE`;
   const voucher = {
     code: voucherCode,
     name: 'Ưu đãi kiểm thử',
@@ -96,7 +99,7 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
     const login = await api('post', '/auth/login')
       .send({ identifier: email, password })
       .expect(200);
-    return { id: user.id, token: login.body.data.access_token as string };
+    return { id: user.id, email, token: login.body.data.access_token as string };
   }
 
   beforeAll(async () => {
@@ -137,7 +140,7 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
           name: `Sản phẩm ${name}`,
           shopId: shop.id,
           price,
-          stock: 20,
+          stock: 40,
           weightGrams: name === 'A' ? 5_000 : null,
           description: 'E2E',
           status: 'ACTIVE',
@@ -269,6 +272,8 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
       if (!db || !userIds.length) return;
       const orders = { userId: { in: userIds } };
       const subOrders = { masterOrder: orders };
+      await db.promotionRedemption.deleteMany({ where: orders });
+      await db.referral.deleteMany({ where: { inviteeId: { in: userIds } } });
       // Bảng lõi xanh tham chiếu đơn hàng (RESTRICT) → xóa trước đơn con/đơn tổng.
       await db.greenPointTransaction.deleteMany({
         where: { OR: [{ masterOrder: orders }, { subOrder: subOrders }] },
@@ -285,7 +290,9 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
       await db.cart.deleteMany({ where: orders });
       await db.product.deleteMany({ where: { shopId: { in: shopIds } } });
       await db.shop.deleteMany({ where: { id: { in: shopIds } } });
-      await db.promotion.deleteMany({ where: { code: voucherCode } });
+      await db.promotion.deleteMany({
+        where: { code: { in: [voucherCode, newCustomerCode, referralVoucherCode, limitedCode] } },
+      });
       await db.auditLog.deleteMany({
         where: { OR: [{ entityId: { in: userIds } }, { actorUserId: { in: userIds } }] },
       });
@@ -335,6 +342,186 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
     const invalid = { ...input, voucherCode: [voucherCode, 'OTHER'] };
     await api('post', '/checkout/quote', buyer.token).send(invalid).expect(400);
     await api('post', '/promotions', buyer.token).send(voucher).expect(403);
+  });
+
+  describe('Voucher theo tài khoản và lời mời', () => {
+    beforeAll(async () => {
+      for (const rule of [
+        // Đặt giới hạn 2 để chứng minh chính điều kiện khách mới chặn đơn thứ hai.
+        { code: newCustomerCode, eligibility: 'NEW_CUSTOMER', perUserLimit: 2 },
+        { code: referralVoucherCode, eligibility: 'REFERRER', minReferrals: 1, perUserLimit: 1 },
+        { code: limitedCode, eligibility: 'ALL', perUserLimit: 1 },
+      ]) {
+        await api('post', '/promotions', admin).send({ ...voucher, minSubtotal: 0, ...rule }).expect(201);
+      }
+    });
+
+    const quote = async (token: string, code: string) => {
+      const { body } = await api('post', '/checkout/quote', token)
+        .send({ buyNow: { productId: primaryProduct, quantity: 1 }, voucherCode: code })
+        .expect(201);
+      return body.data;
+    };
+    const place = (token: string, code: string, paymentMethod = 'COD') =>
+      api('post', '/checkout', token).send({
+        buyNow: { productId: primaryProduct, quantity: 1 },
+        address,
+        requestId: randomUUID(),
+        paymentMethod,
+        voucherCode: code,
+        expectedTotal: 469_999,
+      });
+    const redemption = (masterOrderId: string) =>
+      db.promotionRedemption.findUniqueOrThrow({ where: { masterOrderId } });
+    const personalized = async (token: string, code: string) => {
+      const { body } = await api('get', '/promotions/me', token).expect(200);
+      return body.data.find((offer: { code: string }) => offer.code === code);
+    };
+
+    it('hai đơn đầu tiên đồng thời chỉ dùng được một mã khách mới, hủy toàn bộ thì dùng lại được', async () => {
+      const buyer = await createUser('CUSTOMER');
+      const offers = (await api('get', '/promotions').expect(200)).body.data;
+      expect(offers).toContainEqual(expect.objectContaining({
+        code: newCustomerCode, eligibility: 'NEW_CUSTOMER', perUserLimit: 2,
+      }));
+      await api('get', '/promotions/me').expect(401);
+      expect(await personalized(buyer.token, newCustomerCode)).toMatchObject({
+        eligible: true, usedCount: 0, eligibilityError: null,
+      });
+      expect(await quote(buyer.token, newCustomerCode)).toMatchObject({
+        voucherDiscount: 50_000, grandTotal: 469_999, promotionError: null,
+      });
+
+      const attempts = await Promise.all([place(buyer.token, newCustomerCode), place(buyer.token, newCustomerCode)]);
+      expect(attempts.map(({ status }) => status).sort((a, b) => a - b)).toEqual([201, 400]);
+      const orderId = attempts.find(({ status }) => status === 201)!.body.data.id as string;
+      expect(await db.masterOrder.count({ where: { userId: buyer.id } })).toBe(1);
+      expect(await redemption(orderId)).toMatchObject({ userId: buyer.id, status: 'APPLIED' });
+      const rejected = await quote(buyer.token, newCustomerCode);
+      expect(rejected.promotionError).toMatch(/chưa có đơn hàng|khách mới/i);
+      expect(await personalized(buyer.token, newCustomerCode)).toMatchObject({
+        eligible: false, usedCount: 1, eligibilityError: rejected.promotionError,
+      });
+      await api('post', `/orders/${orderId}/cancel`, buyer.token).send({ reason: 'Đặt nhầm' }).expect(200);
+      expect(await redemption(orderId)).toMatchObject({ status: 'RELEASED', releasedAt: expect.any(Date) });
+      expect(await personalized(buyer.token, newCustomerCode)).toMatchObject({ eligible: true, usedCount: 0 });
+      await place(buyer.token, newCustomerCode).expect(201);
+    });
+
+    it('đơn chờ thanh toán không dùng mã vẫn chặn voucher khách mới cho tới khi hết hạn', async () => {
+      const { token } = await createUser('CUSTOMER');
+      const { body } = await api('post', '/checkout', token)
+        .send({
+          buyNow: { productId: primaryProduct, quantity: 1 },
+          address,
+          requestId: randomUUID(),
+          paymentMethod: 'MOCK',
+          expectedTotal: 519_999,
+        })
+        .expect(201);
+      expect(await personalized(token, newCustomerCode)).toMatchObject({ eligible: false, usedCount: 0 });
+      expect((await quote(token, newCustomerCode)).promotionError).toMatch(/chưa có đơn hàng/);
+      await place(token, newCustomerCode).expect(400);
+
+      await db.payment.update({
+        where: { masterOrderId: body.data.id },
+        data: { expiresAt: new Date(Date.now() - 1000) },
+      });
+      expect(await personalized(token, newCustomerCode)).toMatchObject({ eligible: true, usedCount: 0 });
+      await place(token, newCustomerCode).expect(201);
+    });
+
+    it('hủy một phần vẫn tính lượt của người đặt cho đến khi hủy đơn con cuối cùng', async () => {
+      const buyer = await createUser('CUSTOMER');
+      for (const productId of [primaryProduct, secondaryProduct]) {
+        await api('post', '/cart/items', buyer.token).send({ productId, quantity: 1 }).expect(201);
+      }
+      const { body } = await api('post', '/checkout', buyer.token)
+        .send({ voucherCode: limitedCode, requestId: randomUUID(), address, expectedTotal: 480_000, paymentMethod: 'COD' })
+        .expect(201);
+      const id = body.data.id as string;
+      const [first, second] = await db.subOrder.findMany({ where: { masterOrderId: id } });
+      await api('post', `/orders/${id}/sub-orders/${first.id}/cancel`, buyer.token)
+        .send({ reason: 'Đặt nhầm' }).expect(200);
+      expect((await redemption(id)).status).toBe('APPLIED');
+      expect((await quote(buyer.token, limitedCode)).promotionError).toMatch(/lượt/i);
+      await place(buyer.token, limitedCode).expect(400);
+      expect(await personalized(otherCustomer, limitedCode)).toMatchObject({ eligible: true, usedCount: 0 });
+      await api('patch', `/shipments/${second.id}/status`, seller)
+        .send({ expectedStatus: 'PROCESSING', status: 'CANCELLED', note: 'Hết hàng' }).expect(200);
+      expect((await redemption(id)).status).toBe('RELEASED');
+      await place(buyer.token, limitedCode).expect(201);
+    });
+
+    it.each(['FAILED', 'EXPIRED', 'CANCELLED'] as const)('trả lượt khi thanh toán online %s', async (outcome) => {
+      const buyer = await createUser('CUSTOMER');
+      const { body } = await place(buyer.token, limitedCode, 'MOCK').expect(201);
+      const id = body.data.id as string;
+      expect((await redemption(id)).status).toBe('APPLIED');
+      await place(buyer.token, limitedCode).expect(400);
+      if (outcome === 'EXPIRED') {
+        await db.payment.update({ where: { masterOrderId: id }, data: { expiresAt: new Date(Date.now() - 1000) } });
+      } else {
+        await api('post', `/payments/${id}/mock-result`, buyer.token).send({ outcome }).expect(201);
+      }
+      expect((await quote(buyer.token, limitedCode)).promotionError).toBeNull();
+      expect((await redemption(id)).status).toBe('RELEASED');
+      expect((await db.payment.findUniqueOrThrow({ where: { masterOrderId: id } })).status).toBe(outcome);
+    });
+
+    it('lời mời chỉ hợp lệ sau lần giao thành công đầu tiên, kể cả khi đơn không được cộng điểm', async () => {
+      const inviter = await createUser('CUSTOMER');
+      const invitations = async () => (await api('get', '/users/me/referrals', inviter.token).expect(200)).body.data;
+      const { referralCode } = await invitations();
+      expect(referralCode).toMatch(/^[\da-f]{12}$/i);
+      const registration = {
+        email: `invited.${run}@test.greenshopping.vn`,
+        phone: `09${randomInt(10_000_000, 100_000_000)}`,
+        fullName: 'Người được mời',
+        dateOfBirth: '2000-01-31',
+        address: address.addressLine,
+        password,
+        confirmPassword: password,
+        referralCode,
+      };
+      await api('post', '/auth/register').send({ ...registration, email: inviter.email }).expect(400);
+      await api('post', '/auth/register').send({ ...registration, referralCode: randomUUID().slice(-12) }).expect(400);
+      expect(await db.user.findUnique({ where: { email: registration.email } })).toBeNull();
+      const registered = await api('post', '/auth/register')
+        .send({ ...registration, referralCode: ` ${referralCode.toLowerCase()} ` })
+        .expect(201);
+      const inviteeId = registered.body.data.userId as string;
+      userIds.push(inviteeId);
+      expect(await invitations()).toMatchObject({
+        qualifiedCount: 0, items: [{ inviteeName: registration.fullName, status: 'PENDING', qualifiedAt: null }],
+      });
+      expect((await quote(inviter.token, referralVoucherCode)).promotionError).toMatch(/mời.*1/i);
+      await place(inviter.token, referralVoucherCode).expect(400);
+
+      const login = await api('post', '/auth/login').send({ identifier: registration.email, password }).expect(200);
+      const placed = await api('post', '/checkout', login.body.data.access_token)
+        .send({
+          buyNow: { productId: secondaryProduct, quantity: 1 },
+          address, requestId: randomUUID(), expectedTotal: 10_001, paymentMethod: 'COD',
+        }).expect(201);
+      const order = await db.subOrder.findFirstOrThrow({ where: { masterOrderId: placed.body.data.id } });
+      expect((await invitations()).qualifiedCount).toBe(0);
+      for (const [expectedStatus, status, token] of [
+        ['PROCESSING', 'READY', seller],
+        ['READY', 'IN_TRANSIT', staff],
+        ['IN_TRANSIT', 'OUT_FOR_DELIVERY', staff],
+        ['OUT_FOR_DELIVERY', 'DELIVERED', staff],
+      ]) {
+        await api('patch', `/shipments/${order.id}/status`, token).send({ expectedStatus, status }).expect(200);
+      }
+      expect(await db.greenPointTransaction.count({ where: { subOrderId: order.id, type: 'EARN' } })).toBe(0);
+      expect(await db.referral.findUniqueOrThrow({ where: { inviteeId } })).toMatchObject({
+        inviterId: inviter.id, status: 'QUALIFIED', qualifiedAt: expect.any(Date),
+      });
+      expect(await invitations()).toMatchObject({ qualifiedCount: 1, items: [{ status: 'QUALIFIED' }] });
+      expect(await personalized(inviter.token, referralVoucherCode)).toMatchObject({ eligible: true, usedCount: 0 });
+      await place(inviter.token, referralVoucherCode).expect(201);
+    });
   });
 
   it.each(['FAILED', 'EXPIRED', 'CANCELLED'] as const)(

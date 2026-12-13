@@ -168,6 +168,10 @@ export class CheckoutService {
             shippingFee: quote.shippingFee,
             voucherCode: quote.voucherCode,
             voucherDiscount: quote.voucherDiscount,
+            // Đã khóa user trước khi báo giá lại. Ghi lượt cùng đơn để lần đặt kế tiếp thấy ngay.
+            redemption: quote.promotionId
+              ? { create: { promotionId: quote.promotionId, userId } }
+              : undefined,
             pointsUsed: quote.pointsUsed,
             pointDiscount: quote.pointDiscount,
             grandTotal: quote.grandTotal,

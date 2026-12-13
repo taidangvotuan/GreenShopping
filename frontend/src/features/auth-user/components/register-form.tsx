@@ -2,6 +2,7 @@
 
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Check } from 'lucide-react';
+import { useEffect } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { Button } from '../../../shared/components/ui/button';
 import { Input } from '../../../shared/components/ui/input';
@@ -68,12 +69,13 @@ function PasswordStrength({ password }: { password: string }) {
   );
 }
 
-export function RegisterForm() {
+export function RegisterForm({ referralCode = '' }: { referralCode?: string }) {
   const registerMutation = useRegister();
 
   const {
     register,
     handleSubmit,
+    trigger,
     control,
     formState: { errors, isValid },
   } = useForm<RegisterFormInput, unknown, RegisterFormValues>({
@@ -85,6 +87,7 @@ export function RegisterForm() {
       phone: '',
       address: '',
       email: '',
+      referralCode,
       password: '',
       confirmPassword: '',
       acceptTerms: false,
@@ -92,6 +95,10 @@ export function RegisterForm() {
   });
 
   const password = useWatch({ control, name: 'password' }) ?? '';
+
+  useEffect(() => {
+    if (referralCode) void trigger('referralCode');
+  }, [referralCode, trigger]);
 
   // acceptTerms chỉ dùng ở giao diện; confirmPassword gửi lên để backend kiểm tra lại.
   // Không gửi vai trò: tài khoản đăng ký công khai luôn là Khách hàng (BM-06).
@@ -181,6 +188,14 @@ export function RegisterForm() {
         hint="Nhập lại mật khẩu để xác nhận."
         error={errors.confirmPassword?.message}
         {...register('confirmPassword')}
+      />
+      <Input
+        label="Mã mời (không bắt buộc)"
+        autoComplete="off"
+        autoCapitalize="characters"
+        spellCheck={false}
+        error={errors.referralCode?.message}
+        {...register('referralCode')}
       />
 
       <div className="space-y-1">

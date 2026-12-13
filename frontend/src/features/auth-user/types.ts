@@ -43,8 +43,22 @@ export interface RegisterPayload {
   phone: string;
   address: string;
   email: string;
+  referralCode?: string;
   password: string;
   confirmPassword: string;
+}
+
+export interface ReferralOverview {
+  referralCode: string;
+  qualifiedCount: number;
+  items: {
+    id: string;
+    inviteeName: string;
+    status: 'PENDING' | 'QUALIFIED';
+    createdAt: string;
+    qualifiedAt: string | null;
+  }[];
+  meta: { page: number; limit: number; total: number; totalPages: number };
 }
 
 export interface LoginPayload {

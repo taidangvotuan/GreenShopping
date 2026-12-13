@@ -1,4 +1,5 @@
 import type { Prisma } from '../../../generated/prisma/client';
+import { releaseRedemption } from '../../promotion/promotions/release-redemption';
 import { rollUpOrder } from '../sub-orders/sub-order.fsm';
 
 /**
@@ -20,6 +21,10 @@ export async function refreshMasterOrder(db: Prisma.TransactionClient, masterOrd
     data: { status },
     select: { payment: true },
   });
+  if (status === 'CANCELLED') {
+    await releaseRedemption(db, masterOrderId);
+    return status;
+  }
   const active = siblings.filter((subOrder) => subOrder.status !== 'CANCELLED');
   if (
     status === 'COMPLETED' &&

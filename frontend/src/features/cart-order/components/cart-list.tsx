@@ -37,6 +37,7 @@ export function CartList() {
     ],
     queryFn: () => checkoutApi.quote({ cartItemIds, ...discounts }),
     enabled: cartItemIds.length > 0,
+    refetchOnWindowFocus: discounts.voucherCode ? 'always' : false,
     retry: false,
   });
   const change = useMutation({

@@ -50,6 +50,7 @@ function setup(options: {
         .mockResolvedValue((options.siblings ?? ['CANCELLED', 'DELIVERED']).map((status) => ({ status, shipment: null }))),
     },
     product: { update: jest.fn() },
+    promotionRedemption: { updateMany: jest.fn() },
     payment: { update: jest.fn() },
     refund: {
       create: jest.fn().mockResolvedValue({ id: 'refund-1', amount: decimal(120_000), status: 'PENDING' }),

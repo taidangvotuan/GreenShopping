@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagg
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { ResponseMessage } from '../../../common/decorators/response-message.decorator';
 import { Roles } from '../../../common/decorators/roles.decorator';
+import { PaginationQueryDto } from '../../../common/utils/pagination.util';
 import { AuthService } from '../auth/auth.service';
 import { AuthUserDto } from '../auth/dto/auth-response.dto';
 import { AssignRoleDto } from './dto/assign-role.dto';
@@ -38,6 +39,12 @@ export class UsersController {
   @ApiOperation({ summary: 'Số dư Green Coins của khách hàng đang đăng nhập' })
   greenCoins(@CurrentUser('userId') userId: string) {
     return this.usersService.greenCoins(userId);
+  }
+
+  @Get('me/referrals')
+  @ApiOperation({ summary: 'Mã mời và danh sách bạn bè đã đăng ký qua lời mời của tôi' })
+  referrals(@CurrentUser('userId') userId: string, @Query() query: PaginationQueryDto) {
+    return this.usersService.referrals(userId, query);
   }
 
   @Patch('me')

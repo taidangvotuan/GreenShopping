@@ -6,6 +6,8 @@ import { useState, type ReactNode } from 'react';
 import { ErrorMessage } from '../../../shared/components/feedback/error-message';
 import { Button } from '../../../shared/components/ui/button';
 import { Textarea } from '../../../shared/components/ui/textarea';
+import { promotionsKey } from '../../promotion/services/promotion-api';
+import { quoteKey } from '../services/checkout-api';
 import { orderApi, ordersKey } from '../services/order-api';
 
 export function CancelMasterOrderAction({
@@ -76,6 +78,8 @@ function OrderCancelAction({
     onSuccess: () =>
       Promise.all([
         cache.invalidateQueries({ queryKey: ordersKey }),
+        cache.invalidateQueries({ queryKey: quoteKey }),
+        cache.invalidateQueries({ queryKey: promotionsKey }),
         cache.invalidateQueries({ queryKey: ['green-coins'] }),
         cache.invalidateQueries({ queryKey: ['products'] }),
       ]),
