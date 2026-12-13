@@ -1,9 +1,9 @@
 import { TicketPercent } from 'lucide-react';
 import { formatVnd } from '../../../shared/utils/currency.util';
+import { formatDate } from '../../../shared/utils/date.util';
 import type { Promotion } from '../types';
 
-const date = (value: string) =>
-  new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short' }).format(new Date(value));
+const date = formatDate;
 
 export function PromotionCard({ promotion }: { promotion: Promotion }) {
   const discount =

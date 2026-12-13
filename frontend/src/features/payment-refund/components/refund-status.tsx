@@ -1,12 +1,8 @@
 import { formatVnd } from '../../../shared/utils/currency.util';
 import type { RefundSummary } from '../../cart-order/types';
+import { formatDateTime } from '../../../shared/utils/date.util';
 
-const dateTime = (value: string) =>
-  new Intl.DateTimeFormat('vi-VN', {
-    timeZone: 'Asia/Ho_Chi_Minh',
-    dateStyle: 'short',
-    timeStyle: 'short',
-  }).format(new Date(value));
+const dateTime = formatDateTime;
 
 /** UC-19: trạng thái hoàn tiền của đơn con đã trả online rồi bị hủy (chế độ demo — Admin xác nhận thủ công). */
 export function RefundStatus({ refund }: { refund: RefundSummary }) {

@@ -2,9 +2,10 @@
 
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { Controller, useForm } from 'react-hook-form';
 import { ErrorMessage } from '../../../shared/components/feedback/error-message';
 import { Button } from '../../../shared/components/ui/button';
+import { DateInput } from '../../../shared/components/ui/date-input';
 import { Input } from '../../../shared/components/ui/input';
 import { Select } from '../../../shared/components/ui/select';
 import { Textarea } from '../../../shared/components/ui/textarea';
@@ -14,7 +15,6 @@ import {
   certificationSubmitSchema,
   claimSubmitSchema,
   evidenceSubmitSchema,
-  todayInVietnam,
   type CertificationSubmitInput,
   type ClaimSubmitInput,
   type ClaimSubmitValues,
@@ -41,6 +41,7 @@ export function CertificationSubmitForm({ isPending, error, onSubmit }: FormProp
   const [documentType, setDocumentType] = useState<'URL' | 'PDF'>('URL');
   const {
     register,
+    control,
     handleSubmit,
     reset,
     setValue,
@@ -76,8 +77,20 @@ export function CertificationSubmitForm({ isPending, error, onSubmit }: FormProp
         ))}
       </Select>
       <Input label="Số hiệu chứng nhận" required error={errors.certificateNumber?.message} {...register('certificateNumber')} />
-      <Input label="Ngày cấp" type="date" required error={errors.issuedAt?.message} {...register('issuedAt')} />
-      <Input label="Ngày hết hạn" type="date" required error={errors.expiresAt?.message} {...register('expiresAt')} />
+      <Controller
+        control={control}
+        name="issuedAt"
+        render={({ field }) => (
+          <DateInput label="Ngày cấp" required value={field.value} onChange={field.onChange} onBlur={field.onBlur} error={errors.issuedAt?.message} />
+        )}
+      />
+      <Controller
+        control={control}
+        name="expiresAt"
+        render={({ field }) => (
+          <DateInput label="Ngày hết hạn" required value={field.value} onChange={field.onChange} onBlur={field.onBlur} error={errors.expiresAt?.message} />
+        )}
+      />
       <fieldset className="space-y-2 sm:col-span-2" disabled={isPending}>
         <legend className="text-sm font-semibold">Tài liệu chứng nhận</legend>
         <p className="text-xs text-gray-600">Mỗi loại chứng nhận có một tài liệu hiện hành.</p>
@@ -135,6 +148,7 @@ export function EvidenceSubmitForm({ isPending, error, onSubmit }: FormProps<Evi
   const [documentMode, setDocumentMode] = useState<DocumentMode>('URL');
   const {
     register,
+    control,
     handleSubmit,
     reset,
     setValue,
@@ -172,16 +186,28 @@ export function EvidenceSubmitForm({ isPending, error, onSubmit }: FormProps<Evi
         ))}
       </Select>
       <Input label="Nguồn phát hành" placeholder="Vd. SGS Việt Nam" error={errors.source?.message} {...register('source')} />
-      <Input
-        label="Hiệu lực từ"
-        type="date"
-        required
-        min={todayInVietnam()}
-        hint="Từ hôm nay trở đi. Nếu chọn ngày sau, minh chứng được tính vào Green Score công bố từ ngày đó."
-        error={errors.validFrom?.message}
-        {...register('validFrom')}
+      <Controller
+        control={control}
+        name="validFrom"
+        render={({ field }) => (
+          <DateInput
+            label="Hiệu lực từ"
+            required
+            value={field.value}
+            onChange={field.onChange}
+            onBlur={field.onBlur}
+            hint="Chọn ngày bất kỳ; ngày ở tương lai được tính vào Green Score công bố từ ngày đó."
+            error={errors.validFrom?.message}
+          />
+        )}
       />
-      <Input label="Hiệu lực đến" type="date" required error={errors.validTo?.message} {...register('validTo')} />
+      <Controller
+        control={control}
+        name="validTo"
+        render={({ field }) => (
+          <DateInput label="Hiệu lực đến" required value={field.value} onChange={field.onChange} onBlur={field.onBlur} error={errors.validTo?.message} />
+        )}
+      />
       <div className="sm:col-span-2">
         <DocumentSourceField
           legend="Tài liệu minh chứng"

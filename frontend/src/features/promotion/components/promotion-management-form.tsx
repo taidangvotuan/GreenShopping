@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { ErrorMessage } from '../../../shared/components/feedback/error-message';
 import { Button } from '../../../shared/components/ui/button';
+import { DateInput } from '../../../shared/components/ui/date-input';
 import { Input } from '../../../shared/components/ui/input';
 import { dateTime, money, panel } from '../../cart-order/components/checkout-summary';
 import { StatusBadge } from '../../cart-order/components/order-status-timeline';
@@ -141,6 +142,12 @@ function PromotionForm({
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
     const value = (name: string) => String(fields.get(name) ?? '').trim();
+    // DateInput đặt giá trị ISO "yyyy-mm-ddTHH:mm" vào input ẩn; gõ chưa đủ thì còn nguyên chuỗi dd/mm/yyyy
+    const localDateTime = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
+    if (!localDateTime.test(value('startsAt')) || !localDateTime.test(value('endsAt'))) {
+      setValidation('Nhập thời điểm bắt đầu và kết thúc theo dạng dd/mm/yyyy hh:mm (năm 4 chữ số).');
+      return;
+    }
     const starts = new Date(`${value('startsAt')}+07:00`);
     const ends = new Date(`${value('endsAt')}+07:00`);
     if (!Number.isFinite(starts.getTime()) || !Number.isFinite(ends.getTime()) || ends <= starts) {
@@ -222,19 +229,19 @@ function PromotionForm({
             defaultValue={promotion?.maxDiscount ?? ''}
           />
         )}
-        <Input
+        <DateInput
           required
+          withTime
           label="Bắt đầu (giờ Việt Nam)"
           name="startsAt"
-          type="datetime-local"
-          defaultValue={promotion && toLocalInput(promotion.startsAt)}
+          defaultValue={promotion ? toLocalInput(promotion.startsAt) : ''}
         />
-        <Input
+        <DateInput
           required
+          withTime
           label="Kết thúc (giờ Việt Nam)"
           name="endsAt"
-          type="datetime-local"
-          defaultValue={promotion && toLocalInput(promotion.endsAt)}
+          defaultValue={promotion ? toLocalInput(promotion.endsAt) : ''}
         />
         <label className="flex items-center gap-2 text-sm">
           <input

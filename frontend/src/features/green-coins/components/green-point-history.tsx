@@ -9,13 +9,9 @@ import { Pagination } from '../../../shared/components/ui/pagination';
 import { cn } from '../../../shared/utils/cn.util';
 import { greenPointApi, greenPointKey } from '../services/green-point-api';
 import { transactionTypeLabels, type GreenPointTransactionType } from '../types';
+import { formatDateTime } from '../../../shared/utils/date.util';
 
-const dateTime = (value: string) =>
-  new Intl.DateTimeFormat('vi-VN', {
-    timeZone: 'Asia/Ho_Chi_Minh',
-    dateStyle: 'short',
-    timeStyle: 'short',
-  }).format(new Date(value));
+const dateTime = formatDateTime;
 
 const FILTERS: (GreenPointTransactionType | undefined)[] = [undefined, 'EARN', 'SPEND', 'REFUND', 'REVOKE'];
 
