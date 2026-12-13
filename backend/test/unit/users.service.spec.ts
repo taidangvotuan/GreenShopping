@@ -12,9 +12,13 @@ const TARGET_ID = '7d4f6f0e-2a59-4a8e-9a43-0b6f3f6b1c11';
 
 function setup(currentRoles: string[] = ['CUSTOMER']) {
   const tx = {
-    $queryRaw: jest.fn().mockResolvedValue([{ user_id: TARGET_ID }]),
+    $queryRaw: jest.fn().mockResolvedValue([
+      { user_id: ADMIN_ID, status: 'ACTIVE' },
+      { user_id: TARGET_ID, status: 'ACTIVE' },
+    ]),
     role: { findUnique: jest.fn().mockResolvedValue({ id: 'role-seller' }) },
     userRole: {
+      findFirst: jest.fn().mockResolvedValue({ userId: ADMIN_ID }),
       findMany: jest.fn().mockResolvedValue(currentRoles.map((name) => ({ role: { name } }))),
       deleteMany: jest.fn(),
       create: jest.fn(),
@@ -41,7 +45,7 @@ describe('UsersService.assignRole — cấp quyền có kiểm soát (BM-06)', (
       roles: ['SELLER'],
       changed: true,
     });
-    expect(tx.$queryRaw).toHaveBeenCalledTimes(1); // SELECT ... FOR UPDATE trên user đích
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(1); // SELECT ... FOR UPDATE trên Admin và user đích
     expect(tx.userRole.deleteMany).toHaveBeenCalledWith({ where: { userId: TARGET_ID } });
     expect(tx.userRole.create).toHaveBeenCalledWith({
       data: { userId: TARGET_ID, roleId: 'role-seller' },
@@ -92,7 +96,7 @@ describe('UsersService.assignRole — cấp quyền có kiểm soát (BM-06)', (
 
   it('tài khoản đích không tồn tại → 404', async () => {
     const { service, tx } = setup();
-    tx.$queryRaw.mockResolvedValue([]);
+    tx.$queryRaw.mockResolvedValue([{ user_id: ADMIN_ID, status: 'ACTIVE' }]);
 
     await expect(service.assignRole(ADMIN_ID, TARGET_ID, 'STAFF')).rejects.toBeInstanceOf(
       NotFoundException,

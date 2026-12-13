@@ -11,6 +11,7 @@ import { formatCo2 } from '../../shipment-carbon/carbon-format';
 import { orderApi, ordersKey } from '../services/order-api';
 import { shippingMethodLabels } from '../shipping-methods';
 import { dateTime, money, panel, primaryLink, Summary } from './checkout-summary';
+import { CancelMasterOrderAction, CancelSubOrderAction } from './order-cancel-action';
 import {
   buyerOrderPaymentLabel,
   codShipmentLabel,
@@ -28,7 +29,6 @@ import {
   shipmentTrackingLabel,
   StatusBadge,
 } from './order-status-timeline';
-import { CancelSubOrderAction } from './sub-order-actions';
 
 export function MasterOrderDetail({ id }: { id: string }) {
   const order = useQuery({
@@ -51,6 +51,8 @@ export function MasterOrderDetail({ id }: { id: string }) {
   const waiting = data.status === 'AWAITING_PAYMENT';
   const isStagingOrder = hasAhamoveShipment(data);
   const paidOnline = payment.method !== 'COD' && payment.status === 'SUCCEEDED';
+  const canCancelWholeOrder =
+    data.subOrders.length > 0 && data.subOrders.every((subOrder) => subOrder.status === 'PROCESSING');
   const savedGrams = data.subOrders.reduce(
     (sum, subOrder) => sum + (subOrder.status === 'CANCELLED' ? 0 : (subOrder.carbonMetric?.savedGrams ?? 0)),
     0,
@@ -85,8 +87,9 @@ export function MasterOrderDetail({ id }: { id: string }) {
           </p>
           <p>Cập nhật {dateTime(data.updatedAt)}</p>
         </div>
-        <div className="mt-5">
+        <div className="mt-5 space-y-4">
           <OrderProgress order={data} />
+          <CancelMasterOrderAction key={id} orderId={id} canCancel={canCancelWholeOrder} paidOnline={paidOnline} />
         </div>
       </section>
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)]">

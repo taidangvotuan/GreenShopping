@@ -21,7 +21,10 @@ import {
   nextAttemptCount,
   shipmentTransitions,
 } from '../../cart-order/sub-orders/sub-order.fsm';
-import { cancelSubOrderInTransaction } from '../../cart-order/sub-orders/sub-orders.service';
+import {
+  cancelSubOrderInTransaction,
+  lockCancellationUsers,
+} from '../../cart-order/sub-orders/sub-orders.service';
 import { AhamoveDispatchService } from './ahamove-dispatch.service';
 import type { AhamoveWebhookEvent } from './ahamove-webhook-event';
 import type { UpdateShipmentStatusDto } from './dto/update-shipment-status.dto';
@@ -85,7 +88,8 @@ function isOperator(user: AuthenticatedUser) {
 /**
  * Server tự suy ra nguồn của mốc giao hàng để nhật ký luôn phản ánh đúng ai đã làm gì:
  * - override → MANUAL (ADMIN/STAFF, bắt buộc lý do);
- * - READY → SELLER (chỉ người bán của shop);
+ * - READY hoặc hủy khi còn PROCESSING → SELLER (chỉ người bán của shop);
+ * - hủy sau khi giao thất bại → MANUAL (ADMIN/STAFF, bắt buộc lý do);
  * - các mốc vận chuyển còn lại → SIMULATION (ADMIN/STAFF đóng vai đơn vị vận chuyển).
  */
 function resolveSource(user: AuthenticatedUser, input: UpdateShipmentStatusDto): ShipmentEventSource {
@@ -95,8 +99,10 @@ function resolveSource(user: AuthenticatedUser, input: UpdateShipmentStatusDto):
     }
     return 'MANUAL';
   }
-  // Hủy sau khi giao thất bại (hết lượt hoặc khách từ chối nhận) là quyết định vận hành, luôn kèm lý do.
   if (input.status === 'CANCELLED') {
+    if (input.expectedStatus === 'PROCESSING' && user.roles.includes('SELLER')) {
+      return 'SELLER';
+    }
     if (!isOperator(user)) {
       throw new ForbiddenException('Chỉ Admin hoặc Staff được hủy đơn con và hoàn hàng về shop.');
     }
@@ -150,13 +156,20 @@ export class ShipmentsService {
   async update(user: AuthenticatedUser, id: string, input: UpdateShipmentStatusDto) {
     const source = resolveSource(user, input);
     const orderScope = scope(user, source);
+    const sellerCancellation = input.status === 'CANCELLED' && source === 'SELLER';
     const target = await this.db.subOrder.findFirst({
       where: { id, ...orderScope },
-      select: { masterOrderId: true },
+      select: {
+        masterOrderId: true,
+        masterOrder: sellerCancellation && { select: { userId: true } },
+      },
     });
     if (!target) throw new NotFoundException('Không tìm thấy đơn con trong phạm vi quản lý.');
     const detail = await this.db.$transaction(
       async (db) => {
+        if (sellerCancellation) {
+          await lockCancellationUsers(db, user.userId, target.masterOrder.userId);
+        }
         // Concurrent updates for different shops of one order must roll up in sequence.
         await lockMasterOrder(db, target.masterOrderId);
         const order = await db.subOrder.findFirst({
@@ -184,7 +197,10 @@ export class ShipmentsService {
         if (order.status !== input.expectedStatus) {
           throw new ConflictException('Trạng thái đã thay đổi. Vui lòng tải lại dữ liệu.');
         }
-        if (!shipmentTransitions[order.status].includes(input.status)) {
+        const cancellationAllowed =
+          input.status !== 'CANCELLED' ||
+          order.status === (source === 'SELLER' ? 'PROCESSING' : 'DELIVERY_FAILED');
+        if (!cancellationAllowed || !shipmentTransitions[order.status].includes(input.status)) {
           throw new BadRequestException(
             'Không thể chuyển sang mốc giao hàng này từ trạng thái hiện tại.',
           );
@@ -239,6 +255,7 @@ export class ShipmentsService {
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
     );
     if (
+      input.status !== 'CANCELLED' &&
       this.ahamove.enabled &&
       detail.shipment?.provider === 'AHAMOVE_STAGING' &&
       detail.shipment.dispatchStatus === 'PENDING'

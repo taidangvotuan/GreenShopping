@@ -1,11 +1,15 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { isAxiosError } from 'axios';
 import { useState, type FormEvent } from 'react';
+import { toast } from 'sonner';
 import { ErrorMessage } from '../../../shared/components/feedback/error-message';
 import { Button } from '../../../shared/components/ui/button';
 import { Input } from '../../../shared/components/ui/input';
 import { Pagination } from '../../../shared/components/ui/pagination';
+import { Textarea } from '../../../shared/components/ui/textarea';
+import { getApiErrorMessage } from '../../../shared/lib/api-client';
 import { useCurrentUser } from '../../auth-user/hooks/use-current-user';
 import { dateTime, money, panel } from '../../cart-order/components/checkout-summary';
 import {
@@ -25,6 +29,8 @@ import type {
   ShipmentProvider,
   ShipmentStatus,
 } from '../../cart-order/types';
+import { greenPointKey } from '../../green-coins/services/green-point-api';
+import { refundsKey } from '../../payment-refund/services/refund-api';
 import { shipmentApi } from '../services/shipment-api';
 
 const transitions: Partial<Record<ShipmentStatus, ShipmentStatus[]>> = {
@@ -140,13 +146,24 @@ function ShipmentRow({
 }) {
   const [manual, setManual] = useState(false);
   const [selectedStatus, setSelectedStatus] = useState<ShipmentStatus | null>(null);
+  const [sellerCancelOpen, setSellerCancelOpen] = useState(false);
+  const [sellerCancelReason, setSellerCancelReason] = useState('');
   const cache = useQueryClient();
-  const refresh = () =>
-    Promise.all([
+  const refresh = (cancelled = false) => {
+    const refreshes = [
       cache.invalidateQueries({ queryKey: ['manage-shipments'] }),
       cache.invalidateQueries({ queryKey: ordersKey }),
       cache.invalidateQueries({ queryKey: ['manage-payments'] }),
-    ]);
+    ];
+    if (cancelled) {
+      refreshes.push(
+        cache.invalidateQueries({ queryKey: greenPointKey }),
+        cache.invalidateQueries({ queryKey: refundsKey }),
+        cache.invalidateQueries({ queryKey: ['products'] }),
+      );
+    }
+    return Promise.all(refreshes);
+  };
   const update = useMutation({
     mutationFn: ({
       status,
@@ -158,22 +175,34 @@ function ShipmentRow({
       note: string;
     }) =>
       shipmentApi.update(shipment.id, shipment.status, status, source === 'MANUAL', note),
-    onSuccess: () => setManual(false),
-    onSettled: refresh,
+    onSuccess: (_, { status, source }) => {
+      setManual(false);
+      if (status === 'CANCELLED' && source === 'SELLER') toast.success('Đã hủy đơn con.');
+    },
+    onError: (error, { status, source }) => {
+      const responseStatus = isAxiosError(error) ? error.response?.status : undefined;
+      if (
+        status === 'CANCELLED' && source === 'SELLER' && (responseStatus === 404 || responseStatus === 409)
+      ) {
+        toast.error(getApiErrorMessage(error));
+      }
+    },
+    onSettled: (data) => refresh(data?.status === 'CANCELLED'),
   });
   const fallback = useMutation({
     mutationFn: (note: string) => shipmentApi.fallbackToSimulation(shipment.id, note),
     onMutate: () => update.reset(),
-    onSettled: refresh,
+    onSettled: () => refresh(),
   });
   const dispatch = useMutation({
     mutationFn: () => shipmentApi.dispatch(shipment.id),
     onMutate: () => update.reset(),
-    onSettled: refresh,
+    onSettled: () => refresh(),
   });
   const processing = shipment.status === 'PROCESSING';
   const tracking = shipment.shipment;
   const isAhamove = tracking?.provider === 'AHAMOVE_STAGING';
+  const canSellerCancel = canPrepare && processing && !isAhamove;
   const isLookup =
     tracking?.dispatchStatus === 'UNKNOWN' ||
     (tracking?.dispatchStatus === 'CREATING' &&
@@ -223,6 +252,14 @@ function ShipmentRow({
     const status = (canOperate ? fields.get('status') : 'READY') as ShipmentStatus;
     if (possible.includes(status))
       update.mutate({ status, source, note: String(fields.get('note') ?? '') });
+  }
+
+  function submitSellerCancellation(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const note = sellerCancelReason.trim();
+    if (canSellerCancel && note && !update.isPending && !update.isSuccess) {
+      update.mutate({ status: 'CANCELLED', source: 'SELLER', note });
+    }
   }
 
   return (
@@ -323,7 +360,51 @@ function ShipmentRow({
           <ErrorMessage error={fallback.error ?? dispatch.error ?? update.error} />
           <ShipmentTimeline history={shipment.history} />
         </div>
-        {possible.length > 0 && (
+        {canSellerCancel && sellerCancelOpen ? (
+          <form
+            className="space-y-3 rounded-lg border border-red-200 bg-red-50 p-3"
+            onSubmit={submitSellerCancellation}
+          >
+            <p className="text-sm text-red-900">
+              Hàng sẽ được hoàn kho và Điểm xanh đã dùng sẽ được hoàn lại.
+              {Number(shipment.grandTotal) > 0 && (
+                masterOrder.payment.method === 'COD'
+                  ? ' Số tiền COD phải thu sẽ được điều chỉnh.'
+                  : ' Yêu cầu hoàn tiền sẽ chờ quản trị viên xử lý.'
+              )}
+            </p>
+            <Textarea
+              label="Lý do hủy hiển thị cho người mua"
+              required
+              maxLength={500}
+              rows={3}
+              disabled={update.isPending}
+              value={sellerCancelReason}
+              onChange={(event) => setSellerCancelReason(event.target.value)}
+            />
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="submit"
+                variant="danger"
+                isLoading={update.isPending}
+                disabled={!sellerCancelReason.trim() || update.isSuccess}
+              >
+                Xác nhận hủy đơn con
+              </Button>
+              <Button
+                variant="ghost"
+                disabled={update.isPending || update.isSuccess}
+                onClick={() => {
+                  update.reset();
+                  setSellerCancelOpen(false);
+                  setSellerCancelReason('');
+                }}
+              >
+                Giữ đơn
+              </Button>
+            </div>
+          </form>
+        ) : possible.length > 0 && (
           <form key={shipment.status} className="space-y-3" onSubmit={submit}>
             {isGreenShipping && processing && (
               <p className="rounded-lg bg-green-50 p-3 text-sm text-green-900">
@@ -387,15 +468,29 @@ function ShipmentRow({
               maxLength={500}
               required={source === 'MANUAL' || cancelling}
             />
-            <Button className="bg-primary-900" type="submit" isLoading={update.isPending}>
-              {source === 'SELLER'
-                ? 'Sẵn sàng giao và tạo vận đơn'
-                : cancelling
-                  ? 'Hủy và hoàn hàng về shop'
-                  : source === 'MANUAL'
-                  ? 'Lưu cập nhật ngoại lệ'
-                  : 'Mô phỏng mốc giao hàng'}
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button className="bg-primary-900" type="submit" isLoading={update.isPending}>
+                {source === 'SELLER'
+                  ? 'Sẵn sàng giao và tạo vận đơn'
+                  : cancelling
+                    ? 'Hủy và hoàn hàng về shop'
+                    : source === 'MANUAL'
+                      ? 'Lưu cập nhật ngoại lệ'
+                      : 'Mô phỏng mốc giao hàng'}
+              </Button>
+              {canSellerCancel && (
+                <Button
+                  variant="outline"
+                  disabled={update.isPending}
+                  onClick={() => {
+                    update.reset();
+                    setSellerCancelOpen(true);
+                  }}
+                >
+                  Hủy đơn con
+                </Button>
+              )}
+            </div>
           </form>
         )}
       </div>

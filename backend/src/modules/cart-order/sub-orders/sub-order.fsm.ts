@@ -5,7 +5,7 @@ export const MAX_DELIVERY_ATTEMPTS = 2;
 
 export const shipmentTransitions: Record<SubOrderStatus, SubOrderStatus[]> = {
   AWAITING_PAYMENT: [],
-  PROCESSING: ['READY'],
+  PROCESSING: ['READY', 'CANCELLED'],
   READY: ['IN_TRANSIT'],
   IN_TRANSIT: ['OUT_FOR_DELIVERY', 'DELIVERY_FAILED'],
   OUT_FOR_DELIVERY: ['DELIVERED', 'DELIVERY_FAILED'],
