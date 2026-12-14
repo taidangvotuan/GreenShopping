@@ -19,6 +19,17 @@ export function promotionValue(promotion: Promotion) {
     : `${promotion.value}%${promotion.maxDiscount ? ` (tối đa ${money(promotion.maxDiscount)})` : ''}`;
 }
 
+/** Chỉ dùng điểm từ báo giá của các mặt hàng đã chọn. Điểm 0 khác với chưa có điểm công khai. */
+function greenScoreWarning(promotion: Promotion, quote?: Quote) {
+  if (promotion.minGreenScore == null) return null;
+  if (!quote) return 'Chọn sản phẩm để kiểm tra điều kiện Green Score.';
+  if (quote.maxGreenScore == null) return 'Các sản phẩm đã chọn chưa có Green Score công khai.';
+  if (quote.maxGreenScore < Number(promotion.minGreenScore)) {
+    return `Chưa đạt mức yêu cầu. Green Score cao nhất đã chọn là ${quote.maxGreenScore.toLocaleString('vi-VN')}/100.`;
+  }
+  return null;
+}
+
 /**
  * Ưu đãi & Điểm xanh. Mọi con số (giảm giá, điều kiện, số dư điểm) đều lấy từ POST /checkout/quote —
  * client không tự tính tiền. Mỗi đơn tối đa 1 voucher, có thể kết hợp Điểm xanh.
@@ -43,6 +54,8 @@ export function PromotionCodeInput({
   const enteredCode = code.trim().toUpperCase();
   const promotions = usePromotions(open || !!enteredCode);
   const matched = promotions.data?.find((item) => item.code === enteredCode);
+  const greenWarning = matched && !updating ? greenScoreWarning(matched, quote) : null;
+  const canApply = !!enteredCode && !updating && !greenWarning;
   const quoteForCode = !updating && enteredCode === discounts.voucherCode?.toUpperCase();
   const applyVoucher = (value: string) => {
     const voucherCode = value.trim().toUpperCase() || undefined;
@@ -90,14 +103,14 @@ export function PromotionCodeInput({
             onKeyDown={(event) => {
               if (event.key === 'Enter') {
                 event.preventDefault();
-                applyVoucher(code);
+                if (canApply) applyVoucher(code);
               }
             }}
           />
         </div>
         <Button
           variant="outline"
-          disabled={!code.trim() || updating}
+          disabled={!canApply}
           onClick={() => applyVoucher(code)}
         >
           {quote?.voucherCode && quote.voucherCode === enteredCode
@@ -119,6 +132,7 @@ export function PromotionCodeInput({
       {matched && (
         <PromotionConditions
           promotion={matched}
+          greenWarning={greenWarning}
           showEligibility={!(quoteForCode && quote?.promotionError && !ineligible)}
         />
       )}
@@ -257,7 +271,8 @@ export function PromotionCodeInput({
             const missing = quote
               ? Math.max(0, Number(promotion.minSubtotal) - Number(quote.subtotal))
               : 0;
-            const unavailable = missing > 0 || promotion.eligible === false;
+            const warning = updating ? null : greenScoreWarning(promotion, quote);
+            const unavailable = missing > 0 || promotion.eligible === false || !!warning;
             const selected = quote?.voucherCode === promotion.code && !unavailable;
             return (
               <li
@@ -279,7 +294,7 @@ export function PromotionCodeInput({
                   <p>
                     {promotion.name} · Đơn từ {money(promotion.minSubtotal)}
                   </p>
-                  <PromotionConditions promotion={promotion} />
+                  <PromotionConditions promotion={promotion} greenWarning={warning} />
                   {missing > 0 && (
                     <p className="mt-1 inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">
                       Tiền hàng còn thiếu {money(missing)}
@@ -294,7 +309,7 @@ export function PromotionCodeInput({
                   <Button
                     variant="outline"
                     size="sm"
-                    disabled={unavailable || promotions.isFetching}
+                    disabled={unavailable || promotions.isFetching || updating}
                     onClick={() => applyVoucher(promotion.code)}
                   >
                     Chọn

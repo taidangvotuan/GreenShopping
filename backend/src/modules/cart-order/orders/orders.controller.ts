@@ -3,6 +3,7 @@ import {
   Controller,
   DefaultValuePipe,
   Get,
+  Header,
   HttpCode,
   Param,
   ParseIntPipe,
@@ -16,6 +17,7 @@ import { ResponseMessage } from '../../../common/decorators/response-message.dec
 import { Roles } from '../../../common/decorators/roles.decorator';
 import { SubOrdersService } from '../sub-orders/sub-orders.service';
 import { CancelOrderDto } from './dto/cancel-order.dto';
+import { OrderFilterDto } from './dto/order-filter.dto';
 import { OrdersService } from './orders.service';
 
 @ApiTags('Orders')
@@ -34,6 +36,22 @@ export class OrdersController {
     @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number,
   ) {
     return this.service.list(userId, Math.max(1, Math.min(100_000, page)));
+  }
+
+  @Get('manage')
+  @Roles('ADMIN', 'STAFF')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'UC-21: tra cứu đơn tổng toàn sàn' })
+  manage(@Query() filter: OrderFilterDto) {
+    return this.service.manage(filter);
+  }
+
+  @Get('manage/:id')
+  @Roles('ADMIN', 'STAFF')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'UC-21: xem chi tiết đơn tổng và các đơn con' })
+  managedDetail(@Param('id', ParseUUIDPipe) id: string) {
+    return this.service.managedDetail(id);
   }
 
   @Get(':id')

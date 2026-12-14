@@ -53,6 +53,9 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
   const newCustomerCode = `${voucherCode}-NEW`;
   const referralVoucherCode = `${voucherCode}-INVITE`;
   const limitedCode = `${voucherCode}-ONCE`;
+  const greenCode = `${voucherCode}-GREEN`;
+  const editedGreenCode = `${greenCode}-EDIT`;
+  const greenCertificationId = randomUUID();
   const voucher = {
     code: voucherCode,
     name: 'Ưu đãi kiểm thử',
@@ -289,9 +292,10 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
       await db.masterOrder.deleteMany({ where: orders });
       await db.cart.deleteMany({ where: orders });
       await db.product.deleteMany({ where: { shopId: { in: shopIds } } });
+      await db.certification.deleteMany({ where: { id: greenCertificationId } });
       await db.shop.deleteMany({ where: { id: { in: shopIds } } });
       await db.promotion.deleteMany({
-        where: { code: { in: [voucherCode, newCustomerCode, referralVoucherCode, limitedCode] } },
+        where: { code: { in: [voucherCode, newCustomerCode, referralVoucherCode, limitedCode, greenCode, editedGreenCode] } },
       });
       await db.auditLog.deleteMany({
         where: { OR: [{ entityId: { in: userIds } }, { actorUserId: { in: userIds } }] },
@@ -342,6 +346,114 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
     const invalid = { ...input, voucherCode: [voucherCode, 'OTHER'] };
     await api('post', '/checkout/quote', buyer.token).send(invalid).expect(400);
     await api('post', '/promotions', buyer.token).send(voucher).expect(403);
+  });
+
+  describe('UC-18: voucher theo Green Score công khai', () => {
+    const rule = { ...voucher, code: greenCode, minSubtotal: 0, minGreenScore: 80.25, perUserLimit: 1 };
+    const day = 86_400_000;
+    const validUntil = new Date(Date.now() + 30 * day);
+    const hiddenScore = {
+      maxGreenScore: null, voucherCode: null, voucherDiscount: 0, promotionError: expect.stringMatching(/Green Score/i),
+    };
+    const quote = async (token: string, input: object) =>
+      (await api('post', '/checkout/quote', token).send(input).expect(201)).body.data;
+    const greenProduct = () =>
+      db.product.create({
+        data: {
+          name: 'Túi vải E2E', shopId: shopIds[1], description: 'UC-18', price: 100_000, stock: 3,
+          status: 'ACTIVE', greenScore: 80.25, greenEvaluationStatus: 'PUBLISHED',
+          certifications: {
+            create: {
+              certificationId: greenCertificationId, certificateNumber: randomUUID(),
+                documentUrl: 'https://example.com/uc18-certificate.pdf',
+              verificationStatus: 'APPROVED', issuedAt: new Date(Date.now() - 30 * day), expiresAt: validUntil,
+            },
+          },
+        },
+      });
+
+    beforeAll(async () => {
+      await db.certification.create({ data: { id: greenCertificationId, name: greenCode, issuer: 'E2E' } });
+      await api('post', '/promotions', admin).send(rule).expect(201);
+    });
+
+    it('Admin đặt, sửa và gỡ ngưỡng, phân biệt ngưỡng 0 với không yêu cầu điểm', async () => {
+      const edit = { ...rule, code: editedGreenCode, minGreenScore: 100 };
+      for (const minGreenScore of [-1, 100.01, 80.255, 1e-7, '80']) {
+        await api('post', '/promotions', admin).send({ ...edit, minGreenScore }).expect(400);
+      }
+      const created = await api('post', '/promotions', admin).send(edit).expect(201);
+      const path = `/promotions/${created.body.data.id}`;
+      const input = { buyNow: { productId: primaryProduct, quantity: 1 }, voucherCode: edit.code };
+      const previousClient = await api('put', path, admin)
+        .send({ ...voucher, code: edit.code, minSubtotal: 0 })
+        .expect(200);
+      expect(previousClient.body.data.minGreenScore).toBe('100');
+      await api('put', path, admin).send({ ...edit, minGreenScore: 0 }).expect(200);
+      expect(await quote(otherCustomer, input)).toMatchObject(hiddenScore);
+      await api('put', path, admin).send({ ...edit, minGreenScore: null }).expect(200);
+      expect(await quote(otherCustomer, input)).toMatchObject({ voucherCode: edit.code, promotionError: null });
+      const offers = (await api('get', '/promotions').expect(200)).body.data;
+      expect(offers).toContainEqual(expect.objectContaining({ code: greenCode, minGreenScore: '80.25' }));
+      expect(offers).toContainEqual(expect.objectContaining({ code: edit.code, minGreenScore: null }));
+    });
+
+    it('Mua ngay so điểm chính xác tới 0,01 và bỏ qua điểm chưa công bố hoặc chứng nhận chờ duyệt', async () => {
+      const { id } = await greenProduct();
+      const input = { buyNow: { productId: id, quantity: 1 }, voucherCode: greenCode };
+      await db.product.update({ where: { id }, data: { greenScore: 80.24 } });
+      expect(await quote(otherCustomer, input)).toMatchObject({ ...hiddenScore, maxGreenScore: 80.24 });
+      await db.product.update({ where: { id }, data: { greenScore: 100, greenEvaluationStatus: 'INCOMPLETE' } });
+      expect(await quote(otherCustomer, input)).toMatchObject(hiddenScore);
+      await db.product.update({ where: { id }, data: { greenEvaluationStatus: 'PUBLISHED' } });
+      await db.productCertification.updateMany({ where: { productId: id }, data: { currentVersion: null } });
+      expect(await quote(otherCustomer, input)).toMatchObject(hiddenScore);
+      await db.productCertification.updateMany({
+        where: { productId: id }, data: { currentVersion: true, verificationStatus: 'PENDING' },
+      });
+      expect(await quote(otherCustomer, input)).toMatchObject(hiddenScore);
+    });
+
+    it('chỉ xét dòng giỏ đã chọn, một sản phẩm bằng ngưỡng đủ cho đơn nhiều shop', async () => {
+      const { token } = await createUser('CUSTOMER');
+      const { id } = await greenProduct();
+      const cartItemIds: string[] = [];
+      for (const productId of [primaryProduct, id]) {
+        const item = await api('post', '/cart/items', token).send({ productId, quantity: 1 }).expect(201);
+        cartItemIds.push(item.body.data.id);
+      }
+      expect(await quote(token, { cartItemIds: [cartItemIds[0]], voucherCode: greenCode })).toMatchObject(hiddenScore);
+      expect((await quote(token, { cartItemIds })).maxGreenScore).toBe(80.25);
+      expect(await quote(token, { cartItemIds, voucherCode: greenCode })).toMatchObject({
+        maxGreenScore: 80.25, voucherCode: greenCode, voucherDiscount: 50_000, promotionError: null,
+      });
+    });
+
+    it('chứng nhận hết hạn sau báo giá không mất kho hoặc lượt, khi đủ điều kiện vẫn giới hạn theo tài khoản', async () => {
+      const buyer = await createUser('CUSTOMER');
+      const product = await greenProduct();
+      const input = { buyNow: { productId: product.id, quantity: 1 }, voucherCode: greenCode };
+      const { grandTotal } = await quote(buyer.token, input);
+      expect(grandTotal).toBe(60_000);
+      const place = () => api('post', '/checkout', buyer.token).send({
+        ...input, requestId: randomUUID(), address, paymentMethod: 'COD', expectedTotal: grandTotal,
+      });
+      const changeExpiry = (expiresAt: Date) =>
+        db.productCertification.updateMany({ where: { productId: product.id }, data: { expiresAt } });
+      await changeExpiry(new Date(Date.now() - day));
+      const rejected = await place().expect(400);
+      expect(rejected.body.message).toMatch(/Green Score/i);
+      expect(await quote(buyer.token, input)).toMatchObject(hiddenScore);
+      expect(await db.product.findUniqueOrThrow({ where: { id: product.id } })).toMatchObject({ stock: product.stock });
+      const where = { userId: buyer.id };
+      expect(await db.masterOrder.count({ where })).toBe(0);
+      expect(await db.promotionRedemption.count({ where })).toBe(0);
+      await changeExpiry(validUntil);
+      await place().expect(201);
+      expect((await quote(buyer.token, input)).promotionError).toMatch(/lượt/i);
+      await place().expect(400);
+      expect(await db.promotionRedemption.count({ where })).toBe(1);
+    });
   });
 
   describe('Voucher theo tài khoản và lời mời', () => {
@@ -1167,6 +1279,102 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
     }
     return { id, buyer };
   }
+
+  describe('UC-21: tra cứu đơn tổng toàn sàn', () => {
+    const path = '/orders/manage';
+    const phone = `09${randomInt(10_000_000, 100_000_000)}`;
+    const international = `+84${phone.slice(1)}`;
+    const day = { from: '2024-02-29', to: '2024-02-29' };
+    const list = async (query: Record<string, string | number>, token = staff) =>
+      (await api('get', path, token).query(query).expect(200)).body.data;
+    let paid: Awaited<ReturnType<typeof placeTwoShopOrder>>;
+    let legacyId: string;
+
+    beforeAll(async () => {
+      // Hai khách khác nhau gửi tới cùng SĐT, ở hai đầu ngày theo giờ Việt Nam.
+      paid = await placeTwoShopOrder('MOCK');
+      legacyId = (await placeTwoShopOrder('COD')).id;
+      await db.masterOrder.update({
+        where: { id: paid.id },
+        data: {
+          phone, createdAt: new Date('2024-02-28T17:00:00.000Z'),
+          subOrders: { updateMany: { where: { shopId: shopIds[0] }, data: { shopName: 'Cửa hàng Tre Xanh' } } },
+        },
+      });
+      // Dữ liệu cũ tự ghi SUCCEEDED khi giao đủ, dù chưa đối soát COD.
+      await db.masterOrder.update({
+        where: { id: legacyId },
+        data: {
+          phone: international, createdAt: new Date('2024-02-29T16:59:59.999Z'),
+          status: 'COMPLETED',
+          subOrders: { updateMany: { where: {}, data: { status: 'DELIVERED' } } },
+          payment: { update: { status: 'SUCCEEDED' } },
+        },
+      });
+    });
+
+    it('chặn khách và chủ shop, vẫn giới hạn API khách hàng theo chủ đơn', async () => {
+      for (const route of [path, `${path}/${paid.id}`]) {
+        await api('get', route).expect(401);
+        await api('get', route, paid.buyer.token).expect(403);
+        await api('get', route, seller).expect(403);
+      }
+      await api('get', `/orders/${paid.id}`, otherCustomer).expect(404);
+      await api('get', `${path}/${randomUUID()}`, staff).expect(404);
+      for (const token of [staff, admin]) {
+        await api('post', `/orders/${paid.id}/cancel`, token).send({ reason: 'Không phải chủ đơn' }).expect(403);
+      }
+    });
+
+    it('Admin và Staff tìm bằng mã hiển thị hoặc UUID, xem chi tiết mà không lộ trường nội bộ', async () => {
+      const { id } = paid;
+      const code = `GS-${id.slice(0, 8).toUpperCase()}`;
+      for (const [token, search] of [[admin, code], [staff, id]]) {
+        const result = await list({ search }, token);
+        expect(result).toMatchObject({
+          items: [{ id, recipientName: address.recipientName, phone, subOrderCount: 2, hasStagingShipment: false }],
+          meta: { total: 1 },
+        });
+        const detail = (await api('get', `${path}/${id}`, token).expect(200)).body.data;
+        expect(detail).toMatchObject({ id, phone, addressLine: address.addressLine, payment: { method: 'MOCK' } });
+        expect(detail.subOrders).toHaveLength(2);
+        for (const key of ['requestId', 'requestHash', 'userId']) {
+          expect(result.items[0]).not.toHaveProperty(key);
+          expect(detail).not.toHaveProperty(key);
+        }
+      }
+    });
+
+    it('tìm cả hai dạng SĐT, phân trang theo đơn tổng từ mới đến cũ và tính trọn ngày Việt Nam', async () => {
+      expect(await list({ ...day, search: phone, limit: 1 })).toMatchObject({
+        items: [{ id: legacyId }], meta: { total: 2, page: 1, limit: 1, totalPages: 2 },
+      });
+      expect(await list({ ...day, search: international, limit: 1, page: 2 })).toMatchObject({
+        items: [{ id: paid.id }], meta: { total: 2, page: 2, limit: 1, totalPages: 2 },
+      });
+      expect((await list({ search: phone, to: '2024-02-28' })).items).toEqual([]);
+      expect((await list({ search: phone, from: '2024-03-01' })).items).toEqual([]);
+    });
+
+    it('lọc phối hợp theo tên shop lúc đặt, trạng thái đơn và thanh toán, kể cả COD cũ chưa đối soát', async () => {
+      const filters = { ...day, search: phone, shop: 'Tre Xanh', status: 'PROCESSING', paymentStatus: 'SUCCEEDED' };
+      expect((await list(filters)).items).toMatchObject([{ id: paid.id, subOrderCount: 2 }]);
+      expect((await list({ ...filters, shop: 'Shop khác' })).items).toEqual([]);
+      expect((await list({ ...filters, status: 'COMPLETED' })).items).toEqual([]);
+      expect((await list({ search: phone, paymentStatus: 'SUCCEEDED' })).items).toMatchObject([{ id: paid.id }]);
+      expect((await list({ search: phone, paymentStatus: 'PENDING_MANUAL_RECONCILIATION' })).items)
+        .toMatchObject([{ id: legacyId }]);
+    });
+
+    it('từ chối trạng thái, ngày và phân trang không hợp lệ', async () => {
+      for (const query of [
+        { status: 'READY' }, { paymentStatus: 'PAID' }, { from: '2024-02-30' },
+        { from: '2024-03-01', to: '2024-02-29' }, { page: 0 }, { limit: 101 },
+      ]) {
+        await api('get', path, admin).query(query).expect(400);
+      }
+    });
+  });
 
   async function cancellationState(orderId: string, userId: string) {
     const [order, inventory, account, ledger] = await Promise.all([

@@ -80,6 +80,21 @@ export async function recordPaymentStatus(
   });
 }
 
+/** Cùng cách phân loại COD cũ trên màn đối soát và màn giám sát đơn hàng. */
+export function paymentStatusWhere(status?: PaymentStatus): Prisma.PaymentWhereInput {
+  const legacyCodAwaitingReconciliation: Prisma.PaymentWhereInput = {
+    method: 'COD',
+    status: 'SUCCEEDED',
+    amount: { gt: 0 },
+    codReconciledAt: null,
+  };
+  if (status === 'PENDING_MANUAL_RECONCILIATION') {
+    return { OR: [{ status }, legacyCodAwaitingReconciliation] };
+  }
+  if (status === 'SUCCEEDED') return { status, NOT: legacyCodAwaitingReconciliation };
+  return { status };
+}
+
 @Injectable()
 export class PaymentsService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(PaymentsService.name);
@@ -310,18 +325,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
 
   async manage(page: number, status?: PaymentStatus) {
     await this.expirePending();
-    const legacyCodAwaitingReconciliation: Prisma.PaymentWhereInput = {
-      method: 'COD',
-      status: 'SUCCEEDED',
-      amount: { gt: 0 },
-      codReconciledAt: null,
-    };
-    const where: Prisma.PaymentWhereInput =
-      status === 'PENDING_MANUAL_RECONCILIATION'
-        ? { OR: [{ status }, legacyCodAwaitingReconciliation] }
-        : status === 'SUCCEEDED'
-          ? { status, NOT: legacyCodAwaitingReconciliation }
-          : { status };
+    const where = paymentStatusWhere(status);
     const [items, total] = await this.db.$transaction([
       this.db.payment.findMany({
         where,

@@ -63,7 +63,7 @@ export function PromotionManagement() {
                   'Voucher',
                   'Giá trị giảm',
                   'Đơn tối thiểu',
-                  'Điều kiện tài khoản',
+                  'Điều kiện áp dụng',
                   'Hiệu lực',
                   'Trạng thái',
                   'Thao tác',
@@ -162,6 +162,7 @@ function PromotionForm({
       type,
       value: Number(value('value')),
       minSubtotal: Number(value('minSubtotal')),
+      minGreenScore: value('minGreenScore') ? Number(value('minGreenScore')) : null,
       maxDiscount: type === 'PERCENT' && value('maxDiscount') ? Number(value('maxDiscount')) : null,
       eligibility,
       minReferrals: eligibility === 'REFERRER' ? Number(value('minReferrals')) : 1,
@@ -258,7 +259,7 @@ function PromotionForm({
         </label>
       </div>
       <fieldset className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <legend className="mb-3 font-semibold">Điều kiện tài khoản</legend>
+        <legend className="mb-3 font-semibold">Điều kiện áp dụng</legend>
         <label className="block text-sm font-semibold text-gray-900">
           Đối tượng áp dụng
           <select
@@ -292,6 +293,22 @@ function PromotionForm({
             hint="Mỗi người được tính khi nhận thành công đơn hàng đầu tiên."
           />
         )}
+        <Input
+          label="Green Score tối thiểu (không bắt buộc)"
+          name="minGreenScore"
+          type="number"
+          inputMode="decimal"
+          min={0}
+          max={100}
+          step={0.01}
+          defaultValue={promotion?.minGreenScore ?? ''}
+          placeholder="0–100"
+          hint="Ít nhất một sản phẩm trong đơn phải có Green Score công khai đạt mức này. Để trống để bỏ điều kiện."
+          onInvalid={(event) =>
+            event.currentTarget.setCustomValidity('Nhập điểm từ 0 đến 100, tối đa 2 chữ số thập phân.')
+          }
+          onInput={(event) => event.currentTarget.setCustomValidity('')}
+        />
       </fieldset>
       {validation && (
         <p role="alert" className="text-sm text-red-700">

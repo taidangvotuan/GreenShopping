@@ -1,9 +1,11 @@
+import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
   IsBoolean,
   IsEnum,
   IsISO8601,
   IsInt,
+  IsNumber,
   IsOptional,
   IsString,
   Matches,
@@ -48,6 +50,19 @@ export class CreatePromotionDto {
   @Min(1)
   @Max(2_147_483_647)
   perUserLimit?: number;
+
+  @ApiPropertyOptional({
+    type: Number,
+    nullable: true,
+    minimum: 0,
+    maximum: 100,
+    description: 'Green Score công khai tối thiểu của ít nhất một sản phẩm trong đơn. Gửi null để bỏ điều kiện.',
+  })
+  @IsOptional()
+  @IsNumber({}, { message: 'Green Score phải là số.' })
+  @Min(0, { message: 'Green Score phải từ 0 đến 100.' })
+  @Max(100, { message: 'Green Score phải từ 0 đến 100.' })
+  minGreenScore?: number | null;
 
   @IsInt()
   @Min(1)

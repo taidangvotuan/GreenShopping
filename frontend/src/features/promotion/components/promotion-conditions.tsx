@@ -14,11 +14,13 @@ function audienceLabel(promotion: AvailablePromotion) {
 export function PromotionConditions({
   promotion,
   showEligibility = true,
+  greenWarning,
 }: {
   promotion: AvailablePromotion;
   showEligibility?: boolean;
+  greenWarning?: string | null;
 }) {
-  const { perUserLimit, usedCount, eligible, eligibilityError } = promotion;
+  const { perUserLimit, usedCount, eligible, eligibilityError, minGreenScore } = promotion;
   return (
     <div className="space-y-1 text-xs">
       <div className="flex flex-wrap items-center gap-1.5">
@@ -31,10 +33,18 @@ export function PromotionConditions({
             : `Đã dùng ${usedCount.toLocaleString('vi-VN')}/${perUserLimit.toLocaleString('vi-VN')} lượt`}
         </span>
       </div>
-      {showEligibility && eligible !== undefined && (
-        <p className={eligible ? 'font-medium text-primary-900' : 'font-medium text-amber-900'}>
-          {eligible ? 'Tài khoản đủ điều kiện' : eligibilityError || 'Tài khoản chưa đủ điều kiện'}
+      {minGreenScore != null && (
+        <p className="font-medium text-gray-700">
+          Cần ít nhất 1 sản phẩm có Green Score công khai từ {Number(minGreenScore).toLocaleString('vi-VN')}/100.
         </p>
+      )}
+      {showEligibility && eligible !== undefined && (!eligible || !greenWarning) && (
+        <p className={eligible ? 'font-medium text-primary-900' : 'font-medium text-amber-900'}>
+          {eligible ? 'Đạt điều kiện tài khoản' : eligibilityError || 'Tài khoản chưa đủ điều kiện'}
+        </p>
+      )}
+      {showEligibility && greenWarning && (
+        <p role="status" className="font-medium text-amber-900">{greenWarning}</p>
       )}
     </div>
   );

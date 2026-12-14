@@ -70,6 +70,7 @@ export function evaluatePromotion(
   offer: { promotion: Promotion; account: PromotionAccount } | undefined,
   subtotal: number,
   now: Date,
+  maxGreenScore: number | null = null,
 ): PromotionEvaluation {
   const minSubtotal = offer ? Number(offer.promotion.minSubtotal) : null;
   const rejected = (error: string, shortfall = 0) => ({
@@ -86,6 +87,15 @@ export function evaluatePromotion(
   if (now >= promotion.endsAt) return rejected('Voucher đã hết hạn.');
   const error = eligibilityError(promotion, account);
   if (error) return rejected(error);
+
+  if (promotion.minGreenScore !== null) {
+    const minimum = Number(promotion.minGreenScore);
+    if (maxGreenScore === null || maxGreenScore < minimum) {
+      return rejected(
+        `Voucher ${promotion.code} cần ít nhất một sản phẩm đã chọn có Green Score công khai từ ${minimum.toLocaleString('vi-VN')} điểm.`,
+      );
+    }
+  }
 
   if (minSubtotal !== null && subtotal < minSubtotal) {
     return rejected(
@@ -142,6 +152,9 @@ export class PromotionsService {
     }
     if (data.type === 'PERCENT' && data.value > 100) {
       throw new BadRequestException('Phần trăm giảm phải từ 1 đến 100.');
+    }
+    if (data.minGreenScore != null && data.minGreenScore !== Number(data.minGreenScore.toFixed(2))) {
+      throw new BadRequestException('Green Score chỉ được có tối đa 2 chữ số thập phân.');
     }
     try {
       return await (id

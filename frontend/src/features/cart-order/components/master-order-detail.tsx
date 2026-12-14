@@ -8,7 +8,7 @@ import { PointEntries } from '../../green-coins/components/point-entries';
 import { RefundStatus } from '../../payment-refund/components/refund-status';
 import { CarbonFootprintCard } from '../../shipment-carbon/components/carbon-footprint-card';
 import { formatCo2 } from '../../shipment-carbon/carbon-format';
-import { orderApi, ordersKey } from '../services/order-api';
+import { managedOrderApi, managedOrdersKey, orderApi, ordersKey } from '../services/order-api';
 import { shippingMethodLabels } from '../shipping-methods';
 import { dateTime, money, panel, primaryLink, Summary } from './checkout-summary';
 import { CancelMasterOrderAction, CancelSubOrderAction } from './order-cancel-action';
@@ -30,10 +30,12 @@ import {
   StatusBadge,
 } from './order-status-timeline';
 
-export function MasterOrderDetail({ id }: { id: string }) {
+export function MasterOrderDetail({ id, view = 'buyer' }: { id: string; view?: 'buyer' | 'operations' }) {
+  const managed = view === 'operations';
   const order = useQuery({
-    queryKey: [...ordersKey, id],
-    queryFn: () => orderApi.get(id),
+    queryKey: managed ? [...managedOrdersKey, 'detail', id] : [...ordersKey, id],
+    queryFn: () => (managed ? managedOrderApi.get(id) : orderApi.get(id)),
+    ...(managed && { gcTime: 0, staleTime: 0 }),
     retry: false,
     refetchInterval: (query) => {
       const order = query.state.data;
@@ -44,7 +46,19 @@ export function MasterOrderDetail({ id }: { id: string }) {
     },
   });
   if (order.isPending) return <p role="status">Đang tải tiến độ đơn hàng…</p>;
-  if (!order.data) return <ErrorMessage error={order.error} />;
+  const backLink = (
+    <Link href={managed ? '/admin/orders' : '/orders'} className="text-sm font-semibold text-primary-900">
+      ← {managed ? 'Tra cứu đơn hàng' : 'Đơn hàng của bạn'}
+    </Link>
+  );
+  if (!order.data || (managed && order.isError)) {
+    return (
+      <div className="space-y-4">
+        {managed && backLink}
+        <ErrorMessage error={order.error} />
+      </div>
+    );
+  }
   const { data } = order;
   const delivered = data.subOrders.filter((subOrder) => subOrder.status === 'DELIVERED').length;
   const payment = data.payment;
@@ -60,10 +74,8 @@ export function MasterOrderDetail({ id }: { id: string }) {
 
   return (
     <div className="space-y-5">
-      <Link href="/orders" className="text-sm font-semibold text-primary-900">
-        ← Đơn hàng của bạn
-      </Link>
-      <h1 className="text-3xl font-bold">Theo dõi đơn hàng</h1>
+      {backLink}
+      <h1 className="text-3xl font-bold">{managed ? 'Chi tiết đơn hàng' : 'Theo dõi đơn hàng'}</h1>
       <ErrorMessage error={order.error} />
       {isStagingOrder && (
         <p className="rounded-xl bg-blue-50 p-4 text-sm text-blue-900">
@@ -76,6 +88,7 @@ export function MasterOrderDetail({ id }: { id: string }) {
           <div>
             <p className="text-sm font-medium text-primary-900">Đơn tổng</p>
             <h2 className="text-2xl font-bold">{orderCode(id)}</h2>
+            {managed && <p className="select-all break-all text-xs text-gray-600">{data.id}</p>}
           </div>
           <StatusBadge label={orderStatusLabel(data)} tone={orderTone[data.status]} />
         </div>
@@ -89,7 +102,9 @@ export function MasterOrderDetail({ id }: { id: string }) {
         </div>
         <div className="mt-5 space-y-4">
           <OrderProgress order={data} />
-          <CancelMasterOrderAction key={id} orderId={id} canCancel={canCancelWholeOrder} paidOnline={paidOnline} />
+          {!managed && (
+            <CancelMasterOrderAction key={id} orderId={id} canCancel={canCancelWholeOrder} paidOnline={paidOnline} />
+          )}
         </div>
       </section>
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)]">
@@ -153,7 +168,7 @@ export function MasterOrderDetail({ id }: { id: string }) {
                 )}
                 <PointEntries entries={subOrder.pointTransactions} />
                 {subOrder.refund && <RefundStatus refund={subOrder.refund} />}
-                {subOrder.status === 'PROCESSING' && (
+                {!managed && subOrder.status === 'PROCESSING' && (
                   <CancelSubOrderAction
                     orderId={id}
                     subOrderId={subOrder.id}
@@ -192,7 +207,7 @@ export function MasterOrderDetail({ id }: { id: string }) {
                 }
               />
             </p>
-            {waiting && (
+            {!managed && waiting && (
               <Link className={primaryLink} href={`/checkout/result?order=${id}`}>
                 Tiếp tục thanh toán
               </Link>
@@ -201,10 +216,10 @@ export function MasterOrderDetail({ id }: { id: string }) {
           </Summary>
           {savedGrams > 0 && (
             <p className={`${panel} text-sm font-medium text-primary-900`}>
-              Lựa chọn xanh của bạn giúp giảm {formatCo2(savedGrams)} so với giao tiêu chuẩn.
+              {managed ? 'Đơn hàng này' : 'Lựa chọn xanh của bạn'} giúp giảm {formatCo2(savedGrams)} so với giao tiêu chuẩn.
             </p>
           )}
-          {data.subOrders.some((subOrder) => subOrder.refund) && (
+          {!managed && data.subOrders.some((subOrder) => subOrder.refund) && (
             <Link href={`/orders/${id}/refund`} className="block text-sm font-semibold text-primary-900 underline">
               Xem trạng thái hoàn tiền
             </Link>

@@ -33,6 +33,8 @@ model Promotion {
   eligibility  PromotionEligibility  @default(ALL)
   minReferrals Int                   @default(1) @map("min_referrals")
   perUserLimit Int                   @default(1) @map("per_user_limit")
+  /// NULL: không yêu cầu điểm. Nếu có, ít nhất một sản phẩm được chọn phải đạt ngưỡng công khai.
+  minGreenScore Decimal?             @map("min_green_score") @db.Decimal(5, 2)
   redemptions  PromotionRedemption[]
 
   @@index([active, startsAt, endsAt])

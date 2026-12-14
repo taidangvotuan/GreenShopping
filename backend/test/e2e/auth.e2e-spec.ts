@@ -494,6 +494,9 @@ describe('Auth & RBAC (e2e)', () => {
         ).expect(200);
         expect(repeated.body.data.changed).toBe(false);
 
+        await changeStatus(user.id, { status: 'ACTIVE', reason: '   ' }, adminToken).expect(400);
+        await profile(issuedToken).expect(401);
+
         const active = await changeStatus(
           user.id,
           { status: 'ACTIVE', reason: unlockReason },
@@ -523,6 +526,33 @@ describe('Auth & RBAC (e2e)', () => {
             { oldValue: { status: 'LOCKED' }, newValue: { status: 'ACTIVE' }, note: unlockReason },
           ]),
         );
+      });
+
+      it('Staff tra cứu được tài khoản bị khóa nhưng không thể mở khóa hoặc đổi vai trò', async () => {
+        const staff = await createUserDirect('STAFF');
+        const user = await createUserDirect('CUSTOMER', 'LOCKED');
+        const staffToken = await tokenOf(staff.email);
+        const server = app.getHttpServer();
+        const lookup = () =>
+          request(server)
+            .get('/api/users')
+            .query({ keyword: user.email })
+            .set('Authorization', `Bearer ${staffToken}`)
+            .expect(200);
+        const expected = {
+          items: [{ userId: user.id, email: user.email, status: 'LOCKED', roles: ['CUSTOMER'] }],
+          meta: { total: 1 },
+        };
+        expect((await lookup()).body.data).toMatchObject(expected);
+
+        await changeStatus(user.id, { status: 'ACTIVE', reason: 'Đã xác minh' }, staffToken).expect(403);
+        await request(server)
+          .patch(`/api/users/${user.id}/roles`)
+          .set('Authorization', `Bearer ${staffToken}`)
+          .send({ role: 'SELLER' })
+          .expect(403);
+
+        expect((await lookup()).body.data).toMatchObject(expected);
       });
 
       it('chỉ Admin được đổi trạng thái, lý do bắt buộc và cấm tự khóa', async () => {

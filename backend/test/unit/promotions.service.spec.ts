@@ -12,6 +12,7 @@ const promotion: Promotion = {
   type: 'FIXED',
   value: new Prisma.Decimal(20_000),
   minSubtotal: new Prisma.Decimal(100_000),
+  minGreenScore: null,
   maxDiscount: null,
   eligibility: 'ALL',
   perUserLimit: 1,
@@ -70,6 +71,26 @@ describe('evaluatePromotion', () => {
       minSubtotal: 100_000,
       shortfall: 1,
     });
+  });
+
+  it('yêu cầu điểm công khai cả khi ngưỡng là 0, cho phép điểm đúng bằng ngưỡng', () => {
+    const offer = { promotion: { ...promotion, minGreenScore: new Prisma.Decimal(0) }, account };
+    expect(evaluatePromotion(offer, 100_000, now, null)).toMatchObject({
+      code: null, discount: 0, error: expect.stringContaining('Green Score'),
+    });
+    expect(evaluatePromotion(offer, 100_000, now, 0).discount).toBe(20_000);
+  });
+
+  it('điểm xanh không thay thế điều kiện tài khoản và giá trị đơn tối thiểu', () => {
+    const green: Promotion = {
+      ...promotion, eligibility: 'NEW_CUSTOMER', minGreenScore: new Prisma.Decimal('80.25'),
+    };
+    const offer = { promotion: green, account };
+    const returning = { promotion: green, account: { ...account, hasOrder: true } };
+    expect(evaluatePromotion(returning, 100_000, now, 100).error).toContain('chưa có đơn hàng');
+    expect(evaluatePromotion(offer, 100_000, now, 80.24).error).toContain('80,25');
+    expect(evaluatePromotion(offer, 99_999, now, 80.25).shortfall).toBe(1);
+    expect(evaluatePromotion(offer, 100_000, now, 80.25).discount).toBe(20_000);
   });
 
   it('giới hạn mức giảm phần trăm theo mức giảm tối đa', () => {
