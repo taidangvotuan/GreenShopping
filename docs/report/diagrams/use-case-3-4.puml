@@ -1,0 +1,33 @@
+@startuml
+!include use-case-style.iuml
+left to right direction
+actor "Customer" as Customer
+actor "System" as Sys
+rectangle "Theo dõi đơn hàng và điểm thưởng" {
+  usecase "UC-07\nTheo dõi và hủy đơn" as UC07 <<done>>
+  usecase "Xem danh sách đơn tổng" as C1 <<done>>
+  usecase "Xem đơn con, mã vận đơn\nvà lịch sử trạng thái" as C2 <<done>>
+  usecase "Thanh toán lại hoặc mô phỏng\nkhi giao dịch còn PENDING" as C3 <<done>>
+  usecase "Hủy đơn tổng khi mọi\nđơn con còn PROCESSING" as C4 <<done>>
+  usecase "UC-08\nQuản lý Green Coins" as UC08 <<partial>>
+  usecase "Xem số dư Điểm xanh" as C5 <<done>>
+  usecase "Xem lịch sử giao dịch điểm" as C6 <<done>>
+  usecase "Cộng điểm khi giao\nthành công" as C7 <<done>>
+  usecase "Hoàn kho, điểm và lượt voucher\nkhi quá hạn thanh toán (15 phút)" as C8 <<done>>
+  usecase "Hủy một đơn con\nkhi còn PROCESSING" as C9 <<done>>
+}
+Customer --> UC07
+Customer --> UC08
+UC07 ..> C1 : <<include>>
+UC07 ..> C2 : <<include>>
+UC07 <.. C3 : <<extend>>
+C4 .> UC07 : <<extend>>
+UC07 <.. C9 : <<extend>>
+UC08 ..> C5 : <<include>>
+UC08 ..> C6 : <<include>>
+C7 <-- Sys
+C8 <-- Sys
+legend right
+  <back:#D5E8D4>    </back> Hoàn thành     <back:#FFF2CC>    </back> Tinh gọn
+endlegend
+@enduml

@@ -1,0 +1,40 @@
+@startuml
+!include sequence.iuml
+title UC-12  •  Xử lý đơn con và giao hàng
+actor "Staff / Admin" as Staff
+actor "Người bán" as Seller
+boundary "Giao hàng" as UI
+control "API vận chuyển" as API
+database "MySQL" as DB
+
+Seller -> UI : Xem đơn
+UI -> API : GET /api/shipments
+API --> UI : Đơn con thuộc shop
+Seller -> UI : Xử lý đơn
+UI -> API : PATCH /api/shipments/\n:subOrderId/status
+API -> DB : Khóa đơn tổng, kiểm tra\nshop và thanh toán
+break Trạng thái khác expectedStatus
+  API --> UI : 409 · Yêu cầu tải lại
+end
+alt Người bán hủy khi còn PROCESSING
+  API -> DB : Ghi CANCELLED và lý do\nbắt buộc, hoàn kho và điểm
+  API -> DB : Tạo Refund PENDING nếu\nđã trả trực tuyến hoặc\ngiảm khoản COD
+  API -> DB : Hoàn lượt voucher nếu\nhủy hết đơn con
+else Người bán xác nhận sẵn sàng giao
+  API -> DB : Ghi READY, tạo vận đơn
+  API --> UI : Mã vận đơn mô phỏng
+  Staff -> UI : Cập nhật mốc giao
+  UI -> API : Gửi từng mốc giao\nvà kết quả
+  alt Giao thành công
+    API -> DB : Ghi DELIVERED, cộng\nđiểm và xác nhận lời mời\nnếu đủ điều kiện
+  else Giao thất bại
+    API -> DB : Ghi DELIVERY_FAILED,\ntăng số lần thất bại
+  end
+end
+API -> DB : Tổng hợp trạng thái đơn
+API --> UI : Chi tiết đã cập nhật
+note over Staff, API
+Staff hoặc Admin có thể cho giao lại sau lần thất bại đầu tiên.
+Sau hai lần thất bại, chỉ có thể hủy kèm lý do và hoàn hàng.
+end note
+@enduml

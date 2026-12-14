@@ -1,20 +1,23 @@
 # Phụ lục mục 3.4 — ERD và từ điển dữ liệu sinh từ schema Prisma
 
-> Tệp được sinh tự động bởi `node backend/scripts/generate-data-dictionary.mjs` từ `backend/prisma/schema/*.prisma`.
-> Không sửa tay — sửa schema rồi chạy lại. Mô tả cột lấy từ chú thích `///` trong schema; cột trống mô tả giữ nguyên
-> mô tả đang có trong báo cáo. Kiểu dữ liệu là kiểu MySQL thật (Prisma 7 + MySQL 8.4).
+> Chạy `node backend/scripts/generate-data-dictionary.mjs` để cập nhật từ `backend/prisma/schema/*.prisma`.
+> Mô tả lấy từ chú thích `///` và phần giải thích nghiệp vụ trong chương trình sinh tài liệu.
 
-Tổng số bảng: **36** (7 miền).
+Cơ sở dữ liệu MySQL có **39 bảng**, **336 cột** và **60 khóa ngoại** thuộc 7 miền nghiệp vụ.
+Bảng quản lý migration của Prisma được loại khỏi thống kê. Khóa ngoại nối hai miền xuất hiện trên cả hai sơ đồ và chỉ được đếm một lần.
+
+Trong sơ đồ, PK là khóa chính, FK là khóa ngoại và UK là khóa duy nhất. Nhãn trên mỗi đường nối là tên cột khóa ngoại.
+Các khóa ghép và chỉ mục được liệt kê dưới bảng tương ứng.
 
 | Miền | Bảng |
 |---|---|
 | Tài khoản & phân quyền | `user`, `revoked_token`, `role`, `user_role`, `permission`, `role_permission`, `address`, `audit_log` |
-| Shop, sản phẩm & kiểm duyệt xanh | `shop`, `category`, `product`, `product_image`, `certification`, `product_certification`, `product_favorite`, `green_criterion`, `product_green_evidence`, `green_claim`, `green_evaluation`, `green_evaluation_detail` |
+| Shop, sản phẩm & kiểm duyệt xanh | `shop`, `category`, `product`, `product_image`, `product_image_file`, `certification`, `product_certification`, `product_favorite`, `green_criterion`, `product_green_evidence`, `green_claim`, `green_evaluation`, `green_evaluation_detail` |
 | Giỏ hàng, đơn hàng & bao bì | `cart`, `cart_item`, `master_order`, `sub_order`, `packaging_option`, `order_item` |
 | Thanh toán & hoàn tiền | `payment`, `refund`, `payment_event` |
 | Vận chuyển & Carbon | `shipment`, `carbon_metric`, `order_status_event` |
 | Green Coins | `green_point_account`, `green_point_rule`, `green_point_transaction` |
-| Khuyến mãi | `promotion` |
+| Khuyến mãi | `promotion`, `referral`, `promotion_redemption` |
 
 ## 1. Tài khoản & phân quyền
 
@@ -24,6 +27,7 @@ erDiagram
     CHAR_36 user_id PK
     VARCHAR_150 full_name
     VARCHAR_255 email UK
+    CHAR_12 referral_code UK
     VARCHAR_255 password_hash
     VARCHAR_20 phone UK
     VARCHAR_30 status
@@ -42,8 +46,8 @@ erDiagram
     TEXT description
   }
   user_role {
-    CHAR_36 user_id PK
-    CHAR_36 role_id PK
+    CHAR_36 user_id PK, FK
+    CHAR_36 role_id PK, FK
     TIMESTAMP_0 assigned_at
   }
   permission {
@@ -56,8 +60,8 @@ erDiagram
     TIMESTAMP_0 created_at
   }
   role_permission {
-    CHAR_36 role_id PK
-    CHAR_36 permission_id PK
+    CHAR_36 role_id PK, FK
+    CHAR_36 permission_id PK, FK
     TIMESTAMP_0 assigned_at
   }
   address {
@@ -81,28 +85,32 @@ erDiagram
     TEXT note
     TIMESTAMP_0 created_at
   }
-  user ||--o{ revoked_token : "userId"
-  user ||--o{ user_role : "userId"
-  role ||--o{ user_role : "roleId"
-  role ||--o{ role_permission : "roleId"
-  permission ||--o{ role_permission : "permissionId"
-  user ||--o{ address : "userId"
-  user |o--o{ audit_log : "actorUserId"
-  user ||--o{ cart : "userId"
-  user ||--o{ master_order : "userId"
-  user ||--o{ green_point_account : "userId"
-  user |o--o{ green_point_rule : "updatedById"
-  user |o--o{ refund : "requestedById"
-  user |o--o{ refund : "processedById"
-  user |o--o{ order_status_event : "actorUserId"
-  user ||--o{ shop : "ownerId"
-  user |o--o{ product_certification : "verifiedById"
-  user ||--o{ product_favorite : "userId"
-  user |o--o{ green_criterion : "updatedById"
-  user |o--o{ product_green_evidence : "reviewedById"
-  user ||--o{ green_claim : "submittedById"
-  user |o--o{ green_claim : "reviewedById"
-  user |o--o{ green_evaluation : "evaluatedById"
+  user ||--o{ revoked_token : "user_id"
+  user ||--o{ user_role : "user_id"
+  role ||--o{ user_role : "role_id"
+  role ||--o{ role_permission : "role_id"
+  permission ||--o{ role_permission : "permission_id"
+  user ||--o{ address : "user_id"
+  user |o--o{ audit_log : "actor_user_id"
+  user ||--o| cart : "user_id"
+  user ||--o{ master_order : "user_id"
+  user ||--o| green_point_account : "user_id"
+  user |o--o{ green_point_rule : "updated_by"
+  user |o--o{ refund : "requested_by"
+  user |o--o{ refund : "processed_by"
+  user ||--o{ referral : "inviter_id"
+  user ||--o| referral : "invitee_id"
+  user ||--o{ promotion_redemption : "user_id"
+  user |o--o{ order_status_event : "actor_user_id"
+  user ||--o{ shop : "owner_user_id"
+  user ||--o{ product_image_file : "uploaded_by"
+  user |o--o{ product_certification : "verified_by"
+  user ||--o{ product_favorite : "user_id"
+  user |o--o{ green_criterion : "updated_by"
+  user |o--o{ product_green_evidence : "reviewed_by"
+  user ||--o{ green_claim : "submitted_by"
+  user |o--o{ green_claim : "reviewed_by"
+  user |o--o{ green_evaluation : "evaluated_by"
 ```
 
 ### Bảng `user` (model User)
@@ -112,6 +120,7 @@ erDiagram
 | `user_id` | CHAR(36) | PK, NOT NULL, DEFAULT UUID (ứng dụng) |  |
 | `full_name` | VARCHAR(150) | NOT NULL |  |
 | `email` | VARCHAR(255) | UNIQUE, NOT NULL |  |
+| `referral_code` | CHAR(12) | UNIQUE, NOT NULL, DEFAULT (hex(random_bytes(6))) | Mã mời riêng gồm 12 ký tự thập lục phân. Khi thêm cột, hệ thống sinh mã cả cho tài khoản cũ. |
 | `password_hash` | VARCHAR(255) | NOT NULL |  |
 | `phone` | VARCHAR(20) | UNIQUE, NULL |  |
 | `status` | VARCHAR(30) | NOT NULL, DEFAULT "ACTIVE" |  |
@@ -123,11 +132,12 @@ erDiagram
 | Cột | Kiểu dữ liệu | Ràng buộc | Mô tả |
 |---|---|---|---|
 | `jti` | CHAR(36) | PK, NOT NULL |  |
-| `user_id` | CHAR(36) | FK → user(user_id) ON DELETE CASCADE, NOT NULL |  |
+| `user_id` | CHAR(36) | FK → user(user_id) ON DELETE CASCADE ON UPDATE CASCADE, NOT NULL |  |
 | `expires_at` | TIMESTAMP(0) | NOT NULL |  |
 | `revoked_at` | TIMESTAMP(0) | NOT NULL, DEFAULT CURRENT_TIMESTAMP |  |
 
-Ràng buộc/chỉ mục nhiều cột: INDEX(user_id); INDEX(expires_at).
+- `INDEX(user_id)`
+- `INDEX(expires_at)`
 
 ### Bảng `role` (model Role)
 
@@ -141,11 +151,12 @@ Ràng buộc/chỉ mục nhiều cột: INDEX(user_id); INDEX(expires_at).
 
 | Cột | Kiểu dữ liệu | Ràng buộc | Mô tả |
 |---|---|---|---|
-| `user_id` | CHAR(36) | PK, FK → user(user_id) ON DELETE CASCADE, NOT NULL |  |
-| `role_id` | CHAR(36) | PK, FK → role(role_id) ON DELETE RESTRICT, NOT NULL |  |
+| `user_id` | CHAR(36) | PK, FK → user(user_id) ON DELETE CASCADE ON UPDATE CASCADE, NOT NULL |  |
+| `role_id` | CHAR(36) | PK, FK → role(role_id) ON DELETE RESTRICT ON UPDATE CASCADE, NOT NULL |  |
 | `assigned_at` | TIMESTAMP(0) | NOT NULL, DEFAULT CURRENT_TIMESTAMP |  |
 
-Ràng buộc/chỉ mục nhiều cột: PK(user_id, role_id); INDEX(role_id).
+- `PK(user_id, role_id)`
+- `INDEX(role_id)`
 
 ### Bảng `permission` (model Permission)
 
@@ -163,18 +174,19 @@ Ràng buộc/chỉ mục nhiều cột: PK(user_id, role_id); INDEX(role_id).
 
 | Cột | Kiểu dữ liệu | Ràng buộc | Mô tả |
 |---|---|---|---|
-| `role_id` | CHAR(36) | PK, FK → role(role_id) ON DELETE CASCADE, NOT NULL |  |
-| `permission_id` | CHAR(36) | PK, FK → permission(permission_id) ON DELETE CASCADE, NOT NULL |  |
+| `role_id` | CHAR(36) | PK, FK → role(role_id) ON DELETE CASCADE ON UPDATE CASCADE, NOT NULL |  |
+| `permission_id` | CHAR(36) | PK, FK → permission(permission_id) ON DELETE CASCADE ON UPDATE CASCADE, NOT NULL |  |
 | `assigned_at` | TIMESTAMP(0) | NOT NULL, DEFAULT CURRENT_TIMESTAMP |  |
 
-Ràng buộc/chỉ mục nhiều cột: PK(role_id, permission_id); INDEX(permission_id).
+- `PK(role_id, permission_id)`
+- `INDEX(permission_id)`
 
 ### Bảng `address` (model Address)
 
 | Cột | Kiểu dữ liệu | Ràng buộc | Mô tả |
 |---|---|---|---|
 | `address_id` | CHAR(36) | PK, NOT NULL, DEFAULT UUID (ứng dụng) |  |
-| `user_id` | CHAR(36) | FK → user(user_id) ON DELETE CASCADE, NOT NULL |  |
+| `user_id` | CHAR(36) | FK → user(user_id) ON DELETE CASCADE ON UPDATE CASCADE, NOT NULL |  |
 | `recipient_name` | VARCHAR(150) | NOT NULL |  |
 | `phone` | VARCHAR(20) | NOT NULL |  |
 | `province` | VARCHAR(100) | NOT NULL |  |
@@ -182,14 +194,14 @@ Ràng buộc/chỉ mục nhiều cột: PK(role_id, permission_id); INDEX(permis
 | `address_line` | VARCHAR(255) | NOT NULL |  |
 | `is_default` | BOOLEAN | NOT NULL, DEFAULT false |  |
 
-Ràng buộc/chỉ mục nhiều cột: INDEX(user_id).
+- `INDEX(user_id)`
 
 ### Bảng `audit_log` (model AuditLog)
 
 | Cột | Kiểu dữ liệu | Ràng buộc | Mô tả |
 |---|---|---|---|
 | `audit_log_id` | CHAR(36) | PK, NOT NULL, DEFAULT UUID (ứng dụng) |  |
-| `actor_user_id` | CHAR(36) | FK → user(user_id) ON DELETE SETNULL, NULL |  |
+| `actor_user_id` | CHAR(36) | FK → user(user_id) ON DELETE SET NULL ON UPDATE CASCADE, NULL |  |
 | `action` | VARCHAR(100) | NOT NULL |  |
 | `entity_type` | VARCHAR(100) | NOT NULL |  |
 | `entity_id` | CHAR(36) | NOT NULL |  |
@@ -198,7 +210,8 @@ Ràng buộc/chỉ mục nhiều cột: INDEX(user_id).
 | `note` | TEXT | NULL |  |
 | `created_at` | TIMESTAMP(0) | NOT NULL, DEFAULT CURRENT_TIMESTAMP |  |
 
-Ràng buộc/chỉ mục nhiều cột: INDEX(actor_user_id); INDEX(entity_type, entity_id).
+- `INDEX(actor_user_id)`
+- `INDEX(entity_type, entity_id)`
 
 ## 2. Shop, sản phẩm & kiểm duyệt xanh
 
@@ -250,6 +263,14 @@ erDiagram
     VARCHAR_500 image_url
     INT sort_order
   }
+  product_image_file {
+    CHAR_36 image_file_id PK
+    CHAR_36 uploaded_by FK
+    VARCHAR_20 mime
+    INT byte_size
+    MEDIUMBLOB data
+    TIMESTAMP_0 created_at
+  }
   certification {
     CHAR_36 certification_id PK
     VARCHAR_150 name UK
@@ -276,8 +297,8 @@ erDiagram
     TEXT review_note
   }
   product_favorite {
-    CHAR_36 user_id PK
-    CHAR_36 product_id PK
+    CHAR_36 user_id PK, FK
+    CHAR_36 product_id PK, FK
     TIMESTAMP_0 created_at
   }
   green_criterion {
@@ -339,39 +360,40 @@ erDiagram
     TIMESTAMP_0 evaluated_at
   }
   green_evaluation_detail {
-    CHAR_36 evaluation_id PK
-    CHAR_36 criterion_id PK
+    CHAR_36 evaluation_id PK, FK
+    CHAR_36 criterion_id PK, FK
     DECIMAL_5_2 score
     DECIMAL_5_2 weight_snapshot
     ENUM result
     TEXT explanation
     CHAR_36 evidence_id FK
   }
-  product ||--o{ cart_item : "productId"
-  shop ||--o{ sub_order : "shopId"
-  product ||--o{ order_item : "productId"
-  user ||--o{ shop : "ownerId"
-  category |o--o{ category : "parentId"
-  shop ||--o{ product : "shopId"
-  category |o--o{ product : "categoryId"
-  product ||--o{ product_image : "productId"
-  product ||--o{ product_certification : "productId"
-  certification ||--o{ product_certification : "certificationId"
-  user |o--o{ product_certification : "verifiedById"
-  user ||--o{ product_favorite : "userId"
-  product ||--o{ product_favorite : "productId"
-  user |o--o{ green_criterion : "updatedById"
-  product ||--o{ product_green_evidence : "productId"
-  green_criterion ||--o{ product_green_evidence : "criterionId"
-  user |o--o{ product_green_evidence : "reviewedById"
-  product ||--o{ green_claim : "productId"
-  user ||--o{ green_claim : "submittedById"
-  user |o--o{ green_claim : "reviewedById"
-  product ||--o{ green_evaluation : "productId"
-  user |o--o{ green_evaluation : "evaluatedById"
-  green_evaluation ||--o{ green_evaluation_detail : "evaluationId"
-  green_criterion ||--o{ green_evaluation_detail : "criterionId"
-  product_green_evidence |o--o{ green_evaluation_detail : "evidenceId"
+  product ||--o{ cart_item : "product_id"
+  shop ||--o{ sub_order : "shop_id"
+  product ||--o{ order_item : "product_id"
+  user ||--o{ shop : "owner_user_id"
+  category |o--o{ category : "parent_id"
+  shop ||--o{ product : "shop_id"
+  category |o--o{ product : "category_id"
+  product ||--o{ product_image : "product_id"
+  user ||--o{ product_image_file : "uploaded_by"
+  product ||--o{ product_certification : "product_id"
+  certification ||--o{ product_certification : "certification_id"
+  user |o--o{ product_certification : "verified_by"
+  user ||--o{ product_favorite : "user_id"
+  product ||--o{ product_favorite : "product_id"
+  user |o--o{ green_criterion : "updated_by"
+  product ||--o{ product_green_evidence : "product_id"
+  green_criterion ||--o{ product_green_evidence : "criterion_id"
+  user |o--o{ product_green_evidence : "reviewed_by"
+  product ||--o{ green_claim : "product_id"
+  user ||--o{ green_claim : "submitted_by"
+  user |o--o{ green_claim : "reviewed_by"
+  product ||--o{ green_evaluation : "product_id"
+  user |o--o{ green_evaluation : "evaluated_by"
+  green_evaluation ||--o{ green_evaluation_detail : "evaluation_id"
+  green_criterion ||--o{ green_evaluation_detail : "criterion_id"
+  product_green_evidence |o--o{ green_evaluation_detail : "evidence_id"
 ```
 
 ### Bảng `shop` (model Shop)
@@ -379,7 +401,7 @@ erDiagram
 | Cột | Kiểu dữ liệu | Ràng buộc | Mô tả |
 |---|---|---|---|
 | `shop_id` | CHAR(36) | PK, NOT NULL, DEFAULT UUID (ứng dụng) |  |
-| `owner_user_id` | CHAR(36) | FK → user(user_id) ON DELETE RESTRICT, NOT NULL |  |
+| `owner_user_id` | CHAR(36) | FK → user(user_id) ON DELETE RESTRICT ON UPDATE CASCADE, NOT NULL |  |
 | `name` | VARCHAR(150) | NOT NULL |  |
 | `slug` | VARCHAR(220) | UNIQUE, NOT NULL |  |
 | `description` | TEXT | NULL |  |
@@ -394,7 +416,8 @@ erDiagram
 | `province` | VARCHAR(100) | NULL | Mở rộng ngoài ERD: tỉnh/thành nơi shop gửi hàng, dùng ước lượng quãng đường khi tính CO2e. NULL → coi như cùng vùng với người nhận (mức trung bình). |
 | `created_at` | TIMESTAMP(0) | NOT NULL, DEFAULT CURRENT_TIMESTAMP |  |
 
-Ràng buộc/chỉ mục nhiều cột: INDEX(owner_user_id); INDEX(status).
+- `INDEX(owner_user_id)`
+- `INDEX(status)`
 
 ### Bảng `category` (model Category)
 
@@ -403,20 +426,20 @@ Danh mục 2 cấp qua parent_id tự tham chiếu; lọc theo danh mục cha g�
 | Cột | Kiểu dữ liệu | Ràng buộc | Mô tả |
 |---|---|---|---|
 | `category_id` | CHAR(36) | PK, NOT NULL, DEFAULT UUID (ứng dụng) |  |
-| `parent_id` | CHAR(36) | FK → category(category_id) ON DELETE RESTRICT, NULL |  |
+| `parent_id` | CHAR(36) | FK → category(category_id) ON DELETE RESTRICT ON UPDATE CASCADE, NULL |  |
 | `name` | VARCHAR(150) | NOT NULL |  |
 | `slug` | VARCHAR(180) | UNIQUE, NOT NULL |  |
 | `status` | ENUM(ACTIVE, INACTIVE) | NOT NULL, DEFAULT ACTIVE |  |
 
-Ràng buộc/chỉ mục nhiều cột: INDEX(parent_id).
+- `INDEX(parent_id)`
 
 ### Bảng `product` (model Product)
 
 | Cột | Kiểu dữ liệu | Ràng buộc | Mô tả |
 |---|---|---|---|
 | `product_id` | CHAR(36) | PK, NOT NULL, DEFAULT UUID (ứng dụng) |  |
-| `shop_id` | CHAR(36) | FK → shop(shop_id) ON DELETE RESTRICT, NOT NULL |  |
-| `category_id` | CHAR(36) | FK → category(category_id) ON DELETE RESTRICT, NULL |  |
+| `shop_id` | CHAR(36) | FK → shop(shop_id) ON DELETE RESTRICT ON UPDATE CASCADE, NOT NULL |  |
+| `category_id` | CHAR(36) | FK → category(category_id) ON DELETE RESTRICT ON UPDATE CASCADE, NULL |  |
 | `name` | VARCHAR(150) | NOT NULL |  |
 | `description` | TEXT | NOT NULL |  |
 | `price` | DECIMAL(12,0) | NOT NULL |  |
@@ -429,18 +452,35 @@ Ràng buộc/chỉ mục nhiều cột: INDEX(parent_id).
 | `favorite_count` | INT | NOT NULL, DEFAULT 0 | Bộ đếm phi chuẩn hóa của product_favorite, chỉ đổi trong cùng transaction với bảng đó. |
 | `created_at` | TIMESTAMP(0) | NOT NULL, DEFAULT CURRENT_TIMESTAMP |  |
 
-Ràng buộc/chỉ mục nhiều cột: INDEX(shop_id); INDEX(category_id); INDEX(status, created_at).
+- `INDEX(shop_id)`
+- `INDEX(category_id)`
+- `INDEX(status, created_at)`
 
 ### Bảng `product_image` (model ProductImage)
 
 | Cột | Kiểu dữ liệu | Ràng buộc | Mô tả |
 |---|---|---|---|
 | `image_id` | CHAR(36) | PK, NOT NULL, DEFAULT UUID (ứng dụng) |  |
-| `product_id` | CHAR(36) | FK → product(product_id) ON DELETE CASCADE, NOT NULL |  |
-| `image_url` | VARCHAR(500) | NOT NULL |  |
+| `product_id` | CHAR(36) | FK → product(product_id) ON DELETE CASCADE ON UPDATE CASCADE, NOT NULL |  |
+| `image_url` | VARCHAR(500) | NOT NULL | Với ảnh tải lên, cột này lưu đường dẫn `/api/product-images/{image_file_id}`. Liên kết dùng URL, không có khóa ngoại tới tệp. |
 | `sort_order` | INT | NOT NULL, DEFAULT 0 | Ảnh chính = sort_order nhỏ nhất. |
 
-Ràng buộc/chỉ mục nhiều cột: UNIQUE(product_id, sort_order).
+- `UNIQUE(product_id, sort_order)`
+
+### Bảng `product_image_file` (model ProductImageFile)
+
+Ảnh sản phẩm Seller tải lên từ máy: JPEG/PNG/WebP tối đa 5 MiB, loại tệp xác định bằng chữ ký đầu tệp. Công khai qua GET /api/product-images/:id; product_image.image_url lưu đường dẫn "/api/product-images/<id>" nên bảng product_image và ảnh chụp trong order_item giữ nguyên. Nội dung không bao giờ sửa (mỗi lần tải một id).
+
+| Cột | Kiểu dữ liệu | Ràng buộc | Mô tả |
+|---|---|---|---|
+| `image_file_id` | CHAR(36) | PK, NOT NULL, DEFAULT UUID (ứng dụng) | Mã tệp mới cho mỗi lần tải ảnh lên. |
+| `uploaded_by` | CHAR(36) | FK → user(user_id) ON DELETE RESTRICT ON UPDATE CASCADE, NOT NULL | Tài khoản của người bán tải ảnh lên. |
+| `mime` | VARCHAR(20) | NOT NULL | Định dạng xác định từ nội dung tệp, chỉ nhận image/jpeg, image/png hoặc image/webp. |
+| `byte_size` | INT | NOT NULL | Kích thước từ 1 đến 5.242.880 byte (5 MiB). |
+| `data` | MEDIUMBLOB | NOT NULL | Dữ liệu nhị phân của ảnh. |
+| `created_at` | TIMESTAMP(0) | NOT NULL, DEFAULT CURRENT_TIMESTAMP | Thời điểm tải ảnh lên. |
+
+- `INDEX(uploaded_by, created_at)`
 
 ### Bảng `certification` (model Certification)
 
@@ -462,22 +502,26 @@ Chứng nhận cụ thể của một sản phẩm. Chỉ bản hiện hành APP
 | Cột | Kiểu dữ liệu | Ràng buộc | Mô tả |
 |---|---|---|---|
 | `product_certification_id` | CHAR(36) | PK, NOT NULL, DEFAULT UUID (ứng dụng) |  |
-| `product_id` | CHAR(36) | FK → product(product_id) ON DELETE CASCADE, NOT NULL |  |
-| `certification_id` | CHAR(36) | FK → certification(certification_id) ON DELETE RESTRICT, NOT NULL |  |
+| `product_id` | CHAR(36) | FK → product(product_id) ON DELETE CASCADE ON UPDATE CASCADE, NOT NULL |  |
+| `certification_id` | CHAR(36) | FK → certification(certification_id) ON DELETE RESTRICT ON UPDATE CASCADE, NOT NULL |  |
 | `certificate_number` | VARCHAR(150) | NOT NULL |  |
 | `issued_at` | DATE | NOT NULL |  |
 | `expires_at` | DATE | NOT NULL |  |
 | `document_url` | TEXT | NULL |  |
 | `document_pdf` | LONGBLOB | NULL |  |
 | `verification_status` | ENUM(PENDING, APPROVED, REJECTED, EXPIRED) | NOT NULL, DEFAULT PENDING |  |
-| `verified_by` | CHAR(36) | FK → user(user_id) ON DELETE SETNULL, NULL |  |
+| `verified_by` | CHAR(36) | FK → user(user_id) ON DELETE SET NULL ON UPDATE CASCADE, NULL |  |
 | `verified_at` | TIMESTAMP(0) | NULL |  |
 | `submitted_at` | TIMESTAMP(0) | NOT NULL, DEFAULT CURRENT_TIMESTAMP |  |
 | `version_no` | INT | NOT NULL, DEFAULT 1 |  |
 | `current_version` | BOOLEAN | NULL, DEFAULT true | true cho bản hiện hành, NULL cho bản lưu lịch sử. MySQL cho phép nhiều NULL trong khóa duy nhất. |
 | `review_note` | TEXT | NULL |  |
 
-Ràng buộc/chỉ mục nhiều cột: UNIQUE(product_id, certification_id, version_no); UNIQUE(product_id, certification_id, current_version); INDEX(product_id, verification_status, expires_at); INDEX(certification_id); INDEX(verified_by).
+- `UNIQUE(product_id, certification_id, version_no)`
+- `UNIQUE(product_id, certification_id, current_version)`
+- `INDEX(product_id, verification_status, expires_at)`
+- `INDEX(certification_id)`
+- `INDEX(verified_by)`
 
 ### Bảng `product_favorite` (model ProductFavorite)
 
@@ -485,11 +529,12 @@ Lượt "thả tim" của người dùng. Mở rộng ngoài ERD báo cáo (chư
 
 | Cột | Kiểu dữ liệu | Ràng buộc | Mô tả |
 |---|---|---|---|
-| `user_id` | CHAR(36) | PK, FK → user(user_id) ON DELETE CASCADE, NOT NULL |  |
-| `product_id` | CHAR(36) | PK, FK → product(product_id) ON DELETE CASCADE, NOT NULL |  |
+| `user_id` | CHAR(36) | PK, FK → user(user_id) ON DELETE CASCADE ON UPDATE CASCADE, NOT NULL |  |
+| `product_id` | CHAR(36) | PK, FK → product(product_id) ON DELETE CASCADE ON UPDATE CASCADE, NOT NULL |  |
 | `created_at` | TIMESTAMP(0) | NOT NULL, DEFAULT CURRENT_TIMESTAMP |  |
 
-Ràng buộc/chỉ mục nhiều cột: PK(user_id, product_id); INDEX(product_id).
+- `PK(user_id, product_id)`
+- `INDEX(product_id)`
 
 ### Bảng `green_criterion` (model GreenCriterion)
 
@@ -506,11 +551,13 @@ Tiêu chí xanh theo PHIÊN BẢN bộ tiêu chí (rule_version). Admin đổi b
 | `is_required` | BOOLEAN | NOT NULL, DEFAULT false | Thiếu tiêu chí bắt buộc → GreenEvaluation INCOMPLETE, không công bố Green Score (UC-09, UC-20). |
 | `is_active` | BOOLEAN | NOT NULL, DEFAULT true |  |
 | `rule_version` | INT | NOT NULL, DEFAULT 1 |  |
-| `updated_by` | CHAR(36) | FK → user(user_id) ON DELETE SETNULL, NULL |  |
+| `updated_by` | CHAR(36) | FK → user(user_id) ON DELETE SET NULL ON UPDATE CASCADE, NULL |  |
 | `effective_from` | TIMESTAMP(0) | NOT NULL |  |
 | `effective_to` | TIMESTAMP(0) | NULL |  |
 
-Ràng buộc/chỉ mục nhiều cột: UNIQUE(rule_version, code); INDEX(is_active); INDEX(updated_by).
+- `UNIQUE(rule_version, code)`
+- `INDEX(is_active)`
+- `INDEX(updated_by)`
 
 ### Bảng `product_green_evidence` (model ProductGreenEvidence)
 
@@ -519,8 +566,8 @@ Minh chứng cho từng tiêu chí của sản phẩm (FR-13). Chỉ APPROVED, v
 | Cột | Kiểu dữ liệu | Ràng buộc | Mô tả |
 |---|---|---|---|
 | `evidence_id` | CHAR(36) | PK, NOT NULL, DEFAULT UUID (ứng dụng) |  |
-| `product_id` | CHAR(36) | FK → product(product_id) ON DELETE CASCADE, NOT NULL |  |
-| `criterion_id` | CHAR(36) | FK → green_criterion(criterion_id) ON DELETE RESTRICT, NOT NULL |  |
+| `product_id` | CHAR(36) | FK → product(product_id) ON DELETE CASCADE ON UPDATE CASCADE, NOT NULL |  |
+| `criterion_id` | CHAR(36) | FK → green_criterion(criterion_id) ON DELETE RESTRICT ON UPDATE CASCADE, NOT NULL |  |
 | `document_url` | TEXT | NULL | Đúng một trong hai: URL tài liệu hoặc tệp tải lên (PDF/JPEG/PNG/WebP, tối đa 5 MiB) — CHECK ở migration. |
 | `document_file` | LONGBLOB | NULL |  |
 | `document_mime` | VARCHAR(50) | NULL | MIME do server nhận diện từ chữ ký tệp, không lấy từ trình duyệt. |
@@ -530,12 +577,14 @@ Minh chứng cho từng tiêu chí của sản phẩm (FR-13). Chỉ APPROVED, v
 | `submitted_at` | TIMESTAMP(0) | NOT NULL, DEFAULT CURRENT_TIMESTAMP |  |
 | `valid_from` | DATE | NOT NULL |  |
 | `valid_to` | DATE | NOT NULL |  |
-| `reviewed_by` | CHAR(36) | FK → user(user_id) ON DELETE SETNULL, NULL |  |
+| `reviewed_by` | CHAR(36) | FK → user(user_id) ON DELETE SET NULL ON UPDATE CASCADE, NULL |  |
 | `reviewed_at` | TIMESTAMP(0) | NULL |  |
 | `review_note` | TEXT | NULL |  |
 | `verified_score` | TINYINT UNSIGNED | NULL | Điểm 0–100 do Staff chấm khi duyệt. NULL với hồ sơ cũ chưa có điểm cụ thể. |
 
-Ràng buộc/chỉ mục nhiều cột: INDEX(product_id, verification_status, valid_to); INDEX(criterion_id); INDEX(reviewed_by).
+- `INDEX(product_id, verification_status, valid_to)`
+- `INDEX(criterion_id)`
+- `INDEX(reviewed_by)`
 
 ### Bảng `green_claim` (model GreenClaim)
 
@@ -544,8 +593,8 @@ Tuyên bố xanh của sản phẩm do Seller gửi; chỉ APPROVED mới hiển
 | Cột | Kiểu dữ liệu | Ràng buộc | Mô tả |
 |---|---|---|---|
 | `claim_id` | CHAR(36) | PK, NOT NULL, DEFAULT UUID (ứng dụng) |  |
-| `product_id` | CHAR(36) | FK → product(product_id) ON DELETE CASCADE, NOT NULL |  |
-| `submitted_by` | CHAR(36) | FK → user(user_id) ON DELETE RESTRICT, NOT NULL |  |
+| `product_id` | CHAR(36) | FK → product(product_id) ON DELETE CASCADE ON UPDATE CASCADE, NOT NULL |  |
+| `submitted_by` | CHAR(36) | FK → user(user_id) ON DELETE RESTRICT ON UPDATE CASCADE, NOT NULL |  |
 | `claim_type` | ENUM(RECYCLED, ORGANIC, LOW_CARBON) | NOT NULL |  |
 | `claim_title` | VARCHAR(200) | NOT NULL |  |
 | `claim_content` | TEXT | NOT NULL |  |
@@ -553,12 +602,14 @@ Tuyên bố xanh của sản phẩm do Seller gửi; chỉ APPROVED mới hiển
 | `evidence_file` | LONGBLOB | NULL |  |
 | `evidence_mime` | VARCHAR(50) | NULL |  |
 | `status` | ENUM(PENDING, APPROVED, REJECTED, NEEDS_INFO, WITHDRAWN) | NOT NULL, DEFAULT PENDING |  |
-| `reviewed_by` | CHAR(36) | FK → user(user_id) ON DELETE SETNULL, NULL |  |
+| `reviewed_by` | CHAR(36) | FK → user(user_id) ON DELETE SET NULL ON UPDATE CASCADE, NULL |  |
 | `review_note` | TEXT | NULL |  |
 | `submitted_at` | TIMESTAMP(0) | NOT NULL, DEFAULT CURRENT_TIMESTAMP |  |
 | `reviewed_at` | TIMESTAMP(0) | NULL |  |
 
-Ràng buộc/chỉ mục nhiều cột: INDEX(product_id, status); INDEX(submitted_by); INDEX(reviewed_by).
+- `INDEX(product_id, status)`
+- `INDEX(submitted_by)`
+- `INDEX(reviewed_by)`
 
 ### Bảng `green_evaluation` (model GreenEvaluation)
 
@@ -567,15 +618,16 @@ Một lần tính Green Score của sản phẩm; version tăng dần theo sản
 | Cột | Kiểu dữ liệu | Ràng buộc | Mô tả |
 |---|---|---|---|
 | `evaluation_id` | CHAR(36) | PK, NOT NULL, DEFAULT UUID (ứng dụng) |  |
-| `product_id` | CHAR(36) | FK → product(product_id) ON DELETE CASCADE, NOT NULL |  |
-| `evaluated_by` | CHAR(36) | FK → user(user_id) ON DELETE SETNULL, NULL |  |
+| `product_id` | CHAR(36) | FK → product(product_id) ON DELETE CASCADE ON UPDATE CASCADE, NOT NULL |  |
+| `evaluated_by` | CHAR(36) | FK → user(user_id) ON DELETE SET NULL ON UPDATE CASCADE, NULL |  |
 | `version` | INT | NOT NULL |  |
 | `score` | DECIMAL(5,2) | NULL |  |
 | `status` | ENUM(PUBLISHED, INCOMPLETE, SUPERSEDED) | NOT NULL |  |
 | `explanation` | TEXT | NOT NULL |  |
 | `evaluated_at` | TIMESTAMP(0) | NOT NULL, DEFAULT CURRENT_TIMESTAMP |  |
 
-Ràng buộc/chỉ mục nhiều cột: UNIQUE(product_id, version); INDEX(evaluated_by).
+- `UNIQUE(product_id, version)`
+- `INDEX(evaluated_by)`
 
 ### Bảng `green_evaluation_detail` (model GreenEvaluationDetail)
 
@@ -583,15 +635,17 @@ Kết quả từng tiêu chí trong một lần đánh giá; weight_snapshot ch�
 
 | Cột | Kiểu dữ liệu | Ràng buộc | Mô tả |
 |---|---|---|---|
-| `evaluation_id` | CHAR(36) | PK, FK → green_evaluation(evaluation_id) ON DELETE CASCADE, NOT NULL |  |
-| `criterion_id` | CHAR(36) | PK, FK → green_criterion(criterion_id) ON DELETE RESTRICT, NOT NULL |  |
+| `evaluation_id` | CHAR(36) | PK, FK → green_evaluation(evaluation_id) ON DELETE CASCADE ON UPDATE CASCADE, NOT NULL |  |
+| `criterion_id` | CHAR(36) | PK, FK → green_criterion(criterion_id) ON DELETE RESTRICT ON UPDATE CASCADE, NOT NULL |  |
 | `score` | DECIMAL(5,2) | NOT NULL |  |
 | `weight_snapshot` | DECIMAL(5,2) | NOT NULL |  |
 | `result` | ENUM(PASS, FAIL, PARTIAL) | NOT NULL |  |
 | `explanation` | TEXT | NULL |  |
-| `evidence_id` | CHAR(36) | FK → product_green_evidence(evidence_id) ON DELETE SETNULL, NULL |  |
+| `evidence_id` | CHAR(36) | FK → product_green_evidence(evidence_id) ON DELETE SET NULL ON UPDATE CASCADE, NULL |  |
 
-Ràng buộc/chỉ mục nhiều cột: PK(evaluation_id, criterion_id); INDEX(criterion_id); INDEX(evidence_id).
+- `PK(evaluation_id, criterion_id)`
+- `INDEX(criterion_id)`
+- `INDEX(evidence_id)`
 
 ## 3. Giỏ hàng, đơn hàng & bao bì
 
@@ -599,7 +653,7 @@ Ràng buộc/chỉ mục nhiều cột: PK(evaluation_id, criterion_id); INDEX(c
 erDiagram
   cart {
     CHAR_36 cart_id PK
-    CHAR_36 user_id FK
+    CHAR_36 user_id FK, UK
   }
   cart_item {
     CHAR_36 cart_item_id PK
@@ -668,22 +722,23 @@ erDiagram
     CHAR_36 source_cart_item_id
     INT source_cart_revision
   }
-  user ||--o{ cart : "userId"
-  cart ||--o{ cart_item : "cartId"
-  product ||--o{ cart_item : "productId"
-  user ||--o{ master_order : "userId"
-  master_order ||--o{ sub_order : "masterOrderId"
-  shop ||--o{ sub_order : "shopId"
-  packaging_option |o--o{ sub_order : "packagingOptionId"
-  sub_order ||--o{ order_item : "subOrderId"
-  product ||--o{ order_item : "productId"
-  master_order |o--o{ green_point_transaction : "masterOrderId"
-  sub_order |o--o{ green_point_transaction : "subOrderId"
-  master_order ||--o{ payment : "masterOrderId"
-  sub_order ||--o{ refund : "subOrderId"
-  sub_order ||--o{ shipment : "subOrderId"
-  sub_order ||--o{ carbon_metric : "subOrderId"
-  sub_order ||--o{ order_status_event : "subOrderId"
+  user ||--o| cart : "user_id"
+  cart ||--o{ cart_item : "cart_id"
+  product ||--o{ cart_item : "product_id"
+  user ||--o{ master_order : "user_id"
+  master_order ||--o{ sub_order : "master_order_id"
+  shop ||--o{ sub_order : "shop_id"
+  packaging_option |o--o{ sub_order : "packaging_option_id"
+  sub_order ||--o{ order_item : "sub_order_id"
+  product ||--o{ order_item : "product_id"
+  master_order |o--o{ green_point_transaction : "master_order_id"
+  sub_order |o--o{ green_point_transaction : "sub_order_id"
+  master_order ||--o| payment : "master_order_id"
+  sub_order ||--o| refund : "sub_order_id"
+  master_order ||--o| promotion_redemption : "master_order_id"
+  sub_order ||--o| shipment : "sub_order_id"
+  sub_order ||--o| carbon_metric : "sub_order_id"
+  sub_order ||--o{ order_status_event : "sub_order_id"
 ```
 
 ### Bảng `cart` (model Cart)
@@ -691,26 +746,27 @@ erDiagram
 | Cột | Kiểu dữ liệu | Ràng buộc | Mô tả |
 |---|---|---|---|
 | `cart_id` | CHAR(36) | PK, NOT NULL, DEFAULT UUID (ứng dụng) |  |
-| `user_id` | CHAR(36) | FK → user(user_id) ON DELETE CASCADE, UNIQUE, NOT NULL |  |
+| `user_id` | CHAR(36) | FK → user(user_id) ON DELETE CASCADE ON UPDATE CASCADE, UNIQUE, NOT NULL |  |
 
 ### Bảng `cart_item` (model CartItem)
 
 | Cột | Kiểu dữ liệu | Ràng buộc | Mô tả |
 |---|---|---|---|
 | `cart_item_id` | CHAR(36) | PK, NOT NULL, DEFAULT UUID (ứng dụng) |  |
-| `cart_id` | CHAR(36) | FK → cart(cart_id) ON DELETE CASCADE, NOT NULL |  |
-| `product_id` | CHAR(36) | FK → product(product_id) ON DELETE RESTRICT, NOT NULL |  |
+| `cart_id` | CHAR(36) | FK → cart(cart_id) ON DELETE CASCADE ON UPDATE CASCADE, NOT NULL |  |
+| `product_id` | CHAR(36) | FK → product(product_id) ON DELETE RESTRICT ON UPDATE CASCADE, NOT NULL |  |
 | `quantity` | INT | NOT NULL |  |
 | `revision` | INT | NOT NULL, DEFAULT 1 |  |
 
-Ràng buộc/chỉ mục nhiều cột: UNIQUE(cart_id, product_id); INDEX(product_id).
+- `UNIQUE(cart_id, product_id)`
+- `INDEX(product_id)`
 
 ### Bảng `master_order` (model MasterOrder)
 
 | Cột | Kiểu dữ liệu | Ràng buộc | Mô tả |
 |---|---|---|---|
 | `master_order_id` | CHAR(36) | PK, NOT NULL, DEFAULT UUID (ứng dụng) |  |
-| `user_id` | CHAR(36) | FK → user(user_id) ON DELETE RESTRICT, NOT NULL |  |
+| `user_id` | CHAR(36) | FK → user(user_id) ON DELETE RESTRICT ON UPDATE CASCADE, NOT NULL |  |
 | `request_id` | CHAR(36) | NOT NULL |  |
 | `request_hash` | CHAR(64) | NOT NULL |  |
 | `status` | ENUM(AWAITING_PAYMENT, PROCESSING, SHIPPING, DELIVERY_ISSUE, COMPLETED, CANCELLED) | NOT NULL |  |
@@ -721,7 +777,7 @@ Ràng buộc/chỉ mục nhiều cột: UNIQUE(cart_id, product_id); INDEX(produ
 | `address_line` | VARCHAR(255) | NOT NULL |  |
 | `subtotal` | DECIMAL(16,0) | NOT NULL |  |
 | `shipping_fee` | DECIMAL(16,0) | NOT NULL |  |
-| `voucher_code` | VARCHAR(32) | NULL |  |
+| `voucher_code` | VARCHAR(32) | NULL | Mã voucher tại thời điểm đặt hàng. Hệ thống đếm lượt dùng trong `promotion_redemption`. |
 | `voucher_discount` | DECIMAL(16,0) | NOT NULL |  |
 | `points_used` | INT | NOT NULL |  |
 | `point_discount` | DECIMAL(16,0) | NOT NULL |  |
@@ -729,20 +785,21 @@ Ràng buộc/chỉ mục nhiều cột: UNIQUE(cart_id, product_id); INDEX(produ
 | `created_at` | TIMESTAMP(3) | NOT NULL, DEFAULT CURRENT_TIMESTAMP |  |
 | `updated_at` | TIMESTAMP(3) | NOT NULL, tự cập nhật khi sửa |  |
 
-Ràng buộc/chỉ mục nhiều cột: UNIQUE(user_id, request_id); INDEX(user_id, created_at).
+- `UNIQUE(user_id, request_id)`
+- `INDEX(user_id, created_at)`
 
 ### Bảng `sub_order` (model SubOrder)
 
 | Cột | Kiểu dữ liệu | Ràng buộc | Mô tả |
 |---|---|---|---|
 | `sub_order_id` | CHAR(36) | PK, NOT NULL, DEFAULT UUID (ứng dụng) |  |
-| `master_order_id` | CHAR(36) | FK → master_order(master_order_id) ON DELETE RESTRICT, NOT NULL |  |
-| `shop_id` | CHAR(36) | FK → shop(shop_id) ON DELETE RESTRICT, NOT NULL |  |
+| `master_order_id` | CHAR(36) | FK → master_order(master_order_id) ON DELETE RESTRICT ON UPDATE CASCADE, NOT NULL |  |
+| `shop_id` | CHAR(36) | FK → shop(shop_id) ON DELETE RESTRICT ON UPDATE CASCADE, NOT NULL |  |
 | `shop_name` | VARCHAR(150) | NOT NULL |  |
 | `status` | ENUM(AWAITING_PAYMENT, PROCESSING, READY, IN_TRANSIT, OUT_FOR_DELIVERY, DELIVERED, DELIVERY_FAILED, CANCELLED) | NOT NULL |  |
 | `shipping_method` | ENUM(STANDARD, GREEN) | NOT NULL, DEFAULT STANDARD |  |
 | `eco_packaging` | BOOLEAN | NOT NULL, DEFAULT false | Bản sao packaging_option.is_eco lúc đặt hàng (giữ cho đơn cũ chưa có packaging_option_id). |
-| `packaging_option_id` | CHAR(36) | FK → packaging_option(packaging_option_id) ON DELETE RESTRICT, NULL | Bao bì khách chọn cho đơn con (Eco-Packaging). NULL ở đơn tạo trước khi có bảng packaging_option. |
+| `packaging_option_id` | CHAR(36) | FK → packaging_option(packaging_option_id) ON DELETE RESTRICT ON UPDATE CASCADE, NULL | Bao bì khách chọn cho đơn con (Eco-Packaging). NULL ở đơn tạo trước khi có bảng packaging_option. |
 | `attempt_count` | INT | NOT NULL, DEFAULT 0 | UC-12: số lần giao thất bại; tối đa MAX_DELIVERY_ATTEMPTS (2), hết lượt chỉ còn hủy và hoàn hàng về shop. |
 | `subtotal` | DECIMAL(16,0) | NOT NULL |  |
 | `shipping_fee` | DECIMAL(16,0) | NOT NULL |  |
@@ -751,7 +808,9 @@ Ràng buộc/chỉ mục nhiều cột: UNIQUE(user_id, request_id); INDEX(user_
 | `grand_total` | DECIMAL(16,0) | NOT NULL |  |
 | `updated_at` | TIMESTAMP(3) | NOT NULL, tự cập nhật khi sửa |  |
 
-Ràng buộc/chỉ mục nhiều cột: UNIQUE(master_order_id, shop_id); INDEX(shop_id, status); INDEX(packaging_option_id).
+- `UNIQUE(master_order_id, shop_id)`
+- `INDEX(shop_id, status)`
+- `INDEX(packaging_option_id)`
 
 ### Bảng `packaging_option` (model PackagingOption)
 
@@ -774,8 +833,8 @@ Lựa chọn bao bì khi đặt hàng (Eco-Packaging, bản tối giản thay ch
 | Cột | Kiểu dữ liệu | Ràng buộc | Mô tả |
 |---|---|---|---|
 | `order_item_id` | CHAR(36) | PK, NOT NULL, DEFAULT UUID (ứng dụng) |  |
-| `sub_order_id` | CHAR(36) | FK → sub_order(sub_order_id) ON DELETE RESTRICT, NOT NULL |  |
-| `product_id` | CHAR(36) | FK → product(product_id) ON DELETE RESTRICT, NOT NULL |  |
+| `sub_order_id` | CHAR(36) | FK → sub_order(sub_order_id) ON DELETE RESTRICT ON UPDATE CASCADE, NOT NULL |  |
+| `product_id` | CHAR(36) | FK → product(product_id) ON DELETE RESTRICT ON UPDATE CASCADE, NOT NULL |  |
 | `product_name` | VARCHAR(150) | NOT NULL |  |
 | `image_url` | VARCHAR(500) | NULL |  |
 | `unit_price` | DECIMAL(12,0) | NOT NULL |  |
@@ -783,7 +842,9 @@ Lựa chọn bao bì khi đặt hàng (Eco-Packaging, bản tối giản thay ch
 | `source_cart_item_id` | CHAR(36) | NULL |  |
 | `source_cart_revision` | INT | NULL |  |
 
-Ràng buộc/chỉ mục nhiều cột: INDEX(sub_order_id); INDEX(product_id); INDEX(source_cart_item_id).
+- `INDEX(sub_order_id)`
+- `INDEX(product_id)`
+- `INDEX(source_cart_item_id)`
 
 ## 4. Thanh toán & hoàn tiền
 
@@ -791,7 +852,7 @@ Ràng buộc/chỉ mục nhiều cột: INDEX(sub_order_id); INDEX(product_id); 
 erDiagram
   payment {
     CHAR_36 payment_id PK
-    CHAR_36 master_order_id FK
+    CHAR_36 master_order_id FK, UK
     ENUM method
     ENUM status
     DECIMAL_16_0 amount
@@ -804,7 +865,7 @@ erDiagram
   refund {
     CHAR_36 refund_id PK
     CHAR_36 payment_id FK
-    CHAR_36 sub_order_id FK
+    CHAR_36 sub_order_id FK, UK
     DECIMAL_16_0 amount
     ENUM status
     VARCHAR_500 reason
@@ -820,12 +881,12 @@ erDiagram
     ENUM status
     TIMESTAMP_3 created_at
   }
-  master_order ||--o{ payment : "masterOrderId"
-  payment ||--o{ refund : "paymentId"
-  sub_order ||--o{ refund : "subOrderId"
-  user |o--o{ refund : "requestedById"
-  user |o--o{ refund : "processedById"
-  payment ||--o{ payment_event : "paymentId"
+  master_order ||--o| payment : "master_order_id"
+  payment ||--o{ refund : "payment_id"
+  sub_order ||--o| refund : "sub_order_id"
+  user |o--o{ refund : "requested_by"
+  user |o--o{ refund : "processed_by"
+  payment ||--o{ payment_event : "payment_id"
 ```
 
 ### Bảng `payment` (model Payment)
@@ -833,7 +894,7 @@ erDiagram
 | Cột | Kiểu dữ liệu | Ràng buộc | Mô tả |
 |---|---|---|---|
 | `payment_id` | CHAR(36) | PK, NOT NULL, DEFAULT UUID (ứng dụng) |  |
-| `master_order_id` | CHAR(36) | FK → master_order(master_order_id) ON DELETE RESTRICT, UNIQUE, NOT NULL |  |
+| `master_order_id` | CHAR(36) | FK → master_order(master_order_id) ON DELETE RESTRICT ON UPDATE CASCADE, UNIQUE, NOT NULL |  |
 | `method` | ENUM(COD, MOCK, VNPAY) | NOT NULL |  |
 | `status` | ENUM(PENDING, SUCCEEDED, FAILED, EXPIRED, CANCELLED, PENDING_MANUAL_RECONCILIATION) | NOT NULL |  |
 | `amount` | DECIMAL(16,0) | NOT NULL |  |
@@ -843,7 +904,7 @@ erDiagram
 | `cod_reconciled_at` | TIMESTAMP(3) | NULL |  |
 | `vnpay_transaction_no` | VARCHAR(15) | UNIQUE, NULL |  |
 
-Ràng buộc/chỉ mục nhiều cột: INDEX(status, expires_at).
+- `INDEX(status, expires_at)`
 
 ### Bảng `refund` (model Refund)
 
@@ -852,29 +913,32 @@ Hoàn tiền cho đơn con đã thanh toán online (MOCK/VNPAY SUCCEEDED) rồi 
 | Cột | Kiểu dữ liệu | Ràng buộc | Mô tả |
 |---|---|---|---|
 | `refund_id` | CHAR(36) | PK, NOT NULL, DEFAULT UUID (ứng dụng) |  |
-| `payment_id` | CHAR(36) | FK → payment(payment_id) ON DELETE RESTRICT, NOT NULL |  |
-| `sub_order_id` | CHAR(36) | FK → sub_order(sub_order_id) ON DELETE RESTRICT, UNIQUE, NOT NULL |  |
+| `payment_id` | CHAR(36) | FK → payment(payment_id) ON DELETE RESTRICT ON UPDATE CASCADE, NOT NULL |  |
+| `sub_order_id` | CHAR(36) | FK → sub_order(sub_order_id) ON DELETE RESTRICT ON UPDATE CASCADE, UNIQUE, NOT NULL |  |
 | `amount` | DECIMAL(16,0) | NOT NULL |  |
 | `status` | ENUM(PENDING, COMPLETED) | NOT NULL, DEFAULT PENDING |  |
 | `reason` | VARCHAR(500) | NOT NULL |  |
-| `requested_by` | CHAR(36) | FK → user(user_id) ON DELETE SETNULL, NULL |  |
-| `processed_by` | CHAR(36) | FK → user(user_id) ON DELETE SETNULL, NULL |  |
+| `requested_by` | CHAR(36) | FK → user(user_id) ON DELETE SET NULL ON UPDATE CASCADE, NULL |  |
+| `processed_by` | CHAR(36) | FK → user(user_id) ON DELETE SET NULL ON UPDATE CASCADE, NULL |  |
 | `process_note` | VARCHAR(255) | NULL |  |
 | `created_at` | TIMESTAMP(3) | NOT NULL, DEFAULT CURRENT_TIMESTAMP |  |
 | `processed_at` | TIMESTAMP(3) | NULL |  |
 
-Ràng buộc/chỉ mục nhiều cột: INDEX(payment_id); INDEX(status, created_at); INDEX(requested_by); INDEX(processed_by).
+- `INDEX(payment_id)`
+- `INDEX(status, created_at)`
+- `INDEX(requested_by)`
+- `INDEX(processed_by)`
 
 ### Bảng `payment_event` (model PaymentEvent)
 
 | Cột | Kiểu dữ liệu | Ràng buộc | Mô tả |
 |---|---|---|---|
-| `payment_event_id` | INT | PK, NOT NULL, DEFAULT AUTO_INCREMENT |  |
-| `payment_id` | CHAR(36) | FK → payment(payment_id) ON DELETE RESTRICT, NOT NULL |  |
+| `payment_event_id` | INT | PK, NOT NULL, AUTO_INCREMENT |  |
+| `payment_id` | CHAR(36) | FK → payment(payment_id) ON DELETE RESTRICT ON UPDATE CASCADE, NOT NULL |  |
 | `status` | ENUM(PENDING, SUCCEEDED, FAILED, EXPIRED, CANCELLED, PENDING_MANUAL_RECONCILIATION) | NOT NULL |  |
 | `created_at` | TIMESTAMP(3) | NOT NULL, DEFAULT CURRENT_TIMESTAMP |  |
 
-Ràng buộc/chỉ mục nhiều cột: INDEX(payment_id, payment_event_id).
+- `INDEX(payment_id, payment_event_id)`
 
 ## 5. Vận chuyển & Carbon
 
@@ -882,7 +946,7 @@ Ràng buộc/chỉ mục nhiều cột: INDEX(payment_id, payment_event_id).
 erDiagram
   shipment {
     CHAR_36 shipment_id PK
-    CHAR_36 sub_order_id FK
+    CHAR_36 sub_order_id FK, UK
     VARCHAR_80 tracking_code UK
     ENUM provider
     ENUM dispatch_status
@@ -892,7 +956,7 @@ erDiagram
   }
   carbon_metric {
     CHAR_36 carbon_metric_id PK
-    CHAR_36 sub_order_id FK
+    CHAR_36 sub_order_id FK, UK
     ENUM shipping_method
     VARCHAR_30 packaging_code
     INT_UNSIGNED weight_grams
@@ -916,10 +980,10 @@ erDiagram
     VARCHAR_500 note
     TIMESTAMP_3 created_at
   }
-  sub_order ||--o{ shipment : "subOrderId"
-  sub_order ||--o{ carbon_metric : "subOrderId"
-  sub_order ||--o{ order_status_event : "subOrderId"
-  user |o--o{ order_status_event : "actorUserId"
+  sub_order ||--o| shipment : "sub_order_id"
+  sub_order ||--o| carbon_metric : "sub_order_id"
+  sub_order ||--o{ order_status_event : "sub_order_id"
+  user |o--o{ order_status_event : "actor_user_id"
 ```
 
 ### Bảng `shipment` (model Shipment)
@@ -927,7 +991,7 @@ erDiagram
 | Cột | Kiểu dữ liệu | Ràng buộc | Mô tả |
 |---|---|---|---|
 | `shipment_id` | CHAR(36) | PK, NOT NULL, DEFAULT UUID (ứng dụng) |  |
-| `sub_order_id` | CHAR(36) | FK → sub_order(sub_order_id) ON DELETE RESTRICT, UNIQUE, NOT NULL |  |
+| `sub_order_id` | CHAR(36) | FK → sub_order(sub_order_id) ON DELETE RESTRICT ON UPDATE CASCADE, UNIQUE, NOT NULL |  |
 | `tracking_code` | VARCHAR(80) | UNIQUE, NULL |  |
 | `provider` | ENUM(SIMULATION, AHAMOVE_STAGING) | NOT NULL, DEFAULT SIMULATION |  |
 | `dispatch_status` | ENUM(PENDING, CREATING, CREATED, FAILED, UNKNOWN) | NOT NULL, DEFAULT CREATED |  |
@@ -942,7 +1006,7 @@ erDiagram
 | Cột | Kiểu dữ liệu | Ràng buộc | Mô tả |
 |---|---|---|---|
 | `carbon_metric_id` | CHAR(36) | PK, NOT NULL, DEFAULT UUID (ứng dụng) |  |
-| `sub_order_id` | CHAR(36) | FK → sub_order(sub_order_id) ON DELETE RESTRICT, UNIQUE, NOT NULL |  |
+| `sub_order_id` | CHAR(36) | FK → sub_order(sub_order_id) ON DELETE RESTRICT ON UPDATE CASCADE, UNIQUE, NOT NULL |  |
 | `shipping_method` | ENUM(STANDARD, GREEN) | NOT NULL |  |
 | `packaging_code` | VARCHAR(30) | NOT NULL |  |
 | `weight_grams` | INT UNSIGNED | NOT NULL |  |
@@ -957,21 +1021,22 @@ erDiagram
 | `factor_version` | VARCHAR(30) | NOT NULL |  |
 | `created_at` | TIMESTAMP(3) | NOT NULL, DEFAULT CURRENT_TIMESTAMP |  |
 
-Ràng buộc/chỉ mục nhiều cột: INDEX(created_at).
+- `INDEX(created_at)`
 
 ### Bảng `order_status_event` (model OrderStatusEvent)
 
 | Cột | Kiểu dữ liệu | Ràng buộc | Mô tả |
 |---|---|---|---|
-| `order_status_event_id` | INT | PK, NOT NULL, DEFAULT AUTO_INCREMENT |  |
-| `sub_order_id` | CHAR(36) | FK → sub_order(sub_order_id) ON DELETE RESTRICT, NOT NULL |  |
-| `actor_user_id` | CHAR(36) | FK → user(user_id) ON DELETE SETNULL, NULL |  |
+| `order_status_event_id` | INT | PK, NOT NULL, AUTO_INCREMENT |  |
+| `sub_order_id` | CHAR(36) | FK → sub_order(sub_order_id) ON DELETE RESTRICT ON UPDATE CASCADE, NOT NULL |  |
+| `actor_user_id` | CHAR(36) | FK → user(user_id) ON DELETE SET NULL ON UPDATE CASCADE, NULL |  |
 | `status` | ENUM(AWAITING_PAYMENT, PROCESSING, READY, IN_TRANSIT, OUT_FOR_DELIVERY, DELIVERED, DELIVERY_FAILED, CANCELLED) | NOT NULL |  |
 | `source` | ENUM(SELLER, SIMULATION, MANUAL, AHAMOVE, CUSTOMER) | NULL |  |
 | `note` | VARCHAR(500) | NULL |  |
 | `created_at` | TIMESTAMP(3) | NOT NULL, DEFAULT CURRENT_TIMESTAMP |  |
 
-Ràng buộc/chỉ mục nhiều cột: INDEX(sub_order_id, order_status_event_id); INDEX(actor_user_id).
+- `INDEX(sub_order_id, order_status_event_id)`
+- `INDEX(actor_user_id)`
 
 ## 6. Green Coins
 
@@ -979,7 +1044,7 @@ Ràng buộc/chỉ mục nhiều cột: INDEX(sub_order_id, order_status_event_i
 erDiagram
   green_point_account {
     CHAR_36 account_id PK
-    CHAR_36 user_id FK
+    CHAR_36 user_id FK, UK
     BIGINT balance
     TIMESTAMP_0 updated_at
   }
@@ -1007,12 +1072,12 @@ erDiagram
     VARCHAR_255 note
     TIMESTAMP_3 created_at
   }
-  user ||--o{ green_point_account : "userId"
-  user |o--o{ green_point_rule : "updatedById"
-  green_point_account ||--o{ green_point_transaction : "accountId"
-  master_order |o--o{ green_point_transaction : "masterOrderId"
-  sub_order |o--o{ green_point_transaction : "subOrderId"
-  green_point_rule |o--o{ green_point_transaction : "ruleId"
+  user ||--o| green_point_account : "user_id"
+  user |o--o{ green_point_rule : "updated_by"
+  green_point_account ||--o{ green_point_transaction : "account_id"
+  master_order |o--o{ green_point_transaction : "master_order_id"
+  sub_order |o--o{ green_point_transaction : "sub_order_id"
+  green_point_rule |o--o{ green_point_transaction : "rule_id"
 ```
 
 ### Bảng `green_point_account` (model GreenPointAccount)
@@ -1020,7 +1085,7 @@ erDiagram
 | Cột | Kiểu dữ liệu | Ràng buộc | Mô tả |
 |---|---|---|---|
 | `account_id` | CHAR(36) | PK, NOT NULL, DEFAULT UUID (ứng dụng) |  |
-| `user_id` | CHAR(36) | FK → user(user_id) ON DELETE CASCADE, UNIQUE, NOT NULL |  |
+| `user_id` | CHAR(36) | FK → user(user_id) ON DELETE CASCADE ON UPDATE CASCADE, UNIQUE, NOT NULL |  |
 | `balance` | BIGINT | NOT NULL, DEFAULT 0 |  |
 | `updated_at` | TIMESTAMP(0) | NOT NULL, DEFAULT CURRENT_TIMESTAMP, tự cập nhật khi sửa |  |
 
@@ -1038,9 +1103,10 @@ Quy tắc tích điểm theo PHIÊN BẢN (cùng cách với green_criterion): A
 | `is_active` | BOOLEAN | NOT NULL, DEFAULT true |  |
 | `effective_from` | TIMESTAMP(0) | NOT NULL |  |
 | `effective_to` | TIMESTAMP(0) | NULL |  |
-| `updated_by` | CHAR(36) | FK → user(user_id) ON DELETE SETNULL, NULL |  |
+| `updated_by` | CHAR(36) | FK → user(user_id) ON DELETE SET NULL ON UPDATE CASCADE, NULL |  |
 
-Ràng buộc/chỉ mục nhiều cột: INDEX(is_active); INDEX(updated_by).
+- `INDEX(is_active)`
+- `INDEX(updated_by)`
 
 ### Bảng `green_point_transaction` (model GreenPointTransaction)
 
@@ -1049,18 +1115,22 @@ Sổ cái điểm: mỗi lần số dư đổi có đúng một dòng. idempoten
 | Cột | Kiểu dữ liệu | Ràng buộc | Mô tả |
 |---|---|---|---|
 | `transaction_id` | CHAR(36) | PK, NOT NULL, DEFAULT UUID (ứng dụng) |  |
-| `account_id` | CHAR(36) | FK → green_point_account(account_id) ON DELETE CASCADE, NOT NULL |  |
+| `account_id` | CHAR(36) | FK → green_point_account(account_id) ON DELETE CASCADE ON UPDATE CASCADE, NOT NULL |  |
 | `type` | ENUM(EARN, SPEND, REFUND, REVOKE, ADJUST) | NOT NULL |  |
 | `points` | INT | NOT NULL | Số điểm có dấu: dương = cộng, âm = trừ (CHECK points <> 0 ở migration). |
 | `balance_after` | BIGINT | NOT NULL |  |
 | `idempotency_key` | VARCHAR(100) | UNIQUE, NOT NULL |  |
-| `master_order_id` | CHAR(36) | FK → master_order(master_order_id) ON DELETE RESTRICT, NULL |  |
-| `sub_order_id` | CHAR(36) | FK → sub_order(sub_order_id) ON DELETE RESTRICT, NULL |  |
-| `rule_id` | CHAR(36) | FK → green_point_rule(rule_id) ON DELETE RESTRICT, NULL |  |
+| `master_order_id` | CHAR(36) | FK → master_order(master_order_id) ON DELETE RESTRICT ON UPDATE CASCADE, NULL |  |
+| `sub_order_id` | CHAR(36) | FK → sub_order(sub_order_id) ON DELETE RESTRICT ON UPDATE CASCADE, NULL |  |
+| `rule_id` | CHAR(36) | FK → green_point_rule(rule_id) ON DELETE RESTRICT ON UPDATE CASCADE, NULL |  |
 | `note` | VARCHAR(255) | NULL |  |
 | `created_at` | TIMESTAMP(3) | NOT NULL, DEFAULT CURRENT_TIMESTAMP |  |
 
-Ràng buộc/chỉ mục nhiều cột: INDEX(account_id, created_at); INDEX(type, created_at); INDEX(master_order_id); INDEX(sub_order_id); INDEX(rule_id).
+- `INDEX(account_id, created_at)`
+- `INDEX(type, created_at)`
+- `INDEX(master_order_id)`
+- `INDEX(sub_order_id)`
+- `INDEX(rule_id)`
 
 ## 7. Khuyến mãi
 
@@ -1077,24 +1147,88 @@ erDiagram
     DATETIME_3 starts_at
     DATETIME_3 ends_at
     BOOLEAN active
+    ENUM eligibility
+    INT min_referrals
+    INT per_user_limit
+    DECIMAL_5_2 min_green_score
   }
+  referral {
+    CHAR_36 referral_id PK
+    CHAR_36 inviter_id FK
+    CHAR_36 invitee_id FK, UK
+    ENUM status
+    TIMESTAMP_3 created_at
+    TIMESTAMP_3 qualified_at
+  }
+  promotion_redemption {
+    CHAR_36 redemption_id PK
+    CHAR_36 promotion_id FK
+    CHAR_36 user_id FK
+    CHAR_36 master_order_id FK, UK
+    ENUM status
+    TIMESTAMP_3 created_at
+    TIMESTAMP_3 released_at
+  }
+  user ||--o{ referral : "inviter_id"
+  user ||--o| referral : "invitee_id"
+  promotion ||--o{ promotion_redemption : "promotion_id"
+  user ||--o{ promotion_redemption : "user_id"
+  master_order ||--o| promotion_redemption : "master_order_id"
 ```
 
 ### Bảng `promotion` (model Promotion)
 
 | Cột | Kiểu dữ liệu | Ràng buộc | Mô tả |
 |---|---|---|---|
-| `promotion_id` | CHAR(36) | PK, NOT NULL, DEFAULT UUID (ứng dụng) |  |
-| `code` | VARCHAR(32) | UNIQUE, NOT NULL |  |
-| `name` | VARCHAR(150) | NOT NULL |  |
-| `type` | ENUM(FIXED, PERCENT) | NOT NULL |  |
-| `value` | DECIMAL(12,0) | NOT NULL |  |
-| `min_subtotal` | DECIMAL(16,0) | NOT NULL, DEFAULT 0 |  |
-| `max_discount` | DECIMAL(12,0) | NULL |  |
-| `starts_at` | DATETIME(3) | NOT NULL |  |
-| `ends_at` | DATETIME(3) | NOT NULL |  |
-| `active` | BOOLEAN | NOT NULL, DEFAULT true |  |
+| `promotion_id` | CHAR(36) | PK, NOT NULL, DEFAULT UUID (ứng dụng) | Mã định danh chương trình ưu đãi. |
+| `code` | VARCHAR(32) | UNIQUE, NOT NULL | Mã voucher người mua nhập khi thanh toán. |
+| `name` | VARCHAR(150) | NOT NULL | Tên hiển thị của chương trình. |
+| `type` | ENUM(FIXED, PERCENT) | NOT NULL | FIXED giảm số tiền cố định. PERCENT giảm theo tỷ lệ phần trăm. |
+| `value` | DECIMAL(12,0) | NOT NULL | Số đồng hoặc tỷ lệ phần trăm tùy theo loại ưu đãi. |
+| `min_subtotal` | DECIMAL(16,0) | NOT NULL, DEFAULT 0 | Tiền hàng tối thiểu tính bằng đồng, chưa gồm phí giao. |
+| `max_discount` | DECIMAL(12,0) | NULL | Mức giảm tối đa tính bằng đồng. NULL nếu không đặt trần riêng. |
+| `starts_at` | DATETIME(3) | NOT NULL | Thời điểm bắt đầu áp dụng, tính cả mốc này. |
+| `ends_at` | DATETIME(3) | NOT NULL | Thời điểm ngừng áp dụng, phải sau thời điểm bắt đầu. |
+| `active` | BOOLEAN | NOT NULL, DEFAULT true | Admin có thể ngừng áp dụng voucher trước hạn. |
+| `eligibility` | ENUM(ALL, NEW_CUSTOMER, REFERRER) | NOT NULL, DEFAULT ALL | ALL dành cho mọi tài khoản. NEW_CUSTOMER yêu cầu chưa có đơn tổng nào còn hiệu lực. REFERRER yêu cầu người mời đạt số lượt mời hợp lệ. |
+| `min_referrals` | INT | NOT NULL, DEFAULT 1 | Số bạn tối thiểu đã đạt QUALIFIED, lớn hơn 0. Chỉ xét với REFERRER. |
+| `per_user_limit` | INT | NOT NULL, DEFAULT 1 | Số lượt APPLIED tối đa của một tài khoản đối với voucher này, lớn hơn 0. |
+| `min_green_score` | DECIMAL(5,2) | NULL | Ngưỡng từ 0 đến 100. Ít nhất một sản phẩm đã chọn phải có Green Score công khai đạt ngưỡng. NULL nếu bỏ điều kiện này. |
 
-Ràng buộc/chỉ mục nhiều cột: INDEX(active, starts_at, ends_at).
+- `INDEX(active, starts_at, ends_at)`
 
-CHECK constraint (Prisma không biểu diễn) nằm trong các tệp `backend/prisma/migrations/*/migration.sql`.
+### Bảng `referral` (model Referral)
+
+| Cột | Kiểu dữ liệu | Ràng buộc | Mô tả |
+|---|---|---|---|
+| `referral_id` | CHAR(36) | PK, NOT NULL, DEFAULT UUID (ứng dụng) | Mã định danh lời mời. |
+| `inviter_id` | CHAR(36) | FK → user(user_id) ON DELETE RESTRICT ON UPDATE RESTRICT, NOT NULL | Tài khoản sở hữu mã mời. Một người có thể mời nhiều bạn. |
+| `invitee_id` | CHAR(36) | FK → user(user_id) ON DELETE RESTRICT ON UPDATE RESTRICT, UNIQUE, NOT NULL | Tài khoản đăng ký bằng mã mời. Mỗi người chỉ được mời một lần và không thể tự mời. |
+| `status` | ENUM(PENDING, QUALIFIED) | NOT NULL, DEFAULT PENDING | PENDING khi đăng ký. Lần đầu người được mời có đơn con giao thành công, lời mời chuyển sang QUALIFIED. |
+| `created_at` | TIMESTAMP(3) | NOT NULL, DEFAULT CURRENT_TIMESTAMP | Thời điểm ghi nhận lời mời khi đăng ký. |
+| `qualified_at` | TIMESTAMP(3) | NULL | Thời điểm lời mời đủ điều kiện. NULL khi còn chờ. |
+
+- `INDEX(inviter_id, status)`
+
+### Bảng `promotion_redemption` (model PromotionRedemption)
+
+| Cột | Kiểu dữ liệu | Ràng buộc | Mô tả |
+|---|---|---|---|
+| `redemption_id` | CHAR(36) | PK, NOT NULL, DEFAULT UUID (ứng dụng) | Mã định danh lượt dùng voucher. |
+| `promotion_id` | CHAR(36) | FK → promotion(promotion_id) ON DELETE RESTRICT ON UPDATE CASCADE, NOT NULL | Chương trình ưu đãi đã áp dụng. |
+| `user_id` | CHAR(36) | FK → user(user_id) ON DELETE RESTRICT ON UPDATE CASCADE, NOT NULL | Tài khoản sử dụng voucher. |
+| `master_order_id` | CHAR(36) | FK → master_order(master_order_id) ON DELETE RESTRICT ON UPDATE CASCADE, UNIQUE, NOT NULL | Đơn tổng sử dụng voucher. Mỗi đơn tổng có tối đa một lượt dùng. |
+| `status` | ENUM(APPLIED, RELEASED) | NOT NULL, DEFAULT APPLIED | Chỉ APPLIED được tính vào hạn mức. Hủy một phần đơn vẫn giữ lượt dùng. |
+| `created_at` | TIMESTAMP(3) | NOT NULL, DEFAULT CURRENT_TIMESTAMP | Thời điểm áp dụng voucher khi đặt hàng. |
+| `released_at` | TIMESTAMP(3) | NULL | Thời điểm chuyển sang RELEASED khi hủy toàn bộ đơn, kể cả khi thanh toán trực tuyến thất bại hoặc hết hạn. NULL nếu lượt vẫn được tính. |
+
+- `INDEX(user_id, promotion_id, status)`
+
+## Ràng buộc bổ sung trong MySQL
+
+Các tệp [migration SQL](../../backend/prisma/migrations) khai báo thêm các ràng buộc `CHECK`. Những ràng buộc liên quan đến ảnh và khuyến mãi gồm các nhóm sau.
+
+- [Tệp ảnh](../../backend/prisma/migrations/20261212090000_product_image_upload/migration.sql) chỉ nhận JPEG, PNG hoặc WebP và có kích thước từ 1 byte đến 5 MiB.
+- [Thời hạn và tỷ lệ giảm](../../backend/prisma/migrations/20261125120000_commerce_check_constraints/migration.sql) yêu cầu `ends_at > starts_at` và `value` trong khoảng 0–100 với loại PERCENT.
+- [Lời mời và lượt dùng](../../backend/prisma/migrations/20261213120000_account_vouchers/migration.sql) yêu cầu `inviter_id <> invitee_id`, `min_referrals > 0` và `per_user_limit > 0`.
+- [Ngưỡng Green Score](../../backend/prisma/migrations/20261214090000_promotion_green_score/migration.sql) cho phép `min_green_score` bằng NULL hoặc nằm trong khoảng 0–100, kể cả hai đầu mút.

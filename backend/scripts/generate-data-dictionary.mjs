@@ -1,6 +1,6 @@
 // Sinh ERD (Mermaid) + từ điển dữ liệu từ schema Prisma THẬT (backend/prisma/schema/*.prisma) cho mục 3.4 báo cáo.
 // Chạy: node backend/scripts/generate-data-dictionary.mjs  → ghi docs/report/ERD_TU_DIEN_DU_LIEU.md
-// Chạy lại sau mỗi lần đổi schema để báo cáo luôn khớp mã nguồn. Mô tả cột lấy từ chú thích `///` trong schema.
+// Chạy lại sau mỗi lần đổi schema. Chú thích `///` được bổ sung bằng quy tắc từ ứng dụng và migration SQL.
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,6 +17,60 @@ const DOMAINS = {
   'shipment-carbon.prisma': 'Vận chuyển & Carbon',
   'green-coins.prisma': 'Green Coins',
   'promotion.prisma': 'Khuyến mãi',
+};
+
+// Diễn giải các quy tắc không suy ra được từ kiểu cột, theo tên vật lý trong MySQL.
+const NOTES = {
+  user: {
+    referral_code: 'Mã mời riêng gồm 12 ký tự thập lục phân. Khi thêm cột, hệ thống sinh mã cả cho tài khoản cũ.',
+  },
+  product_image: {
+    image_url: 'Với ảnh tải lên, cột này lưu đường dẫn `/api/product-images/{image_file_id}`. Liên kết dùng URL, không có khóa ngoại tới tệp.',
+  },
+  product_image_file: {
+    image_file_id: 'Mã tệp mới cho mỗi lần tải ảnh lên.',
+    uploaded_by: 'Tài khoản của người bán tải ảnh lên.',
+    mime: 'Định dạng xác định từ nội dung tệp, chỉ nhận image/jpeg, image/png hoặc image/webp.',
+    byte_size: 'Kích thước từ 1 đến 5.242.880 byte (5 MiB).',
+    data: 'Dữ liệu nhị phân của ảnh.',
+    created_at: 'Thời điểm tải ảnh lên.',
+  },
+  master_order: {
+    voucher_code: 'Mã voucher tại thời điểm đặt hàng. Hệ thống đếm lượt dùng trong `promotion_redemption`.',
+  },
+  promotion: {
+    promotion_id: 'Mã định danh chương trình ưu đãi.',
+    code: 'Mã voucher người mua nhập khi thanh toán.',
+    name: 'Tên hiển thị của chương trình.',
+    type: 'FIXED giảm số tiền cố định. PERCENT giảm theo tỷ lệ phần trăm.',
+    value: 'Số đồng hoặc tỷ lệ phần trăm tùy theo loại ưu đãi.',
+    min_subtotal: 'Tiền hàng tối thiểu tính bằng đồng, chưa gồm phí giao.',
+    max_discount: 'Mức giảm tối đa tính bằng đồng. NULL nếu không đặt trần riêng.',
+    starts_at: 'Thời điểm bắt đầu áp dụng, tính cả mốc này.',
+    ends_at: 'Thời điểm ngừng áp dụng, phải sau thời điểm bắt đầu.',
+    active: 'Admin có thể ngừng áp dụng voucher trước hạn.',
+    eligibility: 'ALL dành cho mọi tài khoản. NEW_CUSTOMER yêu cầu chưa có đơn tổng nào còn hiệu lực. REFERRER yêu cầu người mời đạt số lượt mời hợp lệ.',
+    min_referrals: 'Số bạn tối thiểu đã đạt QUALIFIED, lớn hơn 0. Chỉ xét với REFERRER.',
+    per_user_limit: 'Số lượt APPLIED tối đa của một tài khoản đối với voucher này, lớn hơn 0.',
+    min_green_score: 'Ngưỡng từ 0 đến 100. Ít nhất một sản phẩm đã chọn phải có Green Score công khai đạt ngưỡng. NULL nếu bỏ điều kiện này.',
+  },
+  referral: {
+    referral_id: 'Mã định danh lời mời.',
+    inviter_id: 'Tài khoản sở hữu mã mời. Một người có thể mời nhiều bạn.',
+    invitee_id: 'Tài khoản đăng ký bằng mã mời. Mỗi người chỉ được mời một lần và không thể tự mời.',
+    status: 'PENDING khi đăng ký. Lần đầu người được mời có đơn con giao thành công, lời mời chuyển sang QUALIFIED.',
+    created_at: 'Thời điểm ghi nhận lời mời khi đăng ký.',
+    qualified_at: 'Thời điểm lời mời đủ điều kiện. NULL khi còn chờ.',
+  },
+  promotion_redemption: {
+    redemption_id: 'Mã định danh lượt dùng voucher.',
+    promotion_id: 'Chương trình ưu đãi đã áp dụng.',
+    user_id: 'Tài khoản sử dụng voucher.',
+    master_order_id: 'Đơn tổng sử dụng voucher. Mỗi đơn tổng có tối đa một lượt dùng.',
+    status: 'Chỉ APPLIED được tính vào hạn mức. Hủy một phần đơn vẫn giữ lượt dùng.',
+    created_at: 'Thời điểm áp dụng voucher khi đặt hàng.',
+    released_at: 'Thời điểm chuyển sang RELEASED khi hủy toàn bộ đơn, kể cả khi thanh toán trực tuyến thất bại hoặc hết hạn. NULL nếu lượt vẫn được tính.',
+  },
 };
 
 const SCALARS = new Set(['String', 'Int', 'BigInt', 'Boolean', 'DateTime', 'Decimal', 'Json', 'Bytes', 'Float']);
@@ -39,6 +93,21 @@ function nativeType(attrs) {
   const special = { UnsignedInt: 'INT UNSIGNED', UnsignedTinyInt: 'TINYINT UNSIGNED', LongBlob: 'LONGBLOB' };
   if (special[name]) return special[name];
   return `${name.toUpperCase()}${args ? `(${args.replace(/\s+/g, '')})` : ''}`;
+}
+
+function sqlAction(action) {
+  return action.replace(/([a-z])([A-Z])/g, '$1 $2').toUpperCase();
+}
+
+function defaultConstraint(attrs) {
+  // dbgenerated có thể chứa lời gọi hàm lồng nhau như HEX(RANDOM_BYTES(6)).
+  const generated = /@default\(dbgenerated\("([^"]+)"\)\)/.exec(attrs)?.[1];
+  if (generated) return `DEFAULT ${generated}`;
+  const fallback = /@default\(((?:[^()]|\([^)]*\))*)\)/.exec(attrs)?.[1];
+  if (!fallback) return null;
+  if (fallback === 'autoincrement()') return 'AUTO_INCREMENT';
+  const value = { 'uuid()': 'UUID (ứng dụng)', 'now()': 'CURRENT_TIMESTAMP' }[fallback] ?? fallback;
+  return `DEFAULT ${value}`;
 }
 
 function parse() {
@@ -108,11 +177,14 @@ function describe({ enums, models }) {
     };
     const compositeId = model.block.map((attr) => /^@@id\(\[([^\]]+)\]/.exec(attr)).find(Boolean);
     const idFields = new Set(compositeId ? compositeId[1].split(',').map((name) => name.trim()) : []);
-    const singleUniques = new Set(
-      model.block
-        .map((attr) => /^@@unique\(\[(\w+)\]/.exec(attr)?.[1])
-        .filter(Boolean),
-    );
+    const uniqueKeys = model.block
+      .map((attr) => /^@@unique\(\[([^\]]+)\]/.exec(attr)?.[1])
+      .filter(Boolean)
+      .map((names) => names.split(',').map((name) => name.trim()));
+    if (idFields.size) uniqueKeys.push([...idFields]);
+    for (const field of model.fields) {
+      if (/@(?:unique|id)\b/.test(field.attrs)) uniqueKeys.push([field.name]);
+    }
     const foreignKeys = new Map();
     model.relations = [];
     for (const field of model.fields) {
@@ -121,15 +193,19 @@ function describe({ enums, models }) {
       const fields = /fields:\s*\[([^\]]+)\]/.exec(relation[1]);
       const references = /references:\s*\[([^\]]+)\]/.exec(relation[1]);
       if (!fields || !references) continue;
-      const onDelete = /onDelete:\s*(\w+)/.exec(relation[1])?.[1] ?? 'Restrict';
+      const onDelete = sqlAction(/onDelete:\s*(\w+)/.exec(relation[1])?.[1] ?? (field.optional ? 'SetNull' : 'Restrict'));
+      const onUpdate = sqlAction(/onUpdate:\s*(\w+)/.exec(relation[1])?.[1] ?? 'Cascade');
       const target = byName.get(field.type);
-      fields[1].split(',').forEach((local, position) => {
+      const localNames = fields[1].split(',').map((name) => name.trim());
+      localNames.forEach((local, position) => {
         const remote = references[1].split(',')[position].trim();
         const remoteField = target.fields.find((item) => item.name === remote);
         const remoteColumn = (remoteField && /@map\("([^"]+)"\)/.exec(remoteField.attrs)?.[1]) ?? remote;
-        foreignKeys.set(local.trim(), `FK → ${target.table}(${remoteColumn}) ON DELETE ${onDelete.toUpperCase()}`);
+        foreignKeys.set(local, `FK → ${target.table}(${remoteColumn}) ON DELETE ${onDelete} ON UPDATE ${onUpdate}`);
       });
-      model.relations.push({ target: field.type, optional: field.optional, fields: fields[1].trim() });
+      // Một FK là duy nhất khi chính nó chứa trọn một khóa, không chỉ là thành phần của khóa ghép.
+      const unique = uniqueKeys.some((key) => key.every((name) => localNames.includes(name)));
+      model.relations.push({ target: field.type, optional: field.optional, unique, fields: localNames.map(columnOf).join(', ') });
     }
     model.columns = model.fields
       .filter((field) => SCALARS.has(field.type) || enums.has(field.type))
@@ -138,18 +214,20 @@ function describe({ enums, models }) {
         const type = enums.has(field.type)
           ? `ENUM(${enums.get(field.type).join(', ')})`
           : (nativeType(field.attrs) ?? DEFAULT_DB_TYPE[field.type]);
+        const keys = [];
+        if (/@id\b/.test(field.attrs) || idFields.has(field.name)) keys.push('PK');
+        if (foreignKeys.has(field.name)) keys.push('FK');
+        if (!keys.includes('PK') && uniqueKeys.some((key) => key.length === 1 && key[0] === field.name)) keys.push('UK');
         const constraints = [];
-        if (/@id\b/.test(field.attrs) || idFields.has(field.name)) constraints.push('PK');
+        if (keys.includes('PK')) constraints.push('PK');
         if (foreignKeys.has(field.name)) constraints.push(foreignKeys.get(field.name));
-        if (/@unique\b/.test(field.attrs) || singleUniques.has(field.name)) constraints.push('UNIQUE');
+        if (keys.includes('UK')) constraints.push('UNIQUE');
         constraints.push(field.optional ? 'NULL' : 'NOT NULL');
-        const fallback = /@default\(((?:[^()]|\([^)]*\))*)\)/.exec(field.attrs)?.[1];
-        if (fallback) {
-          const value = { 'uuid()': 'UUID (ứng dụng)', 'now()': 'CURRENT_TIMESTAMP', 'autoincrement()': 'AUTO_INCREMENT' }[fallback] ?? fallback;
-          constraints.push(`DEFAULT ${value}`);
-        }
+        const fallback = defaultConstraint(field.attrs);
+        if (fallback) constraints.push(fallback);
         if (/@updatedAt/.test(field.attrs)) constraints.push('tự cập nhật khi sửa');
-        return { column, type, constraints: constraints.join(', '), doc: field.doc };
+        const doc = NOTES[model.table]?.[column] ?? field.doc;
+        return { column, type, keys, constraints: constraints.join(', '), doc };
       });
     model.composite = model.block
       .filter((attr) => attr.startsWith('@@unique') || attr.startsWith('@@id') || attr.startsWith('@@index'))
@@ -169,9 +247,7 @@ function mermaid(models, file) {
   for (const model of own) {
     lines.push(`  ${model.table} {`);
     for (const column of model.columns) {
-      const key = column.constraints.startsWith('PK')
-        ? ' PK'
-        : column.constraints.includes('FK') ? ' FK' : column.constraints.includes('UNIQUE') ? ' UK' : '';
+      const key = column.keys.length ? ` ${column.keys.join(', ')}` : '';
       const type = column.type.startsWith('ENUM') ? 'ENUM' : column.type.replace(/[(),\s]+/g, '_').replace(/_$/, '');
       lines.push(`    ${type} ${column.column}${key}`);
     }
@@ -182,7 +258,8 @@ function mermaid(models, file) {
     for (const relation of model.relations) {
       if (!ownNames.has(model.name) && !ownNames.has(relation.target)) continue;
       const one = relation.optional ? '|o' : '||';
-      lines.push(`  ${tableOf.get(relation.target)} ${one}--o{ ${model.table} : "${relation.fields}"`);
+      const children = relation.unique ? 'o|' : 'o{';
+      lines.push(`  ${tableOf.get(relation.target)} ${one}--${children} ${model.table} : "${relation.fields}"`);
     }
   }
   lines.push('```');
@@ -191,14 +268,19 @@ function mermaid(models, file) {
 
 const parsed = parse();
 const models = describe(parsed);
+const columnCount = models.reduce((sum, model) => sum + model.columns.length, 0);
+const relationCount = models.reduce((sum, model) => sum + model.relations.length, 0);
 const out = [];
 out.push('# Phụ lục mục 3.4 — ERD và từ điển dữ liệu sinh từ schema Prisma');
 out.push('');
-out.push(`> Tệp được sinh tự động bởi \`node backend/scripts/generate-data-dictionary.mjs\` từ \`backend/prisma/schema/*.prisma\`.`);
-out.push('> Không sửa tay — sửa schema rồi chạy lại. Mô tả cột lấy từ chú thích `///` trong schema; cột trống mô tả giữ nguyên');
-out.push('> mô tả đang có trong báo cáo. Kiểu dữ liệu là kiểu MySQL thật (Prisma 7 + MySQL 8.4).');
+out.push('> Chạy `node backend/scripts/generate-data-dictionary.mjs` để cập nhật từ `backend/prisma/schema/*.prisma`.');
+out.push('> Mô tả lấy từ chú thích `///` và phần giải thích nghiệp vụ trong chương trình sinh tài liệu.');
 out.push('');
-out.push(`Tổng số bảng: **${models.length}** (${Object.keys(DOMAINS).length} miền).`);
+out.push(`Cơ sở dữ liệu MySQL có **${models.length} bảng**, **${columnCount} cột** và **${relationCount} khóa ngoại** thuộc ${Object.keys(DOMAINS).length} miền nghiệp vụ.`);
+out.push('Bảng quản lý migration của Prisma được loại khỏi thống kê. Khóa ngoại nối hai miền xuất hiện trên cả hai sơ đồ và chỉ được đếm một lần.');
+out.push('');
+out.push('Trong sơ đồ, PK là khóa chính, FK là khóa ngoại và UK là khóa duy nhất. Nhãn trên mỗi đường nối là tên cột khóa ngoại.');
+out.push('Các khóa ghép và chỉ mục được liệt kê dưới bảng tương ứng.');
 out.push('');
 out.push('| Miền | Bảng |');
 out.push('|---|---|');
@@ -222,10 +304,17 @@ for (const [file, title] of Object.entries(DOMAINS)) {
     for (const column of model.columns) {
       out.push(`| \`${column.column}\` | ${column.type} | ${column.constraints} | ${column.doc.replace(/\|/g, '\\|')} |`);
     }
-    if (model.composite.length) out.push('', `Ràng buộc/chỉ mục nhiều cột: ${model.composite.join('; ')}.`);
+    if (model.composite.length) out.push('', ...model.composite.map((item) => `- \`${item}\``));
     out.push('');
   }
 }
-out.push('CHECK constraint (Prisma không biểu diễn) nằm trong các tệp `backend/prisma/migrations/*/migration.sql`.');
+out.push('## Ràng buộc bổ sung trong MySQL');
+out.push('');
+out.push('Các tệp [migration SQL](../../backend/prisma/migrations) khai báo thêm các ràng buộc `CHECK`. Những ràng buộc liên quan đến ảnh và khuyến mãi gồm các nhóm sau.');
+out.push('');
+out.push('- [Tệp ảnh](../../backend/prisma/migrations/20261212090000_product_image_upload/migration.sql) chỉ nhận JPEG, PNG hoặc WebP và có kích thước từ 1 byte đến 5 MiB.');
+out.push('- [Thời hạn và tỷ lệ giảm](../../backend/prisma/migrations/20261125120000_commerce_check_constraints/migration.sql) yêu cầu `ends_at > starts_at` và `value` trong khoảng 0–100 với loại PERCENT.');
+out.push('- [Lời mời và lượt dùng](../../backend/prisma/migrations/20261213120000_account_vouchers/migration.sql) yêu cầu `inviter_id <> invitee_id`, `min_referrals > 0` và `per_user_limit > 0`.');
+out.push('- [Ngưỡng Green Score](../../backend/prisma/migrations/20261214090000_promotion_green_score/migration.sql) cho phép `min_green_score` bằng NULL hoặc nằm trong khoảng 0–100, kể cả hai đầu mút.');
 writeFileSync(output, `${out.join('\n')}\n`);
 console.log(`Đã ghi ${output} (${models.length} bảng)`);

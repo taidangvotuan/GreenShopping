@@ -1,0 +1,111 @@
+@startuml
+!include use-case-style.iuml
+skinparam defaultFontSize 17
+skinparam TitleFontSize 22
+skinparam packageStyle rectangle
+skinparam nodesep 18
+skinparam ranksep 40
+actor "Guest" as Guest
+actor "Customer" as Customer
+actor "Payment Gateway\n(VNPAY Sandbox, mock)" as PG
+actor "Seller" as Seller
+actor "Staff" as Staff
+actor "Admin" as Admin
+actor "System\n(Scheduler)" as Sys
+actor "Logistics Provider\n(Ahamove Staging)" as LP
+title Green Shopping
+rectangle " " {
+  rectangle "Tài khoản                                              " as G1 {
+    usecase "UC-01\nĐăng ký" as UC01 <<done>>
+    usecase "UC-02\nĐăng nhập/xuất" as UC02 <<done>>
+    usecase "UC-03\nTài khoản cá nhân" as UC03 <<done>>
+    usecase "UC-13\nTài khoản và quyền" as UC13 <<done>>
+  }
+  rectangle "Mua sắm                                                                                " as G2 {
+    usecase "UC-04\nTìm kiếm, xem\nsản phẩm xanh" as UC04 <<done>>
+    usecase "UC-05\nGiỏ hàng và\nưu đãi" as UC05 <<done>>
+    usecase "UC-06\nĐặt hàng và\nthanh toán" as UC06 <<done>>
+    usecase "UC-07\nTheo dõi/hủy đơn" as UC07 <<done>>
+    usecase "UC-08\nGreen Coins" as UC08 <<partial>>
+    usecase "UC-16\nTách/tổng hợp\ntrạng thái đơn" as UC16 <<done>>
+  }
+  rectangle "Nghiệp vụ Seller" as G3 {
+    usecase "UC-11\nSản phẩm và\nhồ sơ xanh" as UC11 <<done>>
+    usecase "UC-15\nQuản lý Shop" as UC15 <<done>>
+    usecase "UC-12\nXử lý Sub-order,\nvận chuyển" as UC12 <<done>>
+    usecase "UC-17\nVận chuyển\n(Ahamove Staging,\nmô phỏng)" as UC17 <<done>>
+  }
+  rectangle "Kiểm duyệt và danh mục" as G4 {
+    usecase "UC-09\nKiểm duyệt\nthông tin xanh" as UC09 <<done>>
+    usecase "UC-10\nDanh mục" as UC10 <<done>>
+    usecase "UC-20\nChứng nhận,\ntiêu chí xanh" as UC20 <<done>>
+    usecase "UC-22\nGỡ/khôi phục\nsản phẩm" as UC22 <<done>>
+  }
+  rectangle "Giám sát và quản trị" as G5 {
+    usecase "UC-14\nBáo cáo" as UC14 <<done>>
+    usecase "UC-18\nChương trình\nưu đãi" as UC18 <<done>>
+    usecase "UC-19\nThanh toán,\nhoàn tiền" as UC19 <<partial>>
+    usecase "UC-21\nGiám sát đơn" as UC21 <<done>>
+  }
+}
+Guest --> UC01
+Guest --> UC04
+actor "Người dùng\nđã đăng nhập" as U
+U --> UC02
+U --> UC03
+Customer --> UC04
+Customer --> UC05
+Customer --> UC06
+Customer --> UC07
+Customer --> UC08
+PG --> UC06
+
+UC11 <-- Seller
+UC12 <-- Seller
+UC15 <-- Seller
+
+UC09 <-- Staff
+UC10 <-- Staff
+UC12 <-- Staff
+UC20 <-- Staff
+UC21 <-- Staff
+UC22 <-- Staff
+
+UC13 <-- Staff : Tra cứu
+UC13 <-- Admin
+UC09 <-- Admin
+UC10 <-- Admin
+UC12 <-- Admin
+UC14 <-- Admin
+UC14 <-- Staff
+UC18 <-- Admin
+UC19 <-- Admin
+UC20 <-- Admin
+UC21 <-- Admin
+UC22 <-- Admin
+UC19 <-- PG
+UC16 <-- Sys
+UC09 <-- Sys
+UC17 <-- LP
+UC06 ..> UC16 : <<include>>
+UC12 ..> UC16 : <<include>>
+UC12 ..> UC17 : <<include>>
+UC01 -[hidden]right- UC02
+UC03 -[hidden]right- UC13
+UC01 -[hidden]down- UC03
+UC04 -[hidden]down- UC07
+UC05 -[hidden]down- UC08
+UC06 -[hidden]down- UC16
+UC11 -[hidden]down- UC12
+UC15 -[hidden]down- UC17
+UC09 -[hidden]down- UC20
+UC10 -[hidden]down- UC22
+UC14 -[hidden]down- UC19
+UC18 -[hidden]down- UC21
+UC03 -[hidden]down- UC11
+UC07 -[hidden]down- UC09
+UC16 -[hidden]down- UC14
+legend right
+  <back:#D5E8D4>    </back> Hoàn thành     <back:#FFF2CC>    </back> Tinh gọn
+endlegend
+@enduml

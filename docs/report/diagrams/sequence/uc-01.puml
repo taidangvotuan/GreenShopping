@@ -1,0 +1,37 @@
+@startuml
+!include sequence.iuml
+title UC-01  •  Đăng ký tài khoản
+actor "Khách" as Guest
+boundary "Đăng ký\n/register" as UI
+control "API tài khoản" as API
+database "MySQL" as DB
+
+Guest -> UI : Mở trang đăng ký
+UI -> UI : Điền mã từ liên kết\n/register?ref=MÃ nếu có
+Guest -> UI : Nhập thông tin, mật khẩu\nvà mã mời tùy chọn
+UI -> API : POST /api/auth/register
+API -> API : Kiểm tra dữ liệu và\nchuẩn hóa số điện thoại
+opt Có mã mời
+  API -> DB : Tra người mời theo mã
+  DB --> API : Email và số điện thoại
+  break Mã sai hoặc tự mời
+    API --> UI : 400 · Báo lỗi mã mời
+  end
+end
+API -> DB : Kiểm tra trùng email, SĐT
+alt Email hoặc số điện thoại đã tồn tại
+  API --> UI : 409 · Trùng thông tin
+else Đăng ký hợp lệ
+  API -> API : Băm mật khẩu (bcrypt)
+  group Một giao dịch
+    API -> DB : Tạo tài khoản ACTIVE,\ngán vai trò CUSTOMER\nvà sinh mã mời riêng
+    API -> DB : Tạo địa chỉ mặc định và\nví điểm có số dư 0
+    opt Có người mời
+      API -> DB : Ghi lời mời PENDING
+    end
+    API -> DB : Ghi nhật ký REGISTER
+  end
+  API --> UI : 201 · Đã tạo tài khoản
+  UI --> Guest : Chuyển tới đăng nhập
+end
+@enduml

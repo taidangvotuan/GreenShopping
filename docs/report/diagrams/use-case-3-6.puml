@@ -1,0 +1,43 @@
+@startuml
+!include use-case-style.iuml
+left to right direction
+actor "Seller" as Seller
+actor "Staff/Admin" as Staff
+actor "Logistics Provider\n(Ahamove Staging)" as LP
+actor "System" as Sys
+rectangle "Nghiệp vụ Seller" {
+  usecase "UC-15\nQuản lý Shop" as UC15 <<done>>
+  usecase "Gửi và duyệt hồ sơ mở shop" as E1 <<done>>
+  usecase "UC-11\nQuản lý sản phẩm và hồ sơ xanh" as UC11 <<done>>
+  usecase "Tạo, sửa, ẩn hoặc hiện sản phẩm,\ntải ảnh và gửi duyệt" as E2 <<done>>
+  usecase "Khai báo chứng nhận,\nminh chứng và tuyên bố xanh" as E3 <<done>>
+  usecase "Xem Green Score dự kiến" as E3b <<done>>
+  usecase "UC-12\nXử lý đơn con và vận chuyển" as UC12 <<done>>
+  usecase "Seller xác nhận READY\nStaff hoặc Admin cập nhật giao hàng" as E4 <<done>>
+  usecase "Xử lý ngoại lệ kèm lý do\n(Staff hoặc Admin)" as E5 <<done>>
+  usecase "Seller hủy đơn con PROCESSING\nkèm lý do" as E6 <<done>>
+  usecase "UC-17\nVận chuyển mô phỏng\nhoặc Ahamove Staging" as UC17 <<done>>
+  usecase "UC-16\nTổng hợp trạng thái đơn tổng" as UC16 <<done>>
+  usecase "Tạo Refund PENDING nếu\nđã thanh toán trực tuyến" as E7 <<done>>
+}
+Seller --> UC15
+Seller --> UC11
+Seller --> UC12
+Staff --> UC12
+Staff --> UC15 : Duyệt
+UC15 ..> E1 : <<include>>
+UC11 ..> E2 : <<include>>
+UC11 <.. E3 : <<extend>>
+E3b .> UC11 : <<extend>>
+UC12 ..> E4 : <<include>>
+UC12 <.. E5 : <<extend>>
+E6 .> UC12 : <<extend>>
+E6 <.. E7 : <<extend>>
+UC12 ..> UC17 : <<include>>
+UC12 ..> UC16 : <<include>>
+UC17 <-- LP
+UC16 <-- Sys
+legend right
+  <back:#D5E8D4>    </back> Hoàn thành     <back:#FFF2CC>    </back> Tinh gọn
+endlegend
+@enduml

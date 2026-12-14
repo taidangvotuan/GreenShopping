@@ -1,0 +1,31 @@
+skinparam defaultFontName "Arial"
+skinparam defaultFontSize 16
+skinparam shadowing false
+skinparam dpi 210
+skinparam ArrowColor #283F3D
+skinparam ArrowFontColor #283F3D
+skinparam ArrowFontSize 14
+skinparam ArrowThickness 1.1
+skinparam ActorBackgroundColor #E2E2F0
+skinparam ActorBorderColor #24353B
+skinparam UsecaseBackgroundColor #FFFFFF
+skinparam UsecaseBorderColor #406452
+skinparam UsecaseFontColor #142B22
+skinparam UsecaseBorderThickness 1
+skinparam RectangleBackgroundColor #FFFFFF
+skinparam RectangleBorderColor #334B45
+skinparam RectangleFontStyle bold
+skinparam RectangleFontSize 18
+skinparam LegendBackgroundColor #FFFFFF
+skinparam LegendBorderColor #546C62
+skinparam LegendFontSize 15
+skinparam nodesep 21
+skinparam ranksep 52
+skinparam usecase<<done>> {
+  BackgroundColor #D5E8D4
+}
+skinparam usecase<<partial>> {
+  BackgroundColor #FFF2CC
+  BorderColor #9B7834
+}
+hide stereotype

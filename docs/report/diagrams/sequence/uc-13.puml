@@ -1,0 +1,43 @@
+@startuml
+!include sequence.iuml
+title UC-13  •  Quản lý tài khoản và quyền
+actor "Admin" as Admin
+boundary "Tài khoản\n/admin/users" as UI
+control "API tài khoản" as API
+database "MySQL" as DB
+
+Admin -> UI : Nhập từ khóa tìm kiếm
+UI -> API : GET /api/users
+API -> DB : Tìm theo email, họ tên\nhoặc số điện thoại
+API --> UI : Danh sách kèm vai trò\nvà trạng thái
+note over Admin, UI
+Staff chỉ được xem và tìm kiếm.
+end note
+alt Đổi vai trò
+  Admin -> UI : Chọn vai trò mới
+  UI -> API : PATCH /api/users/:id/roles
+else Khóa hoặc mở khóa
+  Admin -> UI : Nhập lý do và xác nhận
+  UI -> API : PATCH /api/users/:id/status\nLOCKED hoặc ACTIVE
+end
+break Tự khóa, tự đổi vai trò hoặc thiếu lý do
+  API --> UI : 400 · Từ chối thay đổi
+end
+group Một giao dịch
+  API -> DB : Khóa hai dòng tài khoản,\nkiểm tra lại quyền Admin
+  break Admin đã bị khóa hoặc mất quyền
+    API --> UI : 403 · Từ chối thay đổi
+  end
+  alt Vai trò thay đổi
+    API -> DB : Thay vai trò, ghi\nROLE_CHANGE
+  else Trạng thái thay đổi
+    API -> DB : Ghi trạng thái, lý do và\nUSER_STATUS_CHANGE
+  end
+end
+API --> UI : 200 · Kết quả cập nhật
+UI --> Admin : Làm mới danh sách
+note over UI, DB
+Mỗi yêu cầu đều kiểm tra lại trạng thái và vai trò.
+Tài khoản bị khóa nhận lỗi 401 kể cả khi dùng token cũ.
+end note
+@enduml

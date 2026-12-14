@@ -1,0 +1,52 @@
+@startuml
+!include use-case-style.iuml
+left to right direction
+actor "Guest" as Guest
+actor "Người dùng\nđã đăng nhập" as U
+actor "Customer" as Customer
+actor "Seller" as Seller
+actor "Staff" as Staff
+actor "Admin" as Admin
+Customer -up-|> U
+Seller -up-|> U
+Staff -up-|> U
+Admin -up-|> U
+rectangle "Tài khoản" {
+  usecase "UC-01\nĐăng ký tài khoản" as UC01 <<done>>
+  usecase "Kiểm tra email, số điện thoại\nvà băm mật khẩu" as D1 <<done>>
+  usecase "Tạo tài khoản CUSTOMER,\nđịa chỉ, tài khoản điểm và mã mời" as D2 <<done>>
+  usecase "UC-02\nĐăng nhập/đăng xuất" as UC02 <<done>>
+  usecase "Đăng nhập bằng email\nhoặc số điện thoại" as D3 <<done>>
+  usecase "Thu hồi token khi đăng xuất" as D4 <<done>>
+  usecase "UC-03\nQuản lý tài khoản cá nhân" as UC03 <<done>>
+  usecase "Xem hồ sơ và cập nhật họ tên" as D5 <<done>>
+  usecase "Quản lý địa chỉ, đổi mật khẩu" as D6 <<done>>
+  usecase "UC-13\nQuản lý tài khoản và quyền" as UC13 <<done>>
+  usecase "Tra cứu tài khoản\n(Staff và Admin)" as D7 <<done>>
+  usecase "Đặt vai trò và ghi nhật ký\n(chỉ Admin)" as D8 <<done>>
+  usecase "Khóa hoặc mở khóa tài khoản\nkèm lý do (chỉ Admin)" as D9 <<done>>
+  usecase "Nhập mã mời / mời bạn bè" as D10 <<done>>
+  usecase "UC-18\nƯu đãi theo số bạn\nđã mời thành công" as UC18 <<done>>
+}
+Guest --> UC01
+U --> UC02
+U --> UC03
+Admin --> UC13
+Staff --> UC13
+Customer --> D10
+Guest -[hidden]- Customer
+UC01 <. D10 : <<extend>>
+D10 <.. UC18 : <<trace>>
+UC01 ..> D1 : <<include>>
+UC01 ..> D2 : <<include>>
+UC02 ..> D3 : <<include>>
+D4 .> UC02 : <<extend>>
+UC03 ..> D5 : <<include>>
+D6 .> UC03 : <<extend>>
+UC13 ..> D7 : <<include>>
+D8 .> UC13 : <<extend>>
+UC13 <.. D9 : <<extend>>
+legend right
+  <back:#D5E8D4>    </back> Hoàn thành     <back:#FFF2CC>    </back> Tinh gọn
+endlegend
+@enduml
