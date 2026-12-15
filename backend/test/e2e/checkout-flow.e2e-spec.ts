@@ -1852,4 +1852,51 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
       }
     });
   });
+
+  describe('GS-03: hủy hết đơn con COD có đơn con 0 ₫, theo cả hai thứ tự', () => {
+    let paidProduct: string;
+    let freeProduct: string;
+
+    beforeAll(async () => {
+      // Shop có phí: 30.000 + 10.000 phí giao = 40.000 ₫. Shop còn lại: giá 0, phí giao 0 → đơn con 0 ₫.
+      paidProduct = await shopWithProduct('GS03-Co-phi', 30_000, 10_000);
+      freeProduct = await shopWithProduct('GS03-Mien-phi', 0, 0);
+    });
+
+    it.each([
+      ['đơn con có phí trước, đơn con 0 ₫ sau', true],
+      ['đơn con 0 ₫ trước, đơn con có phí sau', false],
+    ] as const)('%s → payment CANCELLED, còn thu 0, lịch sử ghi đúng một lần', async (_, paidFirst) => {
+      const { id, buyer } = await placeCodOrder([paidProduct, freeProduct], 40_000);
+      const children = await db.subOrder.findMany({
+        where: { masterOrderId: id },
+        select: { id: true, grandTotal: true, items: { select: { productId: true } } },
+      });
+      const paid = children.find(({ items }) => items[0].productId === paidProduct)!;
+      const free = children.find(({ items }) => items[0].productId === freeProduct)!;
+      expect([Number(paid.grandTotal), Number(free.grandTotal)]).toEqual([40_000, 0]);
+
+      for (const child of paidFirst ? [paid, free] : [free, paid]) {
+        await api('post', `/orders/${id}/sub-orders/${child.id}/cancel`, buyer.token)
+          .send({ reason: 'Kiểm tra hủy đơn con GS-03' })
+          .expect(200);
+      }
+
+      const order = await db.masterOrder.findUniqueOrThrow({
+        where: { id },
+        include: {
+          payment: { include: { events: { orderBy: { id: 'asc' } } } },
+          subOrders: { include: { history: { where: { status: 'CANCELLED' } } } },
+        },
+      });
+      expect(order.status).toBe('CANCELLED');
+      expect(order.payment).toMatchObject({ method: 'COD', status: 'CANCELLED', resolvedAt: expect.any(Date) });
+      expect(order.payment?.amount.toString()).toBe('0');
+      expect(order.payment?.events.map(({ status }) => status)).toEqual(['PENDING', 'CANCELLED']);
+      expect(order.subOrders.map(({ history }) => history.length)).toEqual([1, 1]);
+      // Khách mở lại đơn: hết số phải thu (trường amount từ GS-02).
+      const detail = (await api('get', `/orders/${id}`, buyer.token).expect(200)).body.data;
+      expect(detail).toMatchObject({ status: 'CANCELLED', payment: { status: 'CANCELLED', amount: '0' } });
+    });
+  });
 });
