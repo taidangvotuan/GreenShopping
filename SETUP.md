@@ -143,7 +143,7 @@ npx -w backend prisma generate
 npx -w backend prisma migrate dev
 ```
  
-> Script `postinstall` trong `backend/package.json` đã tự chạy `prisma generate` sau `npm install`, nhưng chạy thêm một lần cũng không sao.
+> `npm install` **không** tự sinh Prisma Client: `backend/package.json` không có script `postinstall`, nên luôn chạy `prisma generate` như trên. Lệnh seed bên dưới (`npx -w backend prisma db seed` → `npm run db:seed`) tự chạy `prisma generate` bằng CLI của backend trước khi biên dịch seed, nên seed luôn dùng client khớp schema của nhánh đang checkout.
  
 **Kiểm tra:**
  
@@ -239,6 +239,16 @@ npm i -D @types/bcrypt -w backend
 | `npx -w backend prisma migrate dev` | Sau khi `git pull` có migration mới của người khác |
 | `npx -w backend prisma migrate reset` | Xóa sạch DB, chạy lại toàn bộ migration. Prisma 7 **không** tự seed → chạy tiếp `npx -w backend prisma db seed` |
 | `npx -w backend prisma studio` | Mở giao diện xem/sửa dữ liệu trên trình duyệt |
+
+**Sau khi `git switch` sang nhánh có schema khác:** thư mục `backend/src/generated/prisma` không nằm trong Git nên vẫn giữ client sinh từ nhánh cũ. Chạy lần lượt:
+
+```powershell
+npx -w backend prisma migrate deploy   # áp migration còn thiếu của nhánh này, không đòi reset DB như migrate dev
+npx -w backend prisma generate         # sinh lại client theo schema của nhánh này, rồi khởi động lại backend
+npx -w backend prisma db seed          # nếu cần seed: lệnh này tự chạy generate trước khi biên dịch seed
+```
+
+Nếu bỏ qua bước `generate`, backend và seed có thể đọc cột không có trong DB của nhánh này (ví dụ lỗi `P2022` ở `user.referral_code`).
  
 ### Tạo file NestJS mới
  
