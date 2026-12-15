@@ -1202,6 +1202,10 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
       await db.orderStatusEvent.updateMany({
         where: { subOrderId }, data: { createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000) },
       });
+      // GS-07: im lặng 2 giờ nghĩa là mốc của hãng (pickup_time) cũng đã cũ 2 giờ.
+      await db.shipment.update({
+        where: { subOrderId }, data: { providerStatusAt: new Date(Date.now() - 2 * 60 * 60 * 1000) },
+      });
       const moved = await fallback('Tài xế không cập nhật').expect(200);
       expect(moved.body.data).toMatchObject({
         status: 'IN_TRANSIT',
@@ -1258,6 +1262,50 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
         status: 'COMPLETED',
         payment: { status: 'PENDING_MANUAL_RECONCILIATION' },
       });
+    });
+
+    it('GS-07: READY 10:00, Ahamove ACCEPTED 10:55 → 11:00 chưa được chuyển giao mô phỏng, tin trùng/cũ không dời mốc', async () => {
+      const { buyer, orderId, subOrderId } = await placeOrder();
+      const carrierId = `AHG${run.replace(/-/g, '').toUpperCase()}`;
+      adapter.createOrder.mockResolvedValueOnce({
+        orderId: carrierId, trackingNumber: subOrderId, trackingUrl: null,
+      });
+      await api('patch', `/shipments/${subOrderId}/status`, seller)
+        .send({ expectedStatus: 'PROCESSING', status: 'READY' })
+        .expect(200);
+      // "Bây giờ" là 11:00: người bán xác nhận READY lúc 10:00 (60 phút trước), Ahamove nhận đơn lúc 10:55.
+      const now = Date.now();
+      const minutesAgo = (minutes: number) => new Date(now - minutes * 60_000);
+      const seconds = (date: Date) => Math.floor(date.getTime() / 1000);
+      await db.orderStatusEvent.updateMany({ where: { subOrderId }, data: { createdAt: minutesAgo(60) } });
+      await db.shipment.update({ where: { subOrderId }, data: { createdAt: minutesAgo(60) } });
+      const historyBefore = await db.orderStatusEvent.count({ where: { subOrderId } });
+
+      const accepted = { _id: carrierId, status: 'ACCEPTED', accept_time: seconds(minutesAgo(5)) };
+      await sendCallback(accepted).expect(200);
+      await sendCallback(accepted).expect(200);
+      await sendCallback({ _id: carrierId, status: 'ASSIGNING', create_time: seconds(minutesAgo(59)) }).expect(200);
+
+      const fallback = () =>
+        api('post', `/shipments/${subOrderId}/fallback-simulation`, staff).send({ note: 'Ahamove im lặng' });
+      await fallback().expect(409);
+      // Mốc của hãng là lần ACCEPTED (tin trùng và tin cũ không dời mốc); trạng thái và nhật ký nội bộ giữ nguyên.
+      const acceptedAt = new Date(seconds(minutesAgo(5)) * 1000);
+      expect(await db.shipment.findUniqueOrThrow({ where: { subOrderId } })).toMatchObject({
+        provider: 'AHAMOVE_STAGING', providerStatusAt: acceptedAt,
+      });
+      expect(await db.orderStatusEvent.count({ where: { subOrderId } })).toBe(historyBefore);
+      // API trả mốc này cho giao diện.
+      const detail = (await api('get', `/orders/${orderId}`, buyer.token).expect(200)).body.data;
+      expect(detail.subOrders[0]).toMatchObject({
+        status: 'READY',
+        shipment: { provider: 'AHAMOVE_STAGING', providerStatusAt: acceptedAt.toISOString() },
+      });
+
+      // Hãng im lặng đủ 1 giờ kể từ ACCEPTED (tương đương 11:55) → được chuyển.
+      await db.shipment.update({ where: { subOrderId }, data: { providerStatusAt: minutesAgo(60) } });
+      const moved = await fallback().expect(200);
+      expect(moved.body.data).toMatchObject({ status: 'READY', shipment: { provider: 'SIMULATION' } });
     });
   });
 

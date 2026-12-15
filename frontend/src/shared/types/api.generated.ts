@@ -2092,6 +2092,30 @@ export interface components {
             /** @description Green Score công khai tối thiểu của ít nhất một sản phẩm trong đơn. Gửi null để bỏ điều kiện. */
             minGreenScore?: number | null;
         };
+        ShipmentTrackingDto: {
+            trackingCode: string | null;
+            /** @enum {string} */
+            provider: "SIMULATION" | "AHAMOVE_STAGING";
+            /** @enum {string} */
+            dispatchStatus: "PENDING" | "CREATING" | "CREATED" | "FAILED" | "UNKNOWN";
+            /** Format: date-time */
+            dispatchStartedAt: string | null;
+            /**
+             * Format: date-time
+             * @description GS-07: mốc tiến độ mới nhất của hãng (Ahamove), kể cả tin không đổi trạng thái nội bộ như ACCEPTED khi đang READY; tin trùng hoặc cũ không dời mốc. Nút chuyển giao mô phỏng chỉ mở khi mốc này và nhật ký cùng cũ hơn 1 giờ.
+             */
+            providerStatusAt: string | null;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        /** @description Đơn con trong màn vận chuyển. Endpoint vận chuyển chưa có DTO response đầy đủ: chỉ mô tả trường shipment, các trường khác giữ nguyên. */
+        ShipmentProgressResponseDto: {
+            shipment: components["schemas"]["ShipmentTrackingDto"] | null;
+        };
+        /** @description Trang đơn con (GET /shipments): chỉ mô tả items[].shipment, các trường khác giữ nguyên. */
+        ShipmentPageResponseDto: {
+            items: components["schemas"]["ShipmentProgressResponseDto"][];
+        };
         UpdateShipmentStatusDto: {
             /** @description Cập nhật ngoại lệ (MANUAL) của ADMIN/STAFF, bắt buộc kèm lý do trong note. */
             override?: boolean;
@@ -4558,7 +4582,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ShipmentPageResponseDto"];
+                };
             };
         };
     };
@@ -4581,7 +4607,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ShipmentProgressResponseDto"];
+                };
             };
         };
     };
@@ -4600,7 +4628,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ShipmentProgressResponseDto"];
+                };
             };
         };
     };
@@ -4623,7 +4653,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ShipmentProgressResponseDto"];
+                };
             };
         };
     };

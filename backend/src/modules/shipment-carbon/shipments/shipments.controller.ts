@@ -12,11 +12,12 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { Roles } from '../../../common/decorators/roles.decorator';
 import type { AuthenticatedUser } from '../../../common/interfaces/authenticated-request.interface';
 import { SubOrderStatus } from '../../../generated/prisma/client';
+import { ShipmentPageResponseDto, ShipmentProgressResponseDto } from './dto/shipment-response.dto';
 import { FallbackToSimulationDto, UpdateShipmentStatusDto } from './dto/update-shipment-status.dto';
 import { ShipmentsService } from './shipments.service';
 
@@ -28,6 +29,7 @@ export class ShipmentsController {
   constructor(private readonly service: ShipmentsService) {}
 
   @Get()
+  @ApiOkResponse({ type: ShipmentPageResponseDto })
   list(
     @CurrentUser() user: AuthenticatedUser,
     @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number,
@@ -37,6 +39,7 @@ export class ShipmentsController {
   }
 
   @Patch(':subOrderId/status')
+  @ApiOkResponse({ type: ShipmentProgressResponseDto })
   update(
     @CurrentUser() user: AuthenticatedUser,
     @Param('subOrderId', ParseUUIDPipe) id: string,
@@ -47,6 +50,7 @@ export class ShipmentsController {
 
   @Post(':subOrderId/dispatch')
   @HttpCode(200)
+  @ApiOkResponse({ type: ShipmentProgressResponseDto })
   dispatch(@CurrentUser() user: AuthenticatedUser, @Param('subOrderId', ParseUUIDPipe) id: string) {
     return this.service.dispatch(user, id);
   }
@@ -54,6 +58,7 @@ export class ShipmentsController {
   @Roles('ADMIN', 'STAFF')
   @Post(':subOrderId/fallback-simulation')
   @HttpCode(200)
+  @ApiOkResponse({ type: ShipmentProgressResponseDto })
   fallbackToSimulation(
     @CurrentUser() user: AuthenticatedUser,
     @Param('subOrderId', ParseUUIDPipe) id: string,

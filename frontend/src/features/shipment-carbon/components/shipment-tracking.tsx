@@ -31,6 +31,7 @@ import type {
 } from '../../cart-order/types';
 import { greenPointKey } from '../../green-coins/services/green-point-api';
 import { refundsKey } from '../../payment-refund/services/refund-api';
+import { ahamoveFallbackOpen } from '../ahamove-fallback';
 import { shipmentApi } from '../services/shipment-api';
 
 const transitions: Partial<Record<ShipmentStatus, ShipmentStatus[]>> = {
@@ -53,14 +54,6 @@ const filters: ShipmentStatus[] = [
 ];
 type UpdateSource = Exclude<ShipmentEventSource, 'AHAMOVE'>;
 const lookupDelayMs = 60_000;
-// Khớp AHAMOVE_FALLBACK_AFTER_MS và AHAMOVE_FALLBACK_STATUSES ở backend (shipments.service.ts).
-const fallbackAfterMs = 60 * 60 * 1000;
-const fallbackStatuses: ShipmentStatus[] = [
-  'READY',
-  'IN_TRANSIT',
-  'OUT_FOR_DELIVERY',
-  'DELIVERY_FAILED',
-];
 
 export function ShipmentManagement({ view }: { view: 'seller' | 'operations' }) {
   const { user } = useCurrentUser();
@@ -214,15 +207,7 @@ function ShipmentRow({
     shipment.status === 'READY' &&
     (canPrepare || canOperate) &&
     (tracking.dispatchStatus === 'PENDING' || tracking.dispatchStatus === 'FAILED' || isLookup);
-  // Lối thoát khi vận đơn Ahamove bị kẹt: giao thất bại, tạo vận đơn lỗi, hoặc không có cập nhật mới quá 1 giờ.
-  const lastProgressAt = Date.parse(shipment.history.at(-1)?.createdAt ?? tracking?.createdAt ?? '');
-  const canFallback =
-    isAhamove &&
-    canOperate &&
-    fallbackStatuses.includes(shipment.status) &&
-    (shipment.status === 'DELIVERY_FAILED' ||
-      tracking.dispatchStatus === 'FAILED' ||
-      observedAt - lastProgressAt >= fallbackAfterMs);
+  const canFallback = canOperate && ahamoveFallbackOpen(shipment, observedAt);
   const attemptsExhausted = shipment.attemptCount >= maxDeliveryAttempts;
   const possible = (
     !isAhamove && (canOperate || (canPrepare && processing))
@@ -346,7 +331,7 @@ function ShipmentRow({
               <p className="text-amber-900">
                 {shipment.status === 'DELIVERY_FAILED'
                   ? 'Ahamove báo giao thất bại. Có thể giao lại bằng trình mô phỏng.'
-                  : tracking.dispatchStatus === 'FAILED'
+                  : tracking?.dispatchStatus === 'FAILED'
                     ? 'Ahamove không tạo được vận đơn.'
                     : 'Vận đơn Ahamove không có cập nhật mới quá 1 giờ.'}{' '}
                 Có thể chuyển đơn này sang giao mô phỏng. Thao tác được ghi là cập nhật ngoại lệ.

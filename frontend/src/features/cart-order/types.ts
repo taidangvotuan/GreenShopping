@@ -199,6 +199,8 @@ export interface ShipmentTracking {
   provider: ShipmentProvider | null;
   dispatchStatus: DispatchStatus | null;
   dispatchStartedAt: string | null;
+  /** GS-07: mốc tiến độ mới nhất của hãng (Ahamove), kể cả tin không đổi trạng thái nội bộ. */
+  providerStatusAt: string | null;
   createdAt: string;
 }
 
