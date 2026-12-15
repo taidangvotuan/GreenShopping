@@ -17,19 +17,20 @@ import {
   CarbonFootprintCard,
   CarbonSummaryCard,
 } from '../../shipment-carbon/components/carbon-footprint-card';
+import { restoreCheckoutChoices, type RestoredChoices } from '../checkout-retry';
 import { cartKey } from '../services/cart-api';
 import { checkoutApi, quoteKey } from '../services/checkout-api';
-import { ordersKey } from '../services/order-api';
+import { orderApi, ordersKey } from '../services/order-api';
 import { packagingApi, packagingKey } from '../services/packaging-api';
 import { shippingMethodLabels } from '../shipping-methods';
 import type {
   CheckoutInput,
+  DeliveryAddress,
   Discounts,
   PackagingOption,
   PackagingSelection,
   PaymentMethod,
   QuoteInput,
-  SavedAddress,
   ShippingMethod,
   ShippingSelection,
 } from '../types';
@@ -52,21 +53,62 @@ const paymentDetails: Record<PaymentMethod, { title: string; description: string
   },
 };
 
-export function CheckoutForm({
-  source,
-  initialDiscounts,
-  initialShippingSelections,
-}: {
+const addressesKey = ['shopping', 'addresses'] as const;
+
+interface CheckoutFormProps {
   source: QuoteInput;
   initialDiscounts: Discounts;
   initialShippingSelections: ShippingSelection[];
-}) {
+}
+
+/**
+ * GS-05: "Thanh toán lại" mở checkout kèm mã đơn trước. Đọc đơn đó bằng API đơn hàng của tài khoản để khôi phục
+ * địa chỉ (kể cả địa chỉ nhập tay) và bao bì; không đọc được thì để khách chọn lại rõ ràng.
+ */
+export function CheckoutForm({ retryOrderId, ...props }: CheckoutFormProps & { retryOrderId?: string }) {
+  const retrying = !!retryOrderId;
+  const previous = useQuery({
+    queryKey: [...ordersKey, retryOrderId],
+    queryFn: () => orderApi.get(retryOrderId!),
+    enabled: retrying,
+    retry: false,
+  });
+  const addresses = useQuery({ queryKey: addressesKey, queryFn: checkoutApi.addresses, enabled: retrying });
+  const packaging = useQuery({
+    queryKey: packagingKey,
+    queryFn: packagingApi.list,
+    staleTime: 300_000,
+    enabled: retrying,
+  });
+  if (!retrying) return <CheckoutFields {...props} />;
+  if (previous.isPending || addresses.isPending || packaging.isPending) {
+    return <p role="status">Đang khôi phục địa chỉ và bao bì của đơn trước…</p>;
+  }
+  const restored =
+    previous.data && addresses.data && packaging.data
+      ? restoreCheckoutChoices(previous.data, addresses.data, packaging.data)
+      : null;
+  return <CheckoutFields {...props} restored={restored} restoreFailed={!restored} />;
+}
+
+function CheckoutFields({
+  source,
+  initialDiscounts,
+  initialShippingSelections,
+  restored = null,
+  restoreFailed = false,
+}: CheckoutFormProps & { restored?: RestoredChoices | null; restoreFailed?: boolean }) {
   const { user } = useCurrentUser();
   const [discounts, setDiscounts] = useState(initialDiscounts);
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<PaymentMethod | null>(null);
   const [shippingSelections, setShippingSelections] = useState(initialShippingSelections);
-  const [packagingSelections, setPackagingSelections] = useState<PackagingSelection[]>([]);
-  const [selectedAddress, setSelectedAddress] = useState<string | null>(null);
+  const [packagingSelections, setPackagingSelections] = useState<PackagingSelection[]>(
+    restored?.packagingSelections ?? [],
+  );
+  // '' = "Nhập địa chỉ khác": địa chỉ nhập tay của đơn trước, hoặc buộc chọn lại khi không khôi phục được.
+  const [selectedAddress, setSelectedAddress] = useState<string | null>(
+    restored?.addressId ?? (restoreFailed ? '' : null),
+  );
   const [addressVersion, setAddressVersion] = useState(0);
   /** Tỉnh khách đang gõ (null = dùng tỉnh của địa chỉ đã lưu) — chỉ để ước lượng quãng đường khi báo giá CO2e. */
   const [provinceInput, setProvinceInput] = useState<string | null>(null);
@@ -74,7 +116,7 @@ export function CheckoutForm({
   const cache = useQueryClient();
   const router = useRouter();
   const addresses = useQuery({
-    queryKey: ['shopping', 'addresses'],
+    queryKey: addressesKey,
     queryFn: checkoutApi.addresses,
   });
   const packagingOptions = useQuery({ queryKey: packagingKey, queryFn: packagingApi.list, staleTime: 300_000 });
@@ -85,7 +127,9 @@ export function CheckoutForm({
   });
   const savedId = selectedAddress ?? addresses.data?.[0]?.id ?? '';
   const saved = addresses.data?.find((address) => address.id === savedId);
-  const province = useDebounce((provinceInput ?? saved?.province ?? '').trim(), 400);
+  const addressDefaults: DeliveryAddress | undefined =
+    saved ?? (savedId === '' ? (restored?.manualAddress ?? undefined) : undefined);
+  const province = useDebounce((provinceInput ?? addressDefaults?.province ?? '').trim(), 400);
   const input = {
     ...source,
     ...discounts,
@@ -188,6 +232,17 @@ export function CheckoutForm({
         <h1 className="text-3xl font-bold">Thanh toán</h1>
       </header>
       <PurchaseSteps step={1} />
+      {restoreFailed && (
+        <p role="alert" className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">
+          Không khôi phục được địa chỉ và bao bì của đơn trước. Hãy chọn lại địa chỉ nhận hàng và bao bì trước khi
+          đặt hàng.
+        </p>
+      )}
+      {!!restored?.droppedPackaging.length && (
+        <p role="alert" className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">
+          Bao bì đã chọn ở đơn trước của {restored.droppedPackaging.join(', ')} không còn áp dụng. Hãy chọn lại bao bì.
+        </p>
+      )}
       <ErrorMessage error={quote.error} />
       {quote.isError && (
         <div className="flex flex-wrap gap-2">
@@ -197,6 +252,11 @@ export function CheckoutForm({
           {shippingSelections.length > 0 && (
             <Button variant="ghost" onClick={() => setShippingSelections([])}>
               Đặt lại giao hàng tiêu chuẩn
+            </Button>
+          )}
+          {packagingSelections.length > 0 && (
+            <Button variant="ghost" onClick={() => setPackagingSelections([])}>
+              Đặt lại bao bì mặc định
             </Button>
           )}
         </div>
@@ -234,7 +294,7 @@ export function CheckoutForm({
             )}
             <AddressFields
               key={`${addressVersion}-${savedId}-${user?.userId ?? ''}`}
-              saved={saved}
+              saved={addressDefaults}
               name={user?.fullName}
               phone={user?.phone ?? undefined}
               onProvinceChange={setProvinceInput}
@@ -378,7 +438,7 @@ function AddressFields({
   phone,
   onProvinceChange,
 }: {
-  saved?: SavedAddress;
+  saved?: DeliveryAddress;
   name?: string;
   phone?: string;
   onProvinceChange: (province: string) => void;

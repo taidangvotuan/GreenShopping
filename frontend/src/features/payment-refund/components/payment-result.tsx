@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { ErrorMessage } from '../../../shared/components/feedback/error-message';
 import { Button } from '../../../shared/components/ui/button';
 import { ShopIcon } from '../../../shared/components/ui/shop-icon';
+import { retryCheckoutHref } from '../../cart-order/checkout-retry';
 import {
   dateTime,
   money,
@@ -93,21 +94,7 @@ export function PaymentResult({
   const completed =
     payment.status === 'SUCCEEDED' ||
     (cod && (payment.status === 'PENDING' || payment.status === 'PENDING_MANUAL_RECONCILIATION'));
-  const items = data.subOrders.flatMap((shop) => shop.items);
-  const retry = new URLSearchParams();
-  for (const item of items) {
-    if (item.sourceCartItemId) retry.append('item', item.sourceCartItemId);
-  }
-  if (!retry.has('item') && items.length === 1) {
-    retry.set('product', items[0].productId);
-    retry.set('quantity', String(items[0].quantity));
-  }
-  if (data.voucherCode) retry.set('voucher', data.voucherCode);
-  if (data.pointsUsed) retry.set('points', String(data.pointsUsed));
-  for (const subOrder of data.subOrders) {
-    if (subOrder.shippingMethod === 'GREEN') retry.append('greenShop', subOrder.shopId);
-  }
-  const retryHref = retry.has('item') || retry.has('product') ? `/checkout?${retry}` : '/cart';
+  const retryHref = retryCheckoutHref(data);
 
   return (
     <div className="space-y-5">

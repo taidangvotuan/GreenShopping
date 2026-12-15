@@ -1899,4 +1899,57 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
       expect(detail).toMatchObject({ status: 'CANCELLED', payment: { status: 'CANCELLED', amount: '0' } });
     });
   });
+
+  describe('GS-05: thanh toán lại đọc địa chỉ và bao bì của đơn trước qua API tài khoản', () => {
+    it('MOCK thất bại → API đơn của khách trả địa chỉ B nhập tay và bao bì đã chọn; báo giá lại khớp CO2e và tổng', async () => {
+      const buyer = await createUser('CUSTOMER');
+      // Sổ địa chỉ chỉ có A; lần đặt đầu dùng địa chỉ B nhập tay, giao xanh và túi tái sử dụng.
+      await api('post', '/addresses', buyer.token).send(address).expect(201);
+      const addressB = {
+        recipientName: 'Người nhận B',
+        phone: '0912345678',
+        province: 'Hà Nội',
+        ward: 'Phường Láng',
+        addressLine: '12 Chùa Láng',
+      };
+      const item = (await api('post', '/cart/items', buyer.token).send({ productId: primaryProduct, quantity: 1 }).expect(201))
+        .body.data.id as string;
+      const reusable = await db.packagingOption.findUniqueOrThrow({ where: { code: 'REUSABLE_BAG' } });
+      const choices = {
+        cartItemIds: [item],
+        province: addressB.province,
+        shippingSelections: [{ shopId: shopIds[0], method: 'GREEN' }],
+        packagingSelections: [{ shopId: shopIds[0], packagingOptionId: reusable.id }],
+      };
+      const first = (await api('post', '/checkout/quote', buyer.token).send(choices).expect(201)).body.data;
+      const id = (
+        await api('post', '/checkout', buyer.token)
+          .send({ ...choices, paymentMethod: 'MOCK', requestId: randomUUID(), expectedTotal: first.grandTotal, address: addressB })
+          .expect(201)
+      ).body.data.id as string;
+      await api('post', `/payments/${id}/mock-result`, buyer.token).send({ outcome: 'FAILED' }).expect(201);
+
+      // Link thử lại chỉ mang mã đơn; checkout đọc đơn bằng API của chính khách (người khác → 404).
+      await api('get', `/orders/${id}`, otherCustomer).expect(404);
+      const previous = (await api('get', `/orders/${id}`, buyer.token).expect(200)).body.data;
+      expect(previous).toMatchObject({ status: 'CANCELLED', payment: { status: 'FAILED' }, ...addressB });
+      const [subOrder] = previous.subOrders;
+      expect(subOrder).toMatchObject({ shopId: shopIds[0], shippingMethod: 'GREEN', packagingOptionId: reusable.id });
+      expect(subOrder.items[0].sourceCartItemId).toBe(item);
+
+      const again = (
+        await api('post', '/checkout/quote', buyer.token)
+          .send({
+            cartItemIds: [subOrder.items[0].sourceCartItemId],
+            province: previous.province,
+            shippingSelections: [{ shopId: subOrder.shopId, method: subOrder.shippingMethod }],
+            packagingSelections: [{ shopId: subOrder.shopId, packagingOptionId: subOrder.packagingOptionId }],
+          })
+          .expect(201)
+      ).body.data;
+      expect(again.grandTotal).toBe(first.grandTotal);
+      expect(again.carbon).toEqual(first.carbon);
+      expect(again.shops[0].carbon).toMatchObject({ shippingMethod: 'GREEN', packagingCode: 'REUSABLE_BAG' });
+    });
+  });
 });

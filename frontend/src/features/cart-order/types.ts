@@ -245,6 +245,8 @@ export interface SubOrder extends Totals {
   shippingMethod: ShippingMethod;
   /** UC-12: số lần giao thất bại (tối đa 2). */
   attemptCount: number;
+  /** Bao bì đã chọn lúc đặt; checkout thử lại dùng để khôi phục lựa chọn (GS-05). */
+  packagingOptionId: string | null;
   packagingOption: PackagingSummary | null;
   carbonMetric: (CarbonEstimate & { createdAt: string }) | null;
   refund: RefundSummary | null;
