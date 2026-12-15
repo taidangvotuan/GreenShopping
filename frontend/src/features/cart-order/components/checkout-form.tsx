@@ -18,7 +18,7 @@ import {
   CarbonSummaryCard,
 } from '../../shipment-carbon/components/carbon-footprint-card';
 import { restoreCheckoutChoices, type RestoredChoices } from '../checkout-retry';
-import { cartKey } from '../services/cart-api';
+import { refreshAfterOrderPlaced } from '../order-cache';
 import { checkoutApi, quoteKey } from '../services/checkout-api';
 import { orderApi, ordersKey } from '../services/order-api';
 import { packagingApi, packagingKey } from '../services/packaging-api';
@@ -149,13 +149,7 @@ function CheckoutFields({
     mutationFn: (body: CheckoutInput) => checkoutApi.place(body),
     onSuccess: async ({ id }) => {
       router.push(`/checkout/result?order=${id}`);
-      await Promise.all([
-        cache.invalidateQueries({ queryKey: cartKey }),
-        cache.invalidateQueries({ queryKey: ordersKey }),
-        cache.invalidateQueries({ queryKey: quoteKey, refetchType: 'none' }),
-        cache.invalidateQueries({ queryKey: promotionsKey, refetchType: 'none' }),
-        cache.invalidateQueries({ queryKey: ['products'] }),
-      ]);
+      await refreshAfterOrderPlaced(cache);
     },
     onError: () => {
       void quote.refetch();
