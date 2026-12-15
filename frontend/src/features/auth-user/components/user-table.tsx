@@ -8,6 +8,7 @@ import { Input } from '../../../shared/components/ui/input';
 import { Pagination } from '../../../shared/components/ui/pagination';
 import { Textarea } from '../../../shared/components/ui/textarea';
 import { useDebounce } from '../../../shared/hooks/use-debounce';
+import { formatDate } from '../../../shared/utils/date.util';
 import { useCurrentUser } from '../hooks/use-current-user';
 import { userApi, usersKey } from '../services/user-api';
 import type { ManagedUser, UserStatus } from '../types';
@@ -94,7 +95,7 @@ export function UserTable() {
                       ))}
                     </div>
                   </td>
-                  <td className="px-4 py-3 tabular-nums">{dateFormat.format(new Date(user.createdAt))}</td>
+                  <td className="px-4 py-3 tabular-nums">{formatDate(user.createdAt)}</td>
                   {isAdmin && (
                     <>
                       <td className="px-4 py-3">

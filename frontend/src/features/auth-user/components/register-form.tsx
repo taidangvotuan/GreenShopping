@@ -5,6 +5,7 @@ import { Check } from 'lucide-react';
 import { useEffect } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { Button } from '../../../shared/components/ui/button';
+import { DateInput } from '../../../shared/components/ui/date-input';
 import { Input } from '../../../shared/components/ui/input';
 import { getApiErrorMessage } from '../../../shared/lib/api-client';
 import { cn } from '../../../shared/utils/cn.util';
@@ -126,15 +127,22 @@ export function RegisterForm({ referralCode = '' }: { referralCode?: string }) {
         {...register('fullName')}
       />
       <div className="grid gap-5 sm:grid-cols-2">
-        <Input
-          label="Ngày sinh"
-          type="date"
-          autoComplete="bday"
-          min="1900-01-01"
-          max={todayInVietnam()}
-          required
-          error={errors.dateOfBirth?.message}
-          {...register('dateOfBirth')}
+        <Controller
+          control={control}
+          name="dateOfBirth"
+          render={({ field }) => (
+            <DateInput
+              label="Ngày sinh"
+              autoComplete="bday"
+              min="1900-01-01"
+              max={todayInVietnam()}
+              required
+              value={field.value}
+              onChange={field.onChange}
+              onBlur={field.onBlur}
+              error={errors.dateOfBirth?.message}
+            />
+          )}
         />
         <Input
           label="Số điện thoại"

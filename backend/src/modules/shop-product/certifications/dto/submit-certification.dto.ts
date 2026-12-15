@@ -81,7 +81,7 @@ export class SubmitEvidenceDto {
 
   @ApiProperty({
     example: '2027-01-01',
-    description: 'Từ hôm nay (giờ Việt Nam) trở đi; ngày tương lai được tính vào Green Score công bố từ ngày đó',
+    description: 'Ngày bất kỳ; ngày ở tương lai được tính vào Green Score công bố từ ngày đó',
   })
   @IsDateOnly({ message: 'Ngày bắt đầu hiệu lực phải có dạng YYYY-MM-DD' })
   validFrom: string;

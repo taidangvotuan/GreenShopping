@@ -115,7 +115,7 @@ export class SellerGreenDossierController {
         document: { type: 'string', format: 'binary', description: 'Một tệp PDF/JPEG/PNG/WebP tối đa 5 MiB' },
         description: { type: 'string', maxLength: 2000 },
         source: { type: 'string', maxLength: 255 },
-        validFrom: { type: 'string', format: 'date', description: 'Từ hôm nay (giờ Việt Nam) trở đi' },
+        validFrom: { type: 'string', format: 'date', description: 'Ngày bất kỳ; tương lai thì tính điểm công bố từ ngày đó' },
         validTo: { type: 'string', format: 'date' },
       },
     },

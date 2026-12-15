@@ -78,6 +78,7 @@ export const registerSchema = z
       .string()
       .trim()
       .min(1, 'Vui lòng nhập ngày sinh')
+      .refine((value) => ISO_DATE_REGEX.test(value), 'Nhập ngày sinh theo dạng dd/mm/yyyy (năm 4 chữ số)')
       .refine(isValidBirthDate, 'Ngày sinh không hợp lệ hoặc lớn hơn ngày hiện tại'),
     phone: z
       .string()

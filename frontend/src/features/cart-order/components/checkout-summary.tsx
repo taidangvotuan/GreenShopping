@@ -1,15 +1,12 @@
 import type { ReactNode } from 'react';
 import { formatVnd } from '../../../shared/utils/currency.util';
+import { formatDateTime } from '../../../shared/utils/date.util';
 import type { Totals } from '../types';
 
 export const money = formatVnd;
 
-export const dateTime = (time: string) =>
-  new Intl.DateTimeFormat('vi-VN', {
-    timeZone: 'Asia/Ho_Chi_Minh',
-    dateStyle: 'short',
-    timeStyle: 'short',
-  }).format(new Date(time));
+/** "dd/mm/yyyy HH:mm" theo giờ Việt Nam (giữ tên cũ vì nhiều màn hình đang import). */
+export const dateTime = (time: string) => formatDateTime(time);
 
 export const panel = 'rounded-xl border border-gray-200 bg-white p-5';
 export const primaryLink =

@@ -4,8 +4,7 @@ import { formatVnd } from '../../../shared/utils/currency.util';
 import type { AvailablePromotion } from '../types';
 import { PromotionConditions } from './promotion-conditions';
 
-const date = (value: string) =>
-  new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short' }).format(new Date(value));
+const date = formatDate;
 
 export function PromotionCard({ promotion }: { promotion: AvailablePromotion }) {
   const discount =

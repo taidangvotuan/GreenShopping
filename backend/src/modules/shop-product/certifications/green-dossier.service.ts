@@ -14,7 +14,6 @@ import {
 } from '../green-evaluation/green-evaluation.service';
 import { GREEN_SCORE_GUIDANCE } from '../green-evaluation/green-score-rubric';
 import { criterionWeightedScore, hasStarted } from '../green-evaluation/green-score';
-import { todayInVietnam } from '../../auth-user/auth/auth.constants';
 import {
   decimalToNumber,
   isAdmin,
@@ -327,8 +326,8 @@ export class GreenDossierService {
     const document = validateCertificationDocument(dto.documentUrl, file);
     const issuedAt = parseDateOnly(dto.issuedAt)!;
     const expiresAt = parseDateOnly(dto.expiresAt)!;
+    // Ngày cấp tự do (chủ dự án 12/12/2026); chỉ ràng buộc ngày hết hạn
     if (expiresAt <= issuedAt) throw new BadRequestException('Ngày hết hạn phải sau ngày cấp');
-    if (issuedAt.getTime() > now.getTime()) throw new BadRequestException('Ngày cấp không được ở tương lai');
     if (expiresAt.getTime() <= now.getTime()) {
       throw new BadRequestException('Chứng nhận đã hết hạn, không thể khai báo');
     }
@@ -434,11 +433,8 @@ export class GreenDossierService {
     if (!document) throw new BadRequestException('Cần một tài liệu minh chứng: URL hoặc tệp PDF/ảnh.');
     const validFrom = parseDateOnly(dto.validFrom)!;
     const validTo = parseDateOnly(dto.validTo)!;
-    // Ngày bắt đầu hiệu lực: từ hôm nay (giờ Việt Nam) trở đi; ngày tương lai thì minh chứng được tính vào điểm
-    // công bố từ ngày đó (tác vụ định kỳ tự tính lại), điểm dự kiến tính ngay.
-    if (dto.validFrom < todayInVietnam(now)) {
-      throw new BadRequestException('Ngày bắt đầu hiệu lực phải từ hôm nay trở đi');
-    }
+    // Ngày bắt đầu hiệu lực tự do (chủ dự án 12/12/2026). Ngày ở tương lai: điểm dự kiến tính ngay, điểm công bố
+    // tính từ ngày đó (tác vụ định kỳ tự tính lại).
     if (validTo <= validFrom) throw new BadRequestException('Ngày hết hiệu lực phải sau ngày bắt đầu');
     if (validTo.getTime() <= now.getTime()) {
       throw new BadRequestException('Minh chứng đã hết hiệu lực, không thể khai báo');
