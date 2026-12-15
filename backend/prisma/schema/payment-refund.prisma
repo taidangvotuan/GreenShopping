@@ -15,23 +15,37 @@ enum PaymentStatus {
   PENDING_MANUAL_RECONCILIATION
 }
 
+/// GS-06: kết quả Admin ghi nhận cho ca VNPAY báo thành công sau khi đơn đã hết hạn / bị hủy.
+enum LateVnpayResolution {
+  REFUNDED // đã hoàn tiền cho khách tại cổng VNPAY
+  NOT_CHARGED // đối chiếu tại VNPAY: khách không bị trừ tiền / giao dịch đã đảo
+}
+
 model Payment {
-  id                 String        @id @default(uuid()) @map("payment_id") @db.Char(36)
-  masterOrderId      String        @unique @map("master_order_id") @db.Char(36)
+  id                 String               @id @default(uuid()) @map("payment_id") @db.Char(36)
+  masterOrderId      String               @unique @map("master_order_id") @db.Char(36)
   method             PaymentMethod
   status             PaymentStatus
-  amount             Decimal       @db.Decimal(16, 0)
-  expiresAt          DateTime?     @map("expires_at") @db.Timestamp(3)
-  createdAt          DateTime      @default(now()) @map("created_at") @db.Timestamp(3)
-  resolvedAt         DateTime?     @map("resolved_at") @db.Timestamp(3)
-  codReconciledAt    DateTime?     @map("cod_reconciled_at") @db.Timestamp(3)
-  vnpayTransactionNo String?       @unique(map: "uq_payment_vnpay_transaction") @map("vnpay_transaction_no") @db.VarChar(15)
+  amount             Decimal              @db.Decimal(16, 0)
+  expiresAt          DateTime?            @map("expires_at") @db.Timestamp(3)
+  createdAt          DateTime             @default(now()) @map("created_at") @db.Timestamp(3)
+  resolvedAt         DateTime?            @map("resolved_at") @db.Timestamp(3)
+  codReconciledAt    DateTime?            @map("cod_reconciled_at") @db.Timestamp(3)
+  vnpayTransactionNo String?              @unique(map: "uq_payment_vnpay_transaction") @map("vnpay_transaction_no") @db.VarChar(15)
+  // GS-06: Admin đã xử lý ca VNPAY xác nhận muộn (kết quả, ghi chú, người, thời điểm). Đơn giữ trạng thái
+  // hết hạn / hủy. Bốn cột cùng có hoặc cùng trống (CHECK trong migration; người xác nhận có thể về NULL khi xóa user).
+  lateResolution     LateVnpayResolution? @map("late_resolution")
+  lateResolutionNote String?              @map("late_resolution_note") @db.VarChar(255)
+  lateResolvedById   String?              @map("late_resolved_by") @db.Char(36)
+  lateResolvedAt     DateTime?            @map("late_resolved_at") @db.Timestamp(3)
 
-  masterOrder MasterOrder    @relation(fields: [masterOrderId], references: [id], onDelete: Restrict)
-  events      PaymentEvent[]
-  refunds     Refund[]
+  masterOrder    MasterOrder    @relation(fields: [masterOrderId], references: [id], onDelete: Restrict)
+  lateResolvedBy User?          @relation("PaymentLateResolvedBy", fields: [lateResolvedById], references: [id], onDelete: SetNull)
+  events         PaymentEvent[]
+  refunds        Refund[]
 
   @@index([status, expiresAt])
+  @@index([lateResolvedById])
   @@map("payment")
 }
 

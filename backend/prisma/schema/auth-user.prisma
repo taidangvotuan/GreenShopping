@@ -45,6 +45,8 @@ model User {
   updatedGreenPointRules GreenPointRule[]       @relation("GreenPointRuleUpdatedBy")
   requestedRefunds       Refund[]               @relation("RefundRequestedBy")
   processedRefunds       Refund[]               @relation("RefundProcessedBy")
+  // GS-06: Admin xác nhận đã xử lý ca VNPAY báo thành công muộn
+  lateResolvedPayments   Payment[]              @relation("PaymentLateResolvedBy")
   uploadedProductImages  ProductImageFile[]     @relation("ProductImageFileUploadedBy")
 
   @@map("user")

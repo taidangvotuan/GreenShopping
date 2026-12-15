@@ -270,6 +270,77 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
       expect((await api('get', '/cart', otherCustomer).expect(200)).body.data)
         .toEqual([expect.objectContaining({ productId: primaryProduct })]);
     });
+
+    describe('GS-06: Admin ghi nhận đã xử lý ca VNPAY xác nhận muộn', () => {
+      const resolveLate = (orderId: string, token: string, body: object) =>
+        api('post', `/payments/${orderId}/late-vnpay-resolution`, token).send(body);
+
+      // Đơn VNPAY bị hủy / hết hạn giữ lại giỏ: dọn để mỗi lần đặt chỉ có đúng một sản phẩm.
+      beforeEach(async () => {
+        const items = (await api('get', '/cart', otherCustomer).expect(200)).body.data as { id: string }[];
+        for (const item of items) await api('delete', `/cart/items/${item.id}`, otherCustomer).expect(200);
+      });
+
+      it('sự kiện sandbox đến sau khi đơn hết hạn → Admin xác nhận, mở lại trang thấy đã xử lý; gửi lại sự kiện không mở lại vụ việc', async () => {
+        const reviewer = await createUser('ADMIN');
+        const orderId = await placeVnpay();
+        // Đơn đã quá hạn thanh toán, kể cả thời gian chờ thông báo của VNPAY.
+        await db.payment.update({
+          where: { masterOrderId: orderId },
+          data: { expiresAt: new Date(Date.now() - 24 * 60 * 60 * 1000) },
+        });
+        const late = signedCallback(orderId);
+        expect((await api('get', ipn).query(late).expect(200)).body.RspCode).toBe('02');
+        const listed = async () => {
+          const { body } = await api('get', '/payments/manage?status=EXPIRED', reviewer.token).expect(200);
+          return body.data.items.find((payment: { masterOrderId: string }) => payment.masterOrderId === orderId);
+        };
+        expect(await listed()).toMatchObject({
+          status: 'EXPIRED',
+          vnpayTransactionNo: late.vnp_TransactionNo,
+          lateResolution: null,
+          lateResolvedBy: null,
+        });
+
+        const refunded = { result: 'REFUNDED', note: '  Đã hoàn tiền tại cổng VNPAY, mã HT-001  ' };
+        await resolveLate(orderId, staff, refunded).expect(403);
+        await resolveLate(orderId, otherCustomer, refunded).expect(403);
+        await resolveLate(orderId, reviewer.token, { result: 'REFUNDED' }).expect(400);
+        await resolveLate(orderId, reviewer.token, { result: 'REFUNDED', note: '   ' }).expect(400);
+        await resolveLate(orderId, reviewer.token, { result: 'PAID_AGAIN', note: 'Thử' }).expect(400);
+        const saved = (await resolveLate(orderId, reviewer.token, refunded).expect(200)).body.data;
+        const closed = {
+          status: 'EXPIRED',
+          lateResolution: 'REFUNDED',
+          lateResolutionNote: 'Đã hoàn tiền tại cổng VNPAY, mã HT-001',
+          lateResolvedAt: expect.any(String),
+          lateResolvedBy: { id: reviewer.id, fullName: 'E2E ADMIN' },
+        };
+        expect(saved).toMatchObject(closed);
+
+        // Mở lại trang: vụ việc đã đóng; đơn vẫn hết hạn, không tự giao lại.
+        expect(await listed()).toMatchObject(closed);
+        expect((await api('get', `/orders/${orderId}`, otherCustomer).expect(200)).body.data)
+          .toMatchObject({ status: 'CANCELLED', payment: { status: 'EXPIRED' } });
+
+        // VNPAY gửi lại đúng sự kiện đó: vụ việc không mở lại, không ghi nhật ký lần hai.
+        expect((await api('get', ipn).query(late).expect(200)).body.RspCode).toBe('02');
+        expect(await listed()).toMatchObject(closed);
+        // Bấm lại cùng kết quả → trả bản ghi cũ; đổi kết quả sau khi đã đóng → 409.
+        expect((await resolveLate(orderId, reviewer.token, refunded).expect(200)).body.data).toMatchObject(closed);
+        await resolveLate(orderId, reviewer.token, { result: 'NOT_CHARGED', note: 'Đổi ý' }).expect(409);
+        const audits = (action: string) => db.auditLog.count({ where: { action, entityId: saved.id } });
+        expect(await audits('VNPAY_LATE_SUCCESS')).toBe(1);
+        expect(await audits('VNPAY_LATE_RESOLVED')).toBe(1);
+      });
+
+      it('chỉ ca VNPAY xác nhận muộn mới ghi nhận được: thanh toán thành công bình thường → 409, đơn không tồn tại → 404', async () => {
+        const orderId = await placeVnpay();
+        expect((await api('get', ipn).query(signedCallback(orderId)).expect(200)).body.RspCode).toBe('00');
+        await resolveLate(orderId, admin, { result: 'NOT_CHARGED', note: 'Thử' }).expect(409);
+        await resolveLate(randomUUID(), admin, { result: 'NOT_CHARGED', note: 'Thử' }).expect(404);
+      });
+    });
   });
 
   afterAll(async () => {

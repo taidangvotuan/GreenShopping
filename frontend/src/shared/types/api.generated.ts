@@ -1304,6 +1304,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/payments/{orderId}/late-vnpay-resolution": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PaymentsController_resolveLateVnpay"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/payments/{orderId}/vnpay-url": {
         parameters: {
             query?: never;
@@ -2065,6 +2081,38 @@ export interface components {
         CancelOrderDto: {
             /** @example Đặt nhầm số lượng */
             reason: string;
+        };
+        LateVnpayResolverDto: {
+            id: string;
+            fullName: string;
+        };
+        /** @description Giao dịch trong màn quản lý thanh toán. Endpoint thanh toán chưa có DTO response đầy đủ: chỉ mô tả các trường GS-06, các trường khác giữ nguyên. */
+        LateVnpayPaymentResponseDto: {
+            /** @enum {string} */
+            status: "PENDING" | "SUCCEEDED" | "FAILED" | "EXPIRED" | "CANCELLED" | "PENDING_MANUAL_RECONCILIATION";
+            vnpayTransactionNo: string | null;
+            /**
+             * @description GS-06: kết quả Admin ghi nhận cho ca VNPAY xác nhận muộn; null khi chưa xử lý hoặc không phải ca muộn. REFUNDED: đã hoàn tiền cho khách tại cổng VNPAY. NOT_CHARGED: đối chiếu tại VNPAY thấy khách không bị trừ tiền (giao dịch đã đảo).
+             * @enum {string|null}
+             */
+            lateResolution: "REFUNDED" | "NOT_CHARGED" | null;
+            lateResolutionNote: string | null;
+            /** Format: date-time */
+            lateResolvedAt: string | null;
+            lateResolvedBy: components["schemas"]["LateVnpayResolverDto"] | null;
+        };
+        /** @description Trang giao dịch (GET /payments/manage): chỉ mô tả các trường GS-06 của items[]. */
+        LateVnpayPaymentPageResponseDto: {
+            items: components["schemas"]["LateVnpayPaymentResponseDto"][];
+        };
+        ResolveLateVnpayDto: {
+            /**
+             * @description REFUNDED: đã hoàn tiền cho khách tại cổng VNPAY. NOT_CHARGED: đối chiếu tại VNPAY thấy khách không bị trừ tiền (giao dịch đã đảo).
+             * @enum {string}
+             */
+            result: "REFUNDED" | "NOT_CHARGED";
+            /** @example Đã hoàn tiền tại cổng VNPAY, mã hoàn tiền HT-001 */
+            note: string;
         };
         MockPaymentResultDto: Record<string, never>;
         CompleteRefundDto: {
@@ -4270,7 +4318,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["LateVnpayPaymentPageResponseDto"];
+                };
             };
         };
     };
@@ -4290,6 +4340,31 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    PaymentsController_resolveLateVnpay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResolveLateVnpayDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LateVnpayPaymentResponseDto"];
+                };
             };
         };
     };

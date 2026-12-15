@@ -312,7 +312,17 @@ export interface ManagedRefund extends RefundSummary {
   processedBy: { fullName: string; email: string } | null;
 }
 
-export interface ManagedPayment extends PaymentSummary {
+/** GS-06: kết quả Admin ghi nhận cho ca VNPAY báo thành công sau khi đơn đã hết hạn / bị hủy. */
+export type LateVnpayResolution = 'REFUNDED' | 'NOT_CHARGED';
+
+export interface LateVnpayResolutionInfo {
+  lateResolution: LateVnpayResolution | null;
+  lateResolutionNote: string | null;
+  lateResolvedAt: string | null;
+  lateResolvedBy: { id: string; fullName: string } | null;
+}
+
+export interface ManagedPayment extends PaymentSummary, LateVnpayResolutionInfo {
   id: string;
   amount: string;
   createdAt: string;

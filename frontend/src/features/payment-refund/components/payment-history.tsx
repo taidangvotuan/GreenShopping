@@ -17,12 +17,15 @@ import {
 } from '../../cart-order/components/order-status-timeline';
 import { ordersKey } from '../../cart-order/services/order-api';
 import type { ManagedPayment, PaymentStatus } from '../../cart-order/types';
+import { lateVnpayCase } from '../late-vnpay';
 import { paymentApi } from '../services/payment-api';
+import { LateVnpayResolutionDialog, LateVnpayResolutionNote } from './late-vnpay-resolution';
 
 export function PaymentManagement() {
   const [page, setPage] = useState(1);
   const [status, setStatus] = useState<PaymentStatus | ''>('');
   const [selected, setSelected] = useState<ManagedPayment | null>(null);
+  const [lateCase, setLateCase] = useState<ManagedPayment | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const dialogTitle = useId();
   const cache = useQueryClient();
@@ -102,9 +105,10 @@ export function PaymentManagement() {
                     {payment.vnpayTransactionNo && (
                       <p className="text-xs text-gray-600">Mã VNPAY {payment.vnpayTransactionNo}</p>
                     )}
-                    {payment.vnpayTransactionNo && payment.status !== 'SUCCEEDED' && (
+                    {lateVnpayCase(payment) === 'open' && (
                       <p className="text-xs font-medium text-amber-800">Xác nhận đến muộn, cần đối soát</p>
                     )}
+                    {lateVnpayCase(payment) === 'resolved' && <LateVnpayResolutionNote payment={payment} />}
                     {payment.hasStagingShipment && <p className="text-xs text-gray-600">Ahamove Staging</p>}
                   </td>
                   <td className="p-3 font-medium">{money(payment.amount)}</td>
@@ -157,6 +161,11 @@ export function PaymentManagement() {
                     {payment.method === 'COD' && payment.hasStagingShipment && (
                       <p className="text-xs text-gray-600">Vận đơn thử nghiệm, không có khoản tiền thu hộ để đối soát.</p>
                     )}
+                    {lateVnpayCase(payment) === 'open' && (
+                      <Button size="sm" variant="outline" onClick={() => setLateCase(payment)}>
+                        Ghi nhận đã xử lý
+                      </Button>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -201,6 +210,9 @@ export function PaymentManagement() {
           </div>
         )}
       </dialog>
+      {lateCase && (
+        <LateVnpayResolutionDialog key={lateCase.id} payment={lateCase} onClose={() => setLateCase(null)} />
+      )}
     </section>
   );
 }
