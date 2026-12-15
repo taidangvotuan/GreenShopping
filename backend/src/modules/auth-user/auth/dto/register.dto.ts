@@ -1,8 +1,9 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
   IsEmail,
   IsNotEmpty,
+  IsOptional,
   IsString,
   Matches,
   MaxLength,
@@ -26,7 +27,7 @@ import {
  * Vai trò do server gán cố định: PUBLIC_REGISTRATION_ROLE (CUSTOMER).
  *
  * Quy tắc khoảng trắng:
- *  - Mọi trường: trim 2 đầu, chuỗi rỗng / toàn khoảng trắng bị từ chối.
+ *  - Các trường bắt buộc: trim 2 đầu, chuỗi rỗng / toàn khoảng trắng bị từ chối.
  *  - Họ tên, Địa chỉ: cho phép khoảng trắng giữa các từ (nhiều khoảng trắng liên tiếp được gộp thành 1).
  *  - Email, SĐT: trim 2 đầu, CẤM khoảng trắng ở giữa chuỗi.
  *  - Mật khẩu: KHÔNG trim (tránh âm thầm đổi mật khẩu) — cấm khoảng trắng ở MỌI vị trí.
@@ -98,6 +99,12 @@ export class RegisterDto {
   @IsEmail({}, { message: 'Email không đúng định dạng' })
   @MaxLength(255, { message: 'Email tối đa 255 ký tự' })
   email: string;
+
+  @ApiPropertyOptional({ example: '8CAB941E2F01', description: 'Mã của người đã mời đăng ký' })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() || undefined : value))
+  @IsOptional()
+  @Matches(/^[0-9A-F]{12}$/, { message: 'Mã mời phải gồm 12 ký tự từ 0–9 và A–F' })
+  referralCode?: string;
 
   @ApiProperty({ example: 'GreenShop@2026', minLength: 8 })
   @IsString({ message: 'Mật khẩu phải là chuỗi' })

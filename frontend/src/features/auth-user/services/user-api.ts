@@ -1,9 +1,12 @@
 import { apiRequest } from '../../../shared/lib/api-client';
-import type { AuthUser, ManagedUser, RoleName } from '../types';
+import type { AuthUser, ManagedUser, ReferralOverview, RoleName, UserStatus } from '../types';
+
+type AccountStatus = Extract<UserStatus, 'ACTIVE' | 'LOCKED'>;
 
 export const usersKey = ['admin', 'users'] as const;
 
 export const userApi = {
+  referrals: (page: number) => apiRequest<ReferralOverview>('get', `/users/me/referrals?page=${page}`),
   updateProfile: (fullName: string) => apiRequest<AuthUser>('patch', '/users/me', { fullName }),
   /** UC-03: đổi mật khẩu của tài khoản đang đăng nhập. */
   changePassword: (input: { currentPassword: string; newPassword: string; confirmPassword: string }) =>
@@ -20,5 +23,11 @@ export const userApi = {
       'patch',
       `/users/${userId}/roles`,
       { role },
+    ),
+  setStatus: (userId: string, status: AccountStatus, reason: string) =>
+    apiRequest<{ userId: string; previousStatus: UserStatus; status: AccountStatus; changed: boolean }>(
+      'patch',
+      `/users/${userId}/status`,
+      { status, reason },
     ),
 };

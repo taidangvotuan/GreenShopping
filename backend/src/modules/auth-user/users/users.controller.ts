@@ -3,11 +3,13 @@ import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagg
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { ResponseMessage } from '../../../common/decorators/response-message.decorator';
 import { Roles } from '../../../common/decorators/roles.decorator';
+import { PaginationQueryDto } from '../../../common/utils/pagination.util';
 import { AuthService } from '../auth/auth.service';
 import { AuthUserDto } from '../auth/dto/auth-response.dto';
 import { AssignRoleDto } from './dto/assign-role.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
+import { UpdateUserStatusDto } from './dto/update-user-status.dto';
 import { UserFilterDto } from './dto/user-filter.dto';
 import { UsersService } from './users.service';
 
@@ -37,6 +39,12 @@ export class UsersController {
   @ApiOperation({ summary: 'Số dư Green Coins của khách hàng đang đăng nhập' })
   greenCoins(@CurrentUser('userId') userId: string) {
     return this.usersService.greenCoins(userId);
+  }
+
+  @Get('me/referrals')
+  @ApiOperation({ summary: 'Mã mời và danh sách bạn bè đã đăng ký qua lời mời của tôi' })
+  referrals(@CurrentUser('userId') userId: string, @Query() query: PaginationQueryDto) {
+    return this.usersService.referrals(userId, query);
   }
 
   @Patch('me')
@@ -73,5 +81,23 @@ export class UsersController {
     @Body() dto: AssignRoleDto,
   ) {
     return this.usersService.assignRole(actorId, id, dto.role);
+  }
+
+  @Patch(':id/status')
+  @Roles('ADMIN')
+  @ResponseMessage('Đã cập nhật trạng thái tài khoản')
+  @ApiOperation({ summary: 'UC-13: khóa hoặc mở khóa tài khoản (chỉ ADMIN, ghi audit log)' })
+  @ApiResponse({ status: 200, description: 'Trạng thái đã được cập nhật hoặc giữ nguyên' })
+  @ApiResponse({ status: 400, description: 'Dữ liệu không hợp lệ hoặc tự khóa tài khoản' })
+  @ApiResponse({ status: 401, description: 'Chưa đăng nhập' })
+  @ApiResponse({ status: 403, description: 'Không có quyền ADMIN' })
+  @ApiResponse({ status: 404, description: 'Không tìm thấy tài khoản' })
+  @ApiResponse({ status: 409, description: 'Trạng thái hiện tại không hỗ trợ khóa hoặc mở khóa' })
+  updateStatus(
+    @CurrentUser('userId') actorId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateUserStatusDto,
+  ) {
+    return this.usersService.updateStatus(actorId, id, dto);
   }
 }

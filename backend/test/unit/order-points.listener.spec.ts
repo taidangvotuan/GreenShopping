@@ -10,6 +10,7 @@ const USER_ID = '7d4f6f0e-2a59-4a8e-9a43-0b6f3f6b1c11';
 
 function setup(subOrder: Record<string, unknown>, options: { earned?: { points: number } | null } = {}) {
   const tx = {
+    referral: { updateMany: jest.fn() },
     subOrder: {
       findUniqueOrThrow: jest.fn().mockResolvedValue(subOrder),
       findMany: jest.fn().mockResolvedValue([
@@ -30,7 +31,7 @@ function setup(subOrder: Record<string, unknown>, options: { earned?: { points: 
     ledger as unknown as GreenPointLedgerService,
     rules as unknown as GreenPointRulesService,
   );
-  return { listener, ledger, tx: tx as unknown as Prisma.TransactionClient };
+  return { listener, ledger, referral: tx.referral, tx: tx as unknown as Prisma.TransactionClient };
 }
 
 const money = (value: number) => ({ toString: () => String(value) });
@@ -67,8 +68,8 @@ describe('OrderPointsListener — order.delivered (UC-08)', () => {
     });
   });
 
-  it('đơn con không phát sinh điểm → không ghi bút toán 0 điểm', async () => {
-    const { listener, ledger, tx } = setup({
+  it('xác nhận lời mời dù đơn không phát sinh điểm và không ghi bút toán 0 điểm', async () => {
+    const { listener, ledger, referral, tx } = setup({
       subtotal: money(5_000),
       voucherDiscount: money(0),
       pointDiscount: money(0),
@@ -77,7 +78,12 @@ describe('OrderPointsListener — order.delivered (UC-08)', () => {
       packagingOption: null,
     });
 
-    await expect(listener.onSubOrderDelivered(event(tx))).resolves.toBeNull();
+    const delivered = event(tx);
+    await expect(listener.onSubOrderDelivered(delivered)).resolves.toBeNull();
+    expect(referral.updateMany).toHaveBeenCalledWith({
+      where: { inviteeId: USER_ID, status: 'PENDING' },
+      data: { status: 'QUALIFIED', qualifiedAt: delivered.occurredAt },
+    });
     expect(ledger.credit).not.toHaveBeenCalled();
   });
 });

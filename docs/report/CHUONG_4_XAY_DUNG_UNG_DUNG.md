@@ -1,8 +1,6 @@
 # Chương 4. XÂY DỰNG ỨNG DỤNG
 
-> Bản nháp để chép vào Word (thay các đề mục mẫu "Chủ đề cấp độ 2/3/4"). Số liệu đo ngày 08/12/2026 trên nhánh
-> `chore/migrate-e2e-test-db`; chạy lại các lệnh ở mục 4.5 trước khi nộp để cập nhật. Phần cần nhóm tự làm đánh dấu
-> **[Nhóm]**.
+> Bản đối chiếu ngày 14/12/2026 trên nhánh `voyager`. Phần cần nhóm tự làm đánh dấu **[Nhóm]**.
 
 ## 4.1. Môi trường và công cụ phát triển
 
@@ -15,7 +13,7 @@ Bảng 4.1. Công cụ và phiên bản sử dụng
 | Truy vấn dữ liệu FE | TanStack Query 5, Axios, Zod 4, React Hook Form | Bộ nhớ đệm phía client, kiểm tra biểu mẫu |
 | Biểu đồ | Recharts 3 | Biểu đồ CO2e theo ngày ở trang Báo cáo |
 | Backend | NestJS 12 (modular monolith), class-validator, Passport JWT, @nestjs/event-emitter, @nestjs/schedule, Swagger | REST API `/api`, kiểm tra dữ liệu vào, xác thực, sự kiện miền, tác vụ định kỳ, tài liệu API `/api/docs` |
-| ORM | **Prisma ORM 7.10** (schema chia 7 tệp theo miền, adapter MariaDB) | Ánh xạ 36 bảng, migration có phiên bản, truy vấn có kiểu, transaction |
+| ORM | **Prisma ORM 7.10** (schema chia 7 tệp theo miền, adapter MariaDB) | Ánh xạ 39 bảng, quản lý 21 migration, truy vấn có kiểu và giao dịch |
 | CSDL | MySQL 8.4 (InnoDB) | Lưu trữ quan hệ, khóa ngoại, CHECK constraint, transaction ACID |
 | Hạ tầng dev | Docker Compose | MySQL dev (cổng 3307) và MySQL test riêng (cổng 3308) |
 | Kiểm thử | Jest 30 + ts-jest, Supertest 7 | Unit test hàm/service, E2E gọi HTTP thật trên DB test |
@@ -35,7 +33,7 @@ flowchart LR
     SC[shipment-carbon] --- GC[green-coins] --- PM[promotion] --- RP[reports]
   end
   API --> API_MODULES
-  API_MODULES -->|Prisma ORM 7| DB[(MySQL 8.4 InnoDB\n36 bảng)]
+  API_MODULES -->|Prisma ORM 7| DB[(MySQL 8.4 InnoDB\n39 bảng)]
   CO -. "sự kiện miền order.delivered / sub-order.cancelled\n(trong cùng transaction)" .-> GC
   PR --> PAY{{"Payment Adapter\nMOCK · COD · VNPAY Sandbox"}}
   SC --> LOG{{"Logistics Adapter\nSIMULATION · Ahamove Staging"}}
@@ -53,19 +51,21 @@ Bảng 4.2. Module nghiệp vụ
 
 | Module | Use Case | Thành viên | API |
 |---|---|---|---|
-| auth-user | UC-01, UC-02, UC-03, UC-13 | Tuấn Tài | 14 |
-| shop-product | UC-04, UC-09, UC-10, UC-11, UC-15, UC-20, UC-22 | Tuấn Tài | 55 |
-| cart-order | UC-05, UC-06, UC-07, UC-16 | Thái Bình | 11 |
+| auth-user | UC-01, UC-02, UC-03, UC-13 | Tuấn Tài | 16 |
+| shop-product | UC-04, UC-09, UC-10, UC-11, UC-15, UC-20, UC-22 | Tuấn Tài | 57 |
+| cart-order | UC-05, UC-06, UC-07, UC-16, UC-21 | Thái Bình | 14 |
 | payment-refund | UC-06 (thanh toán), UC-19 | Thái Bình | 8 |
 | shipment-carbon | UC-12, UC-17, Carbon Footprint | Thái Bình | 6 |
 | green-coins | UC-08 | Tuấn Tài | 5 |
-| promotion | UC-18 | Thái Bình | 4 |
-| reports | UC-14, UC-21 | Tuấn Tài | 1 |
-| *Tổng* |  |  | **105** endpoint (+1 health) |
+| promotion | UC-18 | Thái Bình | 5 |
+| reports | UC-14 | Tuấn Tài | 1 |
+| *Tổng* |  |  | **112** endpoint nghiệp vụ |
 
-Phân quyền: JWT (HS256, hạn 30 phút, thu hồi khi đăng xuất qua bảng `revoked_token`) + RBAC 4 vai trò CUSTOMER, SELLER,
-STAFF, ADMIN; guard toàn cục theo thứ tự Throttler → JWT → Roles; frontend chặn route bằng cùng bảng quy tắc
-(`shared/lib/route-permissions.ts`).
+Ngoài 112 endpoint nghiệp vụ, ứng dụng có một endpoint kiểm tra dịch vụ. Backend xác thực bằng JWT
+(HS256, hạn mặc định 30 phút) và phân quyền theo bốn vai trò CUSTOMER, SELLER, STAFF, ADMIN.
+Mỗi yêu cầu cần xác thực đều kiểm tra trạng thái và vai trò hiện tại trong CSDL cùng danh sách token đã thu hồi
+(`revoked_token`). Vì thế, khóa tài khoản hoặc đổi vai trò có hiệu lực từ yêu cầu kế tiếp.
+Frontend giới hạn đường dẫn theo `shared/lib/route-permissions.ts`.
 
 ## 4.3. Giao diện chương trình
 
@@ -82,13 +82,22 @@ mô tả và mã UC. Gợi ý danh sách và chú thích:
 | 4.7 | Giỏ hàng 2 shop `/cart` | Giỏ gom theo shop, kiểm tra tồn kho | UC-05 |
 | 4.8 | Checkout `/checkout` | Chọn giao xe máy điện và bao bì xanh theo từng shop; thẻ CO2e từng đơn con và tổng, "tiết kiệm X g CO2e", điểm dự kiến | UC-06 |
 | 4.9 | Kết quả thanh toán MOCK `/checkout/result` | 1 đơn tổng, 2 đơn con | UC-06, UC-16 |
-| 4.10 | Seller: tiến độ giao hàng `/seller/shipments` | Bao bì khách chọn, xác nhận sẵn sàng giao | UC-12 |
+| 4.10 | Đơn của Seller `/seller/shipments` | Xem bao bì khách chọn. Seller xác nhận sẵn sàng giao hoặc hủy đơn con đang xử lý kèm lý do. | UC-12 |
 | 4.11 | Staff: cập nhật mốc giao, giao thất bại, giao lại | Bước nhảy sai bị chặn; "Giao lại (lần 2/2)"; hết lượt chỉ còn hủy | UC-12, UC-17 |
-| 4.12 | Chi tiết đơn khách `/orders/:id` | Dòng thời gian, CO2e, bao bì, +Green Coins khi giao xong, nút hủy đơn con | UC-07, UC-08 |
+| 4.12 | Chi tiết đơn khách `/orders/:id` | Lịch sử, CO2e, bao bì, Green Coins, hủy đơn con hoặc toàn bộ đơn khi đủ điều kiện | UC-07, UC-08 |
 | 4.13 | Green Coins `/account/green-coins` | Số dư, cách nhận điểm, lịch sử sổ cái | UC-08 |
 | 4.14 | Admin: thanh toán & hoàn tiền `/admin/payments` | Đối soát COD, xác nhận hoàn tiền (demo) | UC-19 |
 | 4.15 | Admin: báo cáo `/admin/reports` | 6 chỉ số, biểu đồ CO2e phát thải/tiết kiệm theo ngày, bảng dữ liệu | UC-14 |
-| 4.16 | Admin: tài khoản `/admin/users`, Green Coins `/admin/green-coins` | Đặt vai trò (audit log); quy tắc tích điểm có phiên bản | UC-13, UC-08 |
+| 4.16 | Tài khoản `/admin/users` và Green Coins `/admin/green-coins` | Admin quản lý vai trò và trạng thái tài khoản. Hộp xác nhận yêu cầu nhập lý do khi khóa hoặc mở khóa. Quy tắc tích điểm có phiên bản. | UC-13, UC-08 |
+
+Các màn hình bổ sung để minh họa chức năng quản lý ưu đãi và đơn hàng
+
+| Màn hình | Thao tác và kết quả | UC |
+|---|---|---|
+| Đăng ký `/register?ref=MÃ` và Mời bạn bè `/account/referrals` | Liên kết tự điền mã mời. Người mời xem mã cá nhân, sao chép liên kết và theo dõi từng lời mời. | UC-01, UC-18 |
+| Quản lý ưu đãi `/admin/promotions` | Admin cấu hình đối tượng, giới hạn lượt, số người cần mời và ngưỡng Green Score tùy chọn. | UC-18 |
+| Ưu đãi `/promotions` và giỏ hàng `/cart` | Khách xem điều kiện và số lượt đã dùng. Khi thay đổi sản phẩm đã chọn, giỏ hàng tính lại khoản giảm. | UC-18 |
+| Tra cứu đơn `/admin/orders` và chi tiết `/admin/orders/:id` | Staff và Admin tìm theo mã đơn hoặc số điện thoại người nhận, lọc theo shop, trạng thái đơn, trạng thái thanh toán và ngày đặt. Màn hình chỉ cho phép xem. | UC-21 |
 
 ## 4.4. Cài đặt các luồng nghiệp vụ trọng tâm
 
@@ -119,7 +128,7 @@ return { status, score: status === 'PUBLISHED' ? weightedScore : null, /* ... */
 ### 4.4.2. Tách đơn đa người bán trong một transaction
 
 `CheckoutService.place` tạo Master Order, các Sub-order (mỗi shop một đơn con, UNIQUE `(master_order_id, shop_id)`),
-Order Item, Payment, giữ tồn kho, trừ điểm và chụp CO2e trong **một transaction**: lỗi ở bất kỳ bước nào thì rollback
+Order Item, Payment, ghi lượt voucher, giữ tồn kho, trừ điểm và lưu CO2e trong **một giao dịch**. Nếu có lỗi, hệ thống hoàn tác
 toàn bộ. `request_id` + `request_hash` (UNIQUE `(user_id, request_id)`) chặn đặt trùng khi người dùng bấm hai lần; giữ tồn
 kho bằng câu cập nhật có điều kiện (đúng giá, còn đủ hàng, sản phẩm và shop còn ACTIVE).
 
@@ -138,7 +147,12 @@ return this.db.$transaction(async (db) => {
     });
     if (!reserved.count) throw new ConflictException(`Giá, tồn kho... của ${item.name} đã thay đổi.`);
   }
-  const order = await db.masterOrder.create({ data: { /* payment, subOrders + carbonMetric */ } });
+  const order = await db.masterOrder.create({
+    data: {
+      /* payment, subOrders + carbonMetric, ... */
+      redemption: quote.promotionId ? { create: { promotionId: quote.promotionId, userId } } : undefined,
+    },
+  });
   if (quote.pointsUsed) await this.ledger.debit(db, { type: 'SPEND', idempotencyKey: `spend:${order.id}`, /* ... */ });
   return order;
 }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
@@ -169,16 +183,17 @@ export function calculateCarbon(input: CarbonInput): CarbonEstimate {
 
 ### 4.4.4. Vận chuyển theo máy trạng thái và Green Coins
 
-Mọi bước chuyển trạng thái đơn con đi qua bảng `shipmentTransitions`; server tự suy ra nguồn mốc (Seller chỉ xác nhận
-READY, Staff/Admin mô phỏng các mốc sau, cập nhật ngoại lệ bắt buộc lý do), giới hạn 2 lần giao thất bại và tổng hợp
-trạng thái đơn tổng bằng `rollUpOrder` (bỏ qua đơn con đã hủy). Khi DELIVERED, sự kiện `order.delivered` được phát trong
-transaction; listener Green Coins ghi bút toán EARN qua sổ cái idempotent.
+Khi đơn con còn `PROCESSING`, Seller có thể xác nhận `READY` hoặc hủy đơn con của shop kèm lý do.
+Staff và Admin mô phỏng các mốc tiếp theo. Sau hai lần giao thất bại, họ chỉ có thể hủy và hoàn hàng về shop.
+Backend đối chiếu mốc mới với `shipmentTransitions` và tổng hợp trạng thái đơn tổng bằng `rollUpOrder`, bỏ qua
+đơn con đã hủy. Khi đơn con chuyển sang `DELIVERED`, sự kiện `order.delivered` xác nhận lời mời còn chờ và ghi
+bút toán `EARN` nếu khách được cộng điểm. Các cập nhật này nằm trong cùng giao dịch với trạng thái giao hàng.
 
 Đoạn mã 4.4. `backend/src/modules/cart-order/sub-orders/sub-order.fsm.ts`
 
 ```ts
 export const shipmentTransitions: Record<SubOrderStatus, SubOrderStatus[]> = {
-  AWAITING_PAYMENT: [], PROCESSING: ['READY'], READY: ['IN_TRANSIT'],
+  AWAITING_PAYMENT: [], PROCESSING: ['READY', 'CANCELLED'], READY: ['IN_TRANSIT'],
   IN_TRANSIT: ['OUT_FOR_DELIVERY', 'DELIVERY_FAILED'],
   OUT_FOR_DELIVERY: ['DELIVERED', 'DELIVERY_FAILED'],
   DELIVERY_FAILED: ['IN_TRANSIT', 'CANCELLED'],                // giao lại khi còn lượt, hoặc hủy
@@ -207,6 +222,31 @@ await tx.greenPointTransaction.create({ data: { type: entry.type, points: Number
   idempotencyKey: entry.idempotencyKey, /* ... */ } });
 ```
 
+### 4.4.5. Voucher theo tài khoản và Green Score
+
+Khi đăng ký bằng mã mời hợp lệ, hệ thống tạo lời mời ở trạng thái `PENDING`. Khi người được mời nhận thành công
+đơn con đầu tiên, hệ thống đổi trạng thái thành `QUALIFIED` và lưu thời điểm. Các lần giao sau không làm tăng số
+bạn đã mời. Người mời có thể dùng voucher `REFERRER` sau khi đạt số bạn tối thiểu. Người được mời có thể dùng
+voucher `NEW_CUSTOMER` nếu chưa có đơn tổng nào còn hiệu lực. Đơn đang chờ thanh toán vẫn tính là đơn còn hiệu lực.
+
+Khi khách chọn mã, hệ thống kiểm tra thời hạn, tiền hàng tối thiểu, đối tượng và số lượt `APPLIED` của tài khoản.
+Nếu có ngưỡng Green Score, ít nhất một sản phẩm khách chọn mua phải có điểm công khai đạt ngưỡng và chứng nhận
+đã duyệt còn hiệu lực. Sản phẩm chưa chọn trong giỏ không được tính. Khi đặt hàng, hệ thống khóa dòng tài khoản,
+báo giá lại và kiểm tra lại ngưỡng điểm sau khi giữ kho. Khóa này ngăn hai đơn đặt đồng thời cùng hưởng ưu đãi
+khách mới. Mỗi đơn tổng có nhiều nhất một bản ghi `promotion_redemption`.
+
+### 4.4.6. Hủy đơn và hoàn lượt voucher
+
+Khách có thể hủy từng đơn con đang xử lý. Với thao tác hủy toàn bộ, hệ thống khóa đơn tổng và kiểm tra mọi
+đơn con còn `PROCESSING` trước khi ghi thay đổi. Nếu bất kỳ đơn con nào không thỏa điều kiện, hệ thống trả
+HTTP 409 và giữ nguyên dữ liệu. Nếu đủ điều kiện, tất cả đơn con được hủy trong một giao dịch.
+
+Khách hàng, Seller và bộ phận vận hành cùng sử dụng hàm `cancelSubOrderInTransaction` sau khi kiểm tra quyền
+và trạng thái tương ứng. Hàm này ghi người hủy và lý do, hoàn kho, hoàn phần điểm đã dùng, giảm số tiền COD
+còn phải thu hoặc tạo `Refund` ở trạng thái `PENDING` cho phần đã trả trực tuyến có giá trị dương. Hủy một phần
+vẫn giữ lượt voucher. Khi hủy đơn con còn hiệu lực cuối cùng hoặc khi thanh toán trực tuyến thất bại, bị hủy hay hết hạn,
+hệ thống chuyển lượt sang `RELEASED`.
+
 ## 4.5. Kiểm thử
 
 ### 4.5.1. Chiến lược
@@ -215,7 +255,7 @@ await tx.greenPointTransaction.create({ data: { type: entry.type, points: Number
   thái, chia giảm giá theo shop, sổ cái điểm, xác thực, phân quyền.
 - **E2E test** khởi động toàn bộ `AppModule`, gọi HTTP thật bằng Supertest trên **MySQL test riêng** (cổng 3308, tên DB
   bắt buộc kết thúc `_test`, có guard từ chối chạy nhầm vào DB dev), migrate bằng chính các migration của dự án.
-- Lệnh: `npm run test:unit`, `npm run test:e2e:db` (bật DB test, migrate, chạy E2E), độ bao phủ `npm run test:cov`.
+- Từ thư mục gốc, chạy `npm run test:unit -w backend` để kiểm thử đơn vị và `npm run test:e2e:db -w backend` để khởi động MySQL test, áp dụng migration và chạy E2E.
 
 ### 4.5.2. Số lượng test và độ bao phủ
 
@@ -223,31 +263,33 @@ Bảng 4.3. Số test theo nhóm (tất cả đạt)
 
 | Nhóm | Bộ test (suite) | Ca test |
 |---|---|---|
-| Unit — shop-product (tìm kiếm, sản phẩm Seller, Green Score, kiểm duyệt, tiêu chí, hết hạn, danh mục, DTO) | 10 | 81 |
-| Unit — cart-order (giỏ, checkout, chia giảm giá, FSM, hủy đơn con) | 5 | 63 |
+| Unit — shop-product (tìm kiếm, sản phẩm Seller, Green Score, kiểm duyệt, tiêu chí, hết hạn, danh mục, DTO) | 10 | 86 |
+| Unit — cart-order (giỏ, đặt hàng, phân bổ giảm giá, trạng thái, hủy và tra cứu đơn) | 6 | 67 |
 | Unit — shipment-carbon (vận chuyển, Ahamove, webhook, carbon) | 4 | 53 |
-| Unit — auth-user, common (xác thực, JWT, guard, mật khẩu, địa chỉ, người dùng, cấu hình môi trường) | 8 | 79 |
-| Unit — payment-refund (thanh toán, VNPAY Sandbox) | 2 | 30 |
+| Unit — auth-user, common (xác thực, JWT, guard, mật khẩu, địa chỉ, người dùng, cấu hình môi trường) | 8 | 80 |
+| Unit — payment-refund (thanh toán, VNPAY Sandbox) | 2 | 33 |
 | Unit — green-coins, reports | 4 | 29 |
+| Unit — promotion (điều kiện voucher theo tài khoản, lượt dùng và điểm xanh) | 1 | 9 |
 | Unit — khác (guard chống chạy nhầm DB, health) | 2 | 9 |
-| **Unit tổng** | **35** | **344** |
-| E2E — xác thực, phân quyền | 1 | 47 |
+| **Unit tổng** | **37** | **366** |
+| E2E — xác thực, phân quyền và khóa tài khoản | 1 | 51 |
 | E2E — sản phẩm, lọc, yêu thích | 1 | 39 |
-| E2E — kiểm duyệt xanh, Green Score | 1 | 21 |
-| E2E — giỏ, checkout, thanh toán, vận chuyển, Green Coins, hủy, hoàn tiền | 1 | 17 |
+| E2E — kiểm duyệt xanh, Green Score | 1 | 27 |
+| E2E — giỏ, voucher, lời mời, đặt hàng, thanh toán, vận chuyển, điểm, hủy, hoàn tiền và tra cứu đơn | 1 | 43 |
 | E2E — địa chỉ, ưu đãi, quy tắc điểm, báo cáo, đổi mật khẩu | 1 | 5 |
 | E2E — health | 1 | 3 |
-| **E2E tổng** | **6** | **132** |
+| **E2E tổng** | **6** | **168** |
 
 Bảng 4.4. Độ bao phủ mã nguồn backend (không tính client Prisma sinh tự động)
 
 | Đo trên | Câu lệnh | Nhánh | Hàm | Dòng |
 |---|---|---|---|---|
-| Unit test | 47,0% | 40,8% | 42,5% | 47,2% |
-| E2E test | 87,5% | 69,4% | 89,8% | 89,3% |
+| Unit test | 47,75% | 42,00% | 43,09% | 47,79% |
+| E2E test | 88,38% | 71,68% | 90,66% | 90,09% |
 
-Ghi chú: E2E chạy toàn bộ ứng dụng nên bao phủ cao hơn; nhánh lỗi hiếm (lỗi mạng sandbox, xung đột đồng thời) chủ yếu
-được kiểm bằng unit test với dữ liệu giả lập.
+Hai lần đo dùng cùng phạm vi `src/**/*.ts`, loại trừ `src/generated/**` và `src/**/*.spec.ts`.
+Kết quả E2E bao gồm các tình huống đặt đơn đồng thời, hủy đơn khi Seller xác nhận sẵn sàng giao
+và hai Admin đồng thời thay đổi quyền hoặc trạng thái của nhau.
 
 ### 4.5.3. Ca kiểm thử tiêu biểu
 
@@ -264,10 +306,16 @@ Bảng 4.5. Ca kiểm thử tiêu biểu
 | TC-07 | UC-08 | Đơn con giao thành công; gửi lại DELIVERED | Đúng 1 bút toán EARN `earn:{subOrderId}` | E2E `checkout-flow.e2e-spec.ts`; unit `green-point-ledger.service.spec.ts` | Đạt |
 | TC-08 | UC-07, UC-16 | Đơn 2 shop trả MOCK: 1 đơn con DELIVERED, hủy đơn con còn lại | Đơn tổng COMPLETED (không kẹt SHIPPING), hoàn kho, hoàn đúng phần điểm, Refund PENDING | E2E `checkout-flow.e2e-spec.ts` | Đạt |
 | TC-09 | UC-19 | Admin xác nhận hoàn tiền 2 lần; Staff gọi API hoàn tiền | Refund COMPLETED, đúng 1 audit log; Staff 403 | E2E `checkout-flow.e2e-spec.ts` | Đạt |
-| TC-10 | UC-14 | Khách gọi `/reports/overview` | 403; Admin/Staff 200, chuỗi đủ số ngày | E2E `green-account-admin.e2e-spec.ts` | Đạt |
+| TC-10 | UC-14 | Khách gọi `/reports/overview` | 403. Admin/Staff nhận 200 và chuỗi đủ số ngày | E2E `green-account-admin.e2e-spec.ts` | Đạt |
+| TC-11 | UC-01, UC-18 | Người được mời đăng ký rồi nhận hàng thành công | Lời mời chuyển từ `PENDING` sang `QUALIFIED` đúng một lần, kể cả khi đơn không phát điểm | E2E `checkout-flow.e2e-spec.ts` | Đạt |
+| TC-12 | UC-07 | Khách yêu cầu hủy toàn bộ khi đã có đơn con `READY` | 409. Trạng thái, tồn kho, điểm và thanh toán giữ nguyên | E2E `checkout-flow.e2e-spec.ts` | Đạt |
+| TC-13 | UC-12 | Seller hủy đơn con của shop trong đơn nhiều shop | Hoàn đúng tồn kho và điểm, tạo yêu cầu hoàn tiền hoặc giảm COD cho phần đã hủy | E2E `checkout-flow.e2e-spec.ts` | Đạt |
+| TC-14 | UC-13 | Admin khóa tài khoản đang đăng nhập, sau đó mở khóa | Token đang dùng nhận 401 khi bị khóa. Khách đăng nhập lại được sau khi mở khóa. Nhật ký ghi đủ hai lần thay đổi | E2E `auth.e2e-spec.ts` | Đạt |
+| TC-15 | UC-18 | Hai đơn đồng thời dùng mã khách mới | Chỉ một đơn dùng được mã. Hủy toàn bộ đơn đó trả lại lượt | E2E `checkout-flow.e2e-spec.ts` | Đạt |
+| TC-16 | UC-18 | Chỉ sản phẩm chưa chọn có Green Score đạt ngưỡng | Không giảm giá. Khi chọn thêm sản phẩm đạt ngưỡng, mã áp dụng được | E2E `checkout-flow.e2e-spec.ts` | Đạt |
+| TC-17 | UC-21 | Admin và Staff tìm theo mã đơn hoặc số điện thoại, kết hợp tên shop, ngày đặt và trạng thái | Kết quả đúng bộ lọc, tính đủ ngày Việt Nam. Customer và Seller bị từ chối truy cập | E2E `checkout-flow.e2e-spec.ts` | Đạt |
 
-Kết quả thực tế lấy từ lần chạy ngày 08/12/2026: `npm run test:unit` 35/35 suite, 344/344 ca; `npm run test:e2e:db`
-6/6 suite, 132/132 ca.
+Ngày 14/12/2026, cả 366 ca kiểm thử đơn vị trong 37 bộ và 168 ca E2E trong 6 bộ đều đạt. Tổng cộng có 534 ca.
 
 ### 4.5.4. Ba kịch bản E2E tiêu biểu
 

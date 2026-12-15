@@ -12,6 +12,7 @@ export function AdminSidebar() {
     { href: '/admin/reports', label: 'Báo cáo & tác động xanh' },
     { href: '/admin/shops', label: 'Duyệt hồ sơ shop' },
     { href: '/admin/green-moderation', label: 'Kiểm duyệt xanh' },
+    { href: '/admin/orders', label: 'Tra cứu đơn hàng' },
     { href: '/admin/shipments', label: 'Tiến độ giao hàng' },
     { href: '/admin/green-coins', label: 'Green Coins' },
     { href: '/admin/packaging', label: 'Bao bì & hệ số CO2e' },

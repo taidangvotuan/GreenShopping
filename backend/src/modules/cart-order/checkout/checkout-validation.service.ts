@@ -7,6 +7,7 @@ import {
   POINT_VALUE,
 } from '../../green-coins/points/green-point-rules.service';
 import {
+  accountPromotions,
   evaluatePromotion,
   type PromotionEvaluation,
 } from '../../promotion/promotions/promotions.service';
@@ -14,6 +15,7 @@ import {
   calculateCarbon,
   FALLBACK_PACKAGING,
 } from '../../shipment-carbon/carbon/carbon-calculator.service';
+import { publicGreenScore, validCertificationWhere } from '../../shop-product/products/public-product';
 import { CartService, checkStock } from '../cart/cart.service';
 import { PackagingService } from '../packaging/packaging.service';
 import { MAX_POINTS, MAX_TOTAL, type QuoteDto } from './dto/checkout.dto';
@@ -47,6 +49,24 @@ type ShopGroup = {
 function greenShippingUnavailableReason(weightGrams: number | null) {
   if (weightGrams === null) return 'UNKNOWN_WEIGHT';
   return weightGrams > GREEN_SHIPMENT_WEIGHT_LIMIT ? 'OVER_WEIGHT_LIMIT' : null;
+}
+
+/** UC-18: cùng quy tắc công bố điểm với trang sản phẩm. Không lấy điểm của dòng giỏ chưa chọn. */
+export async function maxPublicGreenScore(db: Prisma.TransactionClient, productIds: string[], now: Date) {
+  const products = await db.product.findMany({
+    where: { id: { in: productIds } },
+    select: {
+      greenScore: true,
+      greenEvaluationStatus: true,
+      _count: { select: { certifications: { where: validCertificationWhere(now) } } },
+    },
+  });
+  let highest: number | null = null;
+  for (const product of products) {
+    const score = publicGreenScore(product.greenScore, product.greenEvaluationStatus, product._count.certifications);
+    if (score !== null && (highest === null || score > highest)) highest = score;
+  }
+  return highest;
 }
 
 @Injectable()
@@ -149,9 +169,15 @@ export class CheckoutValidationService {
     }
 
     const code = input.voucherCode?.toUpperCase();
-    // Tối đa 1 voucher / đơn: DTO chỉ nhận MỘT voucherCode (chuỗi), không nhận mảng.
+    const now = new Date();
+    // Trả điểm ngay cả khi chưa chọn mã để bộ chọn voucher kiểm tra đúng các dòng đang báo giá.
+    const [maxGreenScore, offers] = await Promise.all([
+      maxPublicGreenScore(db, rows.map((row) => row.product.id), now),
+      code ? accountPromotions(db, userId, code) : [],
+    ]);
+    const [offer] = offers;
     const promo: PromotionEvaluation = code
-      ? evaluatePromotion(await db.promotion.findUnique({ where: { code } }), subtotal, new Date())
+      ? evaluatePromotion(offer, subtotal, now, maxGreenScore)
       : { code: null, discount: 0, error: null, minSubtotal: null, shortfall: 0 };
     const account = await db.greenPointAccount.findUnique({
       where: { userId },
@@ -221,7 +247,10 @@ export class CheckoutValidationService {
       estimatedPoints: quotedShops.reduce((sum, shop) => sum + shop.estimatedPoints, 0),
       subtotal,
       shippingFee,
+      maxGreenScore,
       voucherCode: promo.code,
+      promotionId: promo.code ? offer.promotion.id : null,
+      promotionMinGreenScore: offer?.promotion.minGreenScore?.toNumber() ?? null,
       voucherDiscount: promo.discount,
       promotionError: promo.error,
       promotionMinSubtotal: promo.minSubtotal,

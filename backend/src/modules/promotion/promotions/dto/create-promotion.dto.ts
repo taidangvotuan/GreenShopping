@@ -1,9 +1,11 @@
+import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
   IsBoolean,
   IsEnum,
   IsISO8601,
   IsInt,
+  IsNumber,
   IsOptional,
   IsString,
   Matches,
@@ -11,8 +13,9 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
-import { PromotionType } from '../../../../generated/prisma/client';
+import { PromotionEligibility, PromotionType } from '../../../../generated/prisma/client';
 import { trimString } from '../../../cart-order/checkout/dto/checkout.dto';
 
 export class CreatePromotionDto {
@@ -30,6 +33,36 @@ export class CreatePromotionDto {
 
   @IsEnum(PromotionType)
   type!: PromotionType;
+
+  // Client cũ có thể bỏ qua các trường này. Khi sửa, giữ cấu hình hiện tại nếu không gửi.
+  @ValidateIf((_, value) => value !== undefined)
+  @IsEnum(PromotionEligibility)
+  eligibility?: PromotionEligibility;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsInt()
+  @Min(1)
+  @Max(2_147_483_647)
+  minReferrals?: number;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsInt()
+  @Min(1)
+  @Max(2_147_483_647)
+  perUserLimit?: number;
+
+  @ApiPropertyOptional({
+    type: Number,
+    nullable: true,
+    minimum: 0,
+    maximum: 100,
+    description: 'Green Score công khai tối thiểu của ít nhất một sản phẩm trong đơn. Gửi null để bỏ điều kiện.',
+  })
+  @IsOptional()
+  @IsNumber({}, { message: 'Green Score phải là số.' })
+  @Min(0, { message: 'Green Score phải từ 0 đến 100.' })
+  @Max(100, { message: 'Green Score phải từ 0 đến 100.' })
+  minGreenScore?: number | null;
 
   @IsInt()
   @Min(1)

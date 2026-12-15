@@ -7,7 +7,7 @@ import { z } from 'zod';
  *   backend/src/modules/auth-user/auth/auth.constants.ts
  *
  * Quy tắc khoảng trắng:
- *  - Mọi trường: trim 2 đầu, từ chối chuỗi rỗng / toàn khoảng trắng.
+ *  - Trường bắt buộc: trim 2 đầu, từ chối chuỗi rỗng / toàn khoảng trắng.
  *  - Họ tên, Địa chỉ: cho phép khoảng trắng giữa các từ (gộp nhiều khoảng trắng thành 1).
  *  - Email, SĐT: cấm khoảng trắng ở giữa chuỗi.
  *  - Mật khẩu: không trim, cấm khoảng trắng ở MỌI vị trí.
@@ -101,6 +101,12 @@ export const registerSchema = z
       .regex(NO_WHITESPACE_REGEX, 'Email không được chứa khoảng trắng')
       .email('Email không đúng định dạng')
       .transform((v) => v.toLowerCase()),
+    referralCode: z
+      .string()
+      .trim()
+      .regex(/^(?:[0-9a-fA-F]{12})?$/, 'Mã mời phải gồm 12 ký tự từ 0–9 và A–F')
+      .transform((value) => value.toUpperCase() || undefined)
+      .optional(),
     password: passwordField,
     confirmPassword: z.string().min(1, 'Vui lòng nhập lại mật khẩu'),
     // Không có trường vai trò: đăng ký công khai luôn là Khách hàng (backend gán CUSTOMER, gửi role → 400)

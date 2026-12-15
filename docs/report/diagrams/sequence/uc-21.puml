@@ -1,0 +1,36 @@
+@startuml
+!include sequence.iuml
+title UC-21  •  Tra cứu đơn tổng toàn sàn
+actor "Staff / Admin" as U
+boundary "Tra cứu đơn\n/admin/orders" as UI
+control "API đơn hàng" as API
+database "MySQL" as DB
+
+U -> UI : Nhập mã đơn hoặc\nsố điện thoại nhận hàng
+U -> UI : Lọc theo shop, ngày đặt,\ntrạng thái đơn và thanh toán
+UI -> API : GET /api/orders/manage
+API -> API : Kiểm tra vai trò\nvà khoảng ngày
+break Không có quyền hoặc bộ lọc sai
+  API --> UI : 403 · Không đủ quyền\n400 · Bộ lọc không hợp lệ
+end
+API -> DB : Lọc đơn toàn sàn theo giờ\nViệt Nam và đếm kết quả
+DB --> API : Danh sách theo ngày đặt,\nđơn mới nhất trước
+API --> UI : Kết quả phân trang
+alt Không có kết quả
+  UI --> U : Báo không tìm thấy đơn
+else Có đơn phù hợp
+  UI --> U : Hiển thị đơn tổng, tiền,\nthanh toán và số đơn con
+  U -> UI : Chọn một đơn tổng
+  UI -> API : GET /api/orders/manage/:id
+  API -> DB : Đọc thanh toán, đơn con,\nmặt hàng và lịch sử giao
+  alt Tìm thấy đơn
+    API --> UI : Chi tiết đơn, hoàn tiền,\nGreen Coins và CO2e
+    UI --> U : Xem chi tiết từng shop
+  else Không tìm thấy đơn
+    API --> UI : 404 · Đơn không tồn tại
+  end
+end
+note over U, DB
+Màn tra cứu chỉ cho phép xem. Việc xử lý giao hàng thuộc UC-12.
+end note
+@enduml

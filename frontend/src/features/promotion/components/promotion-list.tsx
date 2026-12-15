@@ -1,15 +1,14 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { EmptyState } from '../../../shared/components/feedback/empty-state';
 import { ErrorMessage } from '../../../shared/components/feedback/error-message';
-import { promotionApi } from '../services/promotion-api';
+import { usePromotions } from '../hooks/use-promotions';
 import { PromotionCard } from './promotion-card';
 
 /** UC-18 — các mã ưu đãi đang hiệu lực (công khai); nhập mã ở bước thanh toán. */
 export function PromotionList() {
-  const promotions = useQuery({ queryKey: ['promotions', 'public'], queryFn: promotionApi.list });
+  const promotions = usePromotions();
   return (
     <section className="space-y-4">
       <header>

@@ -127,6 +127,7 @@ describe('AuthService.register', () => {
   it.each([
     ['index của adapter: user_phone_key', adapterUniqueError('user_phone_key'), 'Số điện thoại đã được sử dụng'],
     ['index của adapter: user_email_key', adapterUniqueError('user_email_key'), 'Email đã được sử dụng'],
+    ['mã mời do hệ thống tạo bị trùng', adapterUniqueError('user_referral_code_key'), 'Chưa tạo được mã mời'],
     ['meta.target kiểu cũ: ["phone"]', { code: 'P2002', meta: { target: ['phone'] } }, 'Số điện thoại đã được sử dụng'],
     ['meta.target kiểu cũ: "user_email_key"', { code: 'P2002', meta: { target: 'user_email_key' } }, 'Email đã được sử dụng'],
     ['không có thông tin trường', { code: 'P2002', meta: {} }, 'Email hoặc số điện thoại đã được sử dụng'],

@@ -104,6 +104,8 @@ export interface Totals {
 
 export interface Quote extends Totals {
   grandTotal: number;
+  /** Green Score công khai cao nhất trong các sản phẩm được chọn, kể cả Mua ngay. */
+  maxGreenScore: number | null;
   paymentMethods: PaymentMethod[];
   voucherCode: string | null;
   promotionError: string | null;
@@ -254,7 +256,8 @@ export interface SubOrder extends Totals {
     imageUrl: string | null;
     unitPrice: string;
     quantity: number;
-    sourceCartItemId: string | null;
+    /** Chỉ chi tiết của người mua trả về mã dòng giỏ để thanh toán lại. */
+    sourceCartItemId?: string | null;
   }[];
 }
 
@@ -273,6 +276,24 @@ export interface PageResult<T> {
   items: T[];
   total: number;
   pageSize: number;
+}
+
+export interface ManagedOrder
+  extends Pick<OrderSummary, 'id' | 'status' | 'grandTotal' | 'createdAt'>,
+    Pick<DeliveryAddress, 'recipientName' | 'phone'> {
+  payment: PaymentSummary | null;
+  subOrderCount: number;
+  hasStagingShipment: boolean;
+}
+
+export interface ManagedOrderParams {
+  search: string;
+  shop: string;
+  status: OrderStatus | '';
+  paymentStatus: PaymentStatus | '';
+  from: string;
+  to: string;
+  page: number;
 }
 
 export interface ManagedRefund extends RefundSummary {

@@ -1,0 +1,49 @@
+' Dùng chung cho các sơ đồ tuần tự. Phông Arial hỗ trợ đầy đủ dấu tiếng Việt.
+hide footbox
+skinparam dpi 192
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 15
+skinparam defaultFontColor #193F35
+skinparam BackgroundColor #FFFFFF
+skinparam TitleFontSize 20
+skinparam TitleFontStyle bold
+skinparam TitleFontColor #0A513E
+skinparam ParticipantPadding 8
+skinparam BoxPadding 6
+skinparam ArrowColor #197050
+skinparam ActorBackgroundColor #DAF2E6
+skinparam ActorBorderColor #177052
+skinparam BoundaryBackgroundColor #E0F4EB
+skinparam BoundaryBorderColor #177052
+skinparam ControlBackgroundColor #E0F4EB
+skinparam ControlBorderColor #177052
+skinparam DatabaseBackgroundColor #D0EADF
+skinparam DatabaseBorderColor #177052
+skinparam NoteBackgroundColor #EFF8F2
+skinparam NoteBorderColor #6CA58E
+skinparam NoteFontColor #164435
+skinparam NoteFontSize 15
+skinparam Sequence {
+  ArrowColor #146447
+  ArrowFontColor #163C33
+  ArrowFontSize 17
+  LifeLineBorderColor #89AC9E
+  LifeLineBackgroundColor #D6EFE3
+  ParticipantFontSize 16
+  ParticipantFontStyle bold
+  ParticipantFontColor #114032
+  ActorFontSize 16
+  ActorFontStyle bold
+  GroupBorderColor #57927B
+  GroupHeaderFontColor #114032
+  GroupHeaderFontSize 16
+  GroupFontColor #114032
+  GroupFontSize 16
+  GroupBackgroundColor #E1F4E9
+  DividerBackgroundColor #E1F4E9
+  DividerBorderColor #57927B
+  DividerFontColor #114032
+  DividerFontSize 15
+}
+autonumber

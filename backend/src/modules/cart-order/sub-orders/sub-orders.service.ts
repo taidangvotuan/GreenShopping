@@ -22,9 +22,18 @@ export interface CancelSubOrderInput {
   reason: string;
 }
 
+export async function lockCancellationUsers(
+  db: Prisma.TransactionClient,
+  ...userIds: [string, ...string[]]
+) {
+  // Khóa trước đơn tổng để tuần tự với checkout, đồng thời vẫn cho phép vận chuyển ghi khóa ngoại.
+  await db.$queryRaw`
+    SELECT user_id FROM \`user\` WHERE user_id IN (${Prisma.join(userIds)}) ORDER BY user_id FOR SHARE`;
+}
+
 /**
  * Hủy MỘT đơn con trong transaction của bên gọi (bên gọi đã khóa master_order và đã kiểm tra quyền + trạng thái
- * nguồn: khách → PROCESSING, vận hành → DELIVERY_FAILED theo FSM). Tác dụng phụ trong cùng transaction:
+ * nguồn: khách/người bán → PROCESSING, vận hành → DELIVERY_FAILED theo FSM). Tác dụng phụ trong cùng transaction:
  * - hoàn tồn kho các món của đơn con;
  * - COD còn PENDING → giảm số tiền phải thu; không còn đơn con hiệu lực → hủy giao dịch;
  * - đã thanh toán online (SUCCEEDED) → tạo Refund PENDING chờ Admin xác nhận (chế độ demo, không gọi cổng thật);
@@ -72,12 +81,12 @@ export async function cancelSubOrderInTransaction(
 
   const payment = subOrder.masterOrder.payment;
   let refund: { id: string; amount: Prisma.Decimal; status: string } | null = null;
-  if (payment && subOrder.grandTotal.gt(0)) {
-    if (payment.method === 'COD') {
-      if (payment.status === 'PENDING') {
-        const remaining = await db.subOrder.count({
-          where: { masterOrderId: subOrder.masterOrderId, status: { not: 'CANCELLED' } },
-        });
+  if (payment?.method === 'COD') {
+    if (payment.status === 'PENDING') {
+      const remaining = await db.subOrder.count({
+        where: { masterOrderId: subOrder.masterOrderId, status: { not: 'CANCELLED' } },
+      });
+      if (remaining === 0 || subOrder.grandTotal.gt(0)) {
         await db.payment.update({
           where: { id: payment.id },
           data: {
@@ -88,18 +97,18 @@ export async function cancelSubOrderInTransaction(
           },
         });
       }
-    } else if (payment.status === 'SUCCEEDED') {
-      refund = await db.refund.create({
-        data: {
-          paymentId: payment.id,
-          subOrderId: subOrder.id,
-          amount: subOrder.grandTotal,
-          reason: input.reason,
-          requestedById: input.actorUserId,
-        },
-        select: { id: true, amount: true, status: true },
-      });
     }
+  } else if (payment?.status === 'SUCCEEDED' && subOrder.grandTotal.gt(0)) {
+    refund = await db.refund.create({
+      data: {
+        paymentId: payment.id,
+        subOrderId: subOrder.id,
+        amount: subOrder.grandTotal,
+        reason: input.reason,
+        requestedById: input.actorUserId,
+      },
+      select: { id: true, amount: true, status: true },
+    });
   }
 
   const event: SubOrderCancelledEvent = {
@@ -132,6 +141,7 @@ export class SubOrdersService {
 
     return this.db.$transaction(
       async (db) => {
+        await lockCancellationUsers(db, userId);
         await lockMasterOrder(db, masterOrderId);
         const current = await db.subOrder.findUniqueOrThrow({
           where: { id: subOrderId },
@@ -155,6 +165,56 @@ export class SubOrdersService {
         return { subOrderId, status: 'CANCELLED' as const, orderStatus, refund };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+    );
+  }
+
+  async cancelAllByCustomer(userId: string, orderId: string, reason: string) {
+    return this.db.$transaction(
+      async (db) => {
+        await lockCancellationUsers(db, userId);
+        const order = await db.masterOrder.findFirst({
+          where: { id: orderId, userId },
+          select: { id: true },
+        });
+        if (!order) throw new NotFoundException('Không tìm thấy đơn hàng.');
+
+        await lockMasterOrder(db, order.id);
+        const subOrders = await db.subOrder.findMany({
+          where: { masterOrderId: order.id },
+          orderBy: { id: 'asc' },
+          select: { id: true, status: true, items: { select: { productId: true } } },
+        });
+        if (
+          !subOrders.length ||
+          subOrders.some(({ status }) => !CUSTOMER_CANCELLABLE_STATUSES.includes(status))
+        ) {
+          throw new ConflictException('Chỉ hủy được toàn bộ đơn hàng khi mọi đơn con còn đang xử lý.');
+        }
+
+        // Khóa sản phẩm theo thứ tự chung với checkout trước khi hoàn kho từng đơn con.
+        const productIds = [
+          ...new Set(subOrders.flatMap(({ items }) => items.map(({ productId }) => productId))),
+        ];
+        if (productIds.length) {
+          await db.$queryRaw`
+            SELECT product_id FROM product
+            WHERE product_id IN (${Prisma.join(productIds)})
+            ORDER BY product_id FOR UPDATE`;
+        }
+
+        const now = new Date();
+        for (const { id: subOrderId } of subOrders) {
+          await cancelSubOrderInTransaction(
+            db,
+            this.events,
+            { subOrderId, actorUserId: userId, source: 'CUSTOMER', reason },
+            now,
+          );
+        }
+        const status = await refreshMasterOrder(db, order.id);
+        return { orderId: order.id, status };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted, timeout: 15_000 },
     );
   }
 }

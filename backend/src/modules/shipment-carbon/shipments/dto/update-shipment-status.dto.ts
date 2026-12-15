@@ -19,6 +19,7 @@ export class UpdateShipmentStatusDto {
   @IsBoolean()
   override?: boolean;
 
+  @ApiPropertyOptional({ description: 'Lý do bắt buộc khi hủy đơn con hoặc cập nhật ngoại lệ.' })
   @IsOptional()
   @Transform(trimString)
   @IsString()

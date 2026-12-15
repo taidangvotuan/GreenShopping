@@ -1,0 +1,41 @@
+@startuml
+!include sequence.iuml
+title UC-07  •  Theo dõi và hủy đơn hàng
+actor "Người mua" as Customer
+boundary "Đơn hàng\n/orders" as UI
+control "API đơn hàng" as API
+database "MySQL" as DB
+
+Customer -> UI : Chọn đơn cần xem
+UI -> API : GET /api/orders/:id
+API -> DB : Đọc đơn của người mua
+API --> UI : Chi tiết từng đơn con
+UI --> Customer : Hiển thị tiến độ giao
+Customer -> UI : Chọn phạm vi hủy\nvà nhập lý do
+alt Hủy một đơn con
+  UI -> API : POST /api/orders/:id/\nsub-orders/:subOrderId/cancel
+else Hủy toàn bộ đơn
+  UI -> API : POST /api/orders/:id/cancel
+end
+group Một giao dịch
+  API -> DB : Khóa đơn tổng và đọc lại\ntrạng thái các đơn con
+  break Có đơn cần hủy không còn PROCESSING
+    API --> UI : 409 · Từ chối yêu cầu
+  end
+  loop Mỗi đơn con cần hủy
+    API -> DB : Ghi CANCELLED, lưu\nlý do và hoàn kho
+    alt Đã trả tiền trực tuyến
+      API -> DB : Tạo Refund PENDING
+    else COD đang chờ thu
+      API -> DB : Giảm số tiền cần thu
+    end
+    API -> DB : Hoàn phần điểm đã dùng
+  end
+  API -> DB : Tổng hợp trạng thái đơn
+  opt Đã hủy mọi đơn con
+    API -> DB : Hoàn lượt voucher\n(RELEASED)
+  end
+end
+API --> UI : 200 · Đã hủy thành công
+UI --> Customer : Cập nhật chi tiết đơn
+@enduml

@@ -6,7 +6,7 @@
  * - TỪ CHỐI chạy khi NODE_ENV=production (seed chứa tài khoản mẫu có đặc quyền).
  * - Dữ liệu lõi (luôn chạy): 4 Role CUSTOMER, SELLER, STAFF, ADMIN + Permission theo miền + RolePermission.
  * - Dữ liệu demo (CHỈ khi SEED_DEMO=true): 7 tài khoản mẫu (1 Admin, 1 Staff, 3 Seller, 2 Customer), voucher
- *   GREEN50 và danh mục sản phẩm minh hoạ trong prisma/data/products.json (5 danh mục, 4 shop, 4 loại chứng nhận,
+ *   GREEN50, KHACHMOI, MOIBAN, XANH80 và danh mục sản phẩm minh hoạ trong prisma/data/products.json (5 danh mục, 4 shop, 4 loại chứng nhận,
  *   28 sản phẩm, lượt yêu thích của Customer mẫu) + kịch bản demo ở prisma/seed-demo.ts (3 hồ sơ shop, lịch sử
  *   đơn 14 ngày cho biểu đồ CO2e, số dư 1.240 điểm ghi qua sổ cái). Tài khoản mẫu đã tồn tại được GIỮ NGUYÊN (không đặt lại mật khẩu,
  *   trạng thái, vai trò). Sản phẩm mẫu được cập nhật theo file JSON, riêng TỒN KHO chỉ đặt khi tạo mới.
@@ -592,13 +592,24 @@ async function seedCatalog() {
 }
 
 async function seedPromotions() {
-  await prisma.promotion.upsert({
-    where: { code: 'GREEN50' }, update: {},
-    create: {
-      code: 'GREEN50', name: 'Giảm 50.000 ₫ cho đơn từ 500.000 ₫', type: 'FIXED', value: 50_000,
-      minSubtotal: 500_000, startsAt: new Date('2026-01-01T00:00:00.000Z'), endsAt: new Date('2030-01-01T00:00:00.000Z'),
-    },
-  });
+  const vouchers = [
+    { code: 'GREEN50', name: 'Giảm 50.000 ₫ cho đơn từ 500.000 ₫', eligibility: 'ALL', value: 50_000, minSubtotal: 500_000 },
+    { code: 'KHACHMOI', name: 'Chào bạn mới', eligibility: 'NEW_CUSTOMER', value: 20_000, minSubtotal: 100_000 },
+    { code: 'MOIBAN', name: 'Cảm ơn bạn đã giới thiệu', eligibility: 'REFERRER', value: 30_000, minSubtotal: 150_000 },
+    { code: 'XANH80', name: 'Ưu đãi sản phẩm xanh', eligibility: 'ALL', value: 25_000, minSubtotal: 100_000, minGreenScore: 80 },
+  ] as const;
+  for (const voucher of vouchers) {
+    await prisma.promotion.upsert({
+      where: { code: voucher.code },
+      update: {},
+      create: {
+        ...voucher,
+        type: 'FIXED',
+        startsAt: new Date('2026-01-01T00:00:00.000Z'),
+        endsAt: new Date('2030-01-01T00:00:00.000Z'),
+      },
+    });
+  }
 }
 
 main()

@@ -1,6 +1,6 @@
 /**
  * E2E — Miền 1 Auth & RBAC.
- * Yêu cầu: MySQL đang chạy (npm run db:up) và đã migrate (prisma migrate dev).
+ * Yêu cầu: npm run db:test:up và npm run db:test:migrate -w backend.
  * Chạy: npm run test:e2e -w backend -- auth
  *
  * Test tự tạo dữ liệu với email/SĐT ngẫu nhiên và tự dọn sau khi chạy,
@@ -454,14 +454,168 @@ describe('Auth & RBAC (e2e)', () => {
       expect(JSON.stringify(res.body)).not.toMatch(/password/i);
     });
 
-    it('401 — token của tài khoản vừa bị khóa mất hiệu lực ngay', async () => {
-      const user = await createUserDirect('CUSTOMER');
-      const token = (await login(user.email, STRONG_PASSWORD)).body.data.access_token;
-      await prisma.user.update({ where: { id: user.id }, data: { status: 'LOCKED' } });
-      await request(app.getHttpServer())
-        .get('/api/auth/me')
-        .set('Authorization', `Bearer ${token}`)
-        .expect(401);
+    describe('PATCH /api/users/:id/status (UC-13)', () => {
+      const changeStatus = (userId: string, body: object, token?: string) => {
+        const call = request(app.getHttpServer()).patch(`/api/users/${userId}/status`);
+        return (token ? call.set('Authorization', `Bearer ${token}`) : call).send(body);
+      };
+      const profile = (token: string) =>
+        request(app.getHttpServer()).get('/api/auth/me').set('Authorization', `Bearer ${token}`);
+      const tokenOf = async (email: string) =>
+        (await login(email, STRONG_PASSWORD).expect(200)).body.data.access_token as string;
+
+      it('khóa chặn ngay token đang dùng và đăng nhập, mở khóa khôi phục quyền truy cập, ghi AuditLog', async () => {
+        const admin = await createUserDirect('ADMIN');
+        const user = await createUserDirect('CUSTOMER');
+        const adminToken = await tokenOf(admin.email);
+        const issuedToken = await tokenOf(user.email);
+        const lockReason = 'Cần xác minh vi phạm';
+        const unlockReason = 'Đã xác minh và xử lý';
+        await profile(issuedToken).expect(200);
+
+        const locked = await changeStatus(
+          user.id,
+          { status: 'LOCKED', reason: `  ${lockReason}  ` },
+          adminToken,
+        ).expect(200);
+        expect(locked.body.data).toMatchObject({
+          userId: user.id,
+          previousStatus: 'ACTIVE',
+          status: 'LOCKED',
+          changed: true,
+        });
+        await profile(issuedToken).expect(401);
+        await login(user.email, STRONG_PASSWORD).expect(403);
+
+        const repeated = await changeStatus(
+          user.id,
+          { status: 'LOCKED', reason: lockReason },
+          adminToken,
+        ).expect(200);
+        expect(repeated.body.data.changed).toBe(false);
+
+        await changeStatus(user.id, { status: 'ACTIVE', reason: '   ' }, adminToken).expect(400);
+        await profile(issuedToken).expect(401);
+
+        const active = await changeStatus(
+          user.id,
+          { status: 'ACTIVE', reason: unlockReason },
+          adminToken,
+        ).expect(200);
+        expect(active.body.data).toMatchObject({
+          userId: user.id,
+          previousStatus: 'LOCKED',
+          status: 'ACTIVE',
+          changed: true,
+        });
+        await profile(await tokenOf(user.email)).expect(200);
+
+        const audits = await prisma.auditLog.findMany({
+          where: {
+            actorUserId: admin.id,
+            action: 'USER_STATUS_CHANGE',
+            entityType: 'User',
+            entityId: user.id,
+          },
+          select: { oldValue: true, newValue: true, note: true },
+        });
+        expect(audits).toHaveLength(2);
+        expect(audits).toEqual(
+          expect.arrayContaining([
+            { oldValue: { status: 'ACTIVE' }, newValue: { status: 'LOCKED' }, note: lockReason },
+            { oldValue: { status: 'LOCKED' }, newValue: { status: 'ACTIVE' }, note: unlockReason },
+          ]),
+        );
+      });
+
+      it('Staff tra cứu được tài khoản bị khóa nhưng không thể mở khóa hoặc đổi vai trò', async () => {
+        const staff = await createUserDirect('STAFF');
+        const user = await createUserDirect('CUSTOMER', 'LOCKED');
+        const staffToken = await tokenOf(staff.email);
+        const server = app.getHttpServer();
+        const lookup = () =>
+          request(server)
+            .get('/api/users')
+            .query({ keyword: user.email })
+            .set('Authorization', `Bearer ${staffToken}`)
+            .expect(200);
+        const expected = {
+          items: [{ userId: user.id, email: user.email, status: 'LOCKED', roles: ['CUSTOMER'] }],
+          meta: { total: 1 },
+        };
+        expect((await lookup()).body.data).toMatchObject(expected);
+
+        await changeStatus(user.id, { status: 'ACTIVE', reason: 'Đã xác minh' }, staffToken).expect(403);
+        await request(server)
+          .patch(`/api/users/${user.id}/roles`)
+          .set('Authorization', `Bearer ${staffToken}`)
+          .send({ role: 'SELLER' })
+          .expect(403);
+
+        expect((await lookup()).body.data).toMatchObject(expected);
+      });
+
+      it('chỉ Admin được đổi trạng thái, lý do bắt buộc và cấm tự khóa', async () => {
+        const admin = await createUserDirect('ADMIN');
+        const staff = await createUserDirect('STAFF');
+        const adminToken = await tokenOf(admin.email);
+        const staffToken = await tokenOf(staff.email);
+        const lock = { status: 'LOCKED', reason: 'Vi phạm quy định' };
+
+        await changeStatus(staff.id, lock).expect(401);
+        await changeStatus(admin.id, lock, staffToken).expect(403);
+        await changeStatus(admin.id, lock, customerToken).expect(403);
+        await changeStatus(admin.id, lock, adminToken).expect(400);
+        await changeStatus(staff.id, { status: 'LOCKED' }, adminToken).expect(400);
+        await changeStatus(staff.id, { status: 'LOCKED', reason: '   ' }, adminToken).expect(400);
+        await changeStatus(staff.id, { ...lock, status: 'INACTIVE' }, adminToken).expect(400);
+        await changeStatus(randomUUID(), lock, adminToken).expect(404);
+        await profile(adminToken).expect(200);
+
+        for (const status of ['PENDING', 'INACTIVE']) {
+          const customer = await createUserDirect('CUSTOMER', status);
+          await changeStatus(customer.id, { ...lock, status: 'ACTIVE' }, adminToken).expect(409);
+          await changeStatus(customer.id, lock, adminToken).expect(409);
+          await expect(
+            prisma.user.findUniqueOrThrow({ where: { id: customer.id }, select: { status: true } }),
+          ).resolves.toEqual({ status });
+        }
+      });
+
+      it.each(['khóa', 'hạ quyền'])(
+        'giữ một Admin hoạt động khi hai Admin đồng thời khóa và %s lẫn nhau',
+        async (secondAction) => {
+          const firstAdmin = await createUserDirect('ADMIN');
+          const secondAdmin = await createUserDirect('ADMIN');
+          const firstToken = await tokenOf(firstAdmin.email);
+          const secondToken = await tokenOf(secondAdmin.email);
+          const lock = { status: 'LOCKED', reason: 'Vi phạm quy định' };
+          const secondRequest =
+            secondAction === 'khóa'
+              ? changeStatus(firstAdmin.id, lock, secondToken)
+              : request(app.getHttpServer())
+                  .patch(`/api/users/${firstAdmin.id}/roles`)
+                  .set('Authorization', `Bearer ${secondToken}`)
+                  .send({ role: 'CUSTOMER' });
+          const responses = await Promise.all([
+            changeStatus(secondAdmin.id, lock, firstToken),
+            secondRequest,
+          ]);
+
+          const statuses = responses.map(({ status }) => status).sort((a, b) => a - b);
+          expect(statuses[0]).toBe(200);
+          expect([401, 403, 409]).toContain(statuses[1]);
+          await expect(
+            prisma.user.count({
+              where: {
+                id: { in: [firstAdmin.id, secondAdmin.id] },
+                status: 'ACTIVE',
+                roles: { some: { role: { name: 'ADMIN' } } },
+              },
+            }),
+          ).resolves.toBe(1);
+        },
+      );
     });
 
     // BM-06 — luồng cấp quyền riêng, chỉ ADMIN, có audit log

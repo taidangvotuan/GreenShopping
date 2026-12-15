@@ -1,0 +1,36 @@
+@startuml
+skinparam defaultFontName Arial
+skinparam shadowing false
+skinparam dpi 165
+skinparam ArrowColor #286153
+skinparam NoteBackgroundColor #EAF5EE
+skinparam NoteBorderColor #518D77
+skinparam StateBackgroundColor #F0F7F4
+skinparam StateBorderColor #235241
+hide empty description
+[*] --> AWAITING_PAYMENT : Đặt hàng VNPAY/MOCK\n(Payment PENDING)
+[*] --> PROCESSING : Đặt hàng COD\nhoặc tổng = 0
+AWAITING_PAYMENT --> PROCESSING : Thanh toán SUCCEEDED
+AWAITING_PAYMENT --> CANCELLED : FAILED / CANCELLED /\nEXPIRED (sau 15 phút)\nhoàn kho, điểm và lượt voucher
+PROCESSING --> READY : Seller xác nhận (SELLER)\ntạo Shipment SIM-/SIM-GREEN-\nhoặc Ahamove Staging
+PROCESSING --> CANCELLED : Customer hủy một đơn con hoặc cả đơn đủ điều kiện\nSeller hủy đơn con của Shop có lý do\nHoàn kho, điểm và xử lý tiền theo phương thức trả
+READY --> IN_TRANSIT : Staff/Admin mô phỏng\nhoặc webhook Ahamove
+IN_TRANSIT --> OUT_FOR_DELIVERY : Đang giao
+IN_TRANSIT --> DELIVERY_FAILED : Giao thất bại\nattempt_count + 1
+OUT_FOR_DELIVERY --> DELIVERED : Giao thành công\n→ cộng Green Coins
+OUT_FOR_DELIVERY --> DELIVERY_FAILED : Giao thất bại\nattempt_count + 1
+DELIVERY_FAILED --> IN_TRANSIT : Giao lại\n[attempt_count < 2]
+DELIVERY_FAILED --> CANCELLED : Hủy, hoàn hàng về Shop\n(Staff/Admin, bắt buộc lý do)
+DELIVERED --> [*]
+CANCELLED --> [*]
+note right of DELIVERED
+  Master Order (rollUpOrder, bỏ qua Sub-order CANCELLED):
+  • mọi Sub-order bị hủy → CANCELLED và hoàn lượt voucher
+  • mọi Sub-order còn hiệu lực DELIVERED → COMPLETED
+  • có DELIVERY_FAILED → DELIVERY_ISSUE
+  • có IN_TRANSIT/OUT_FOR_DELIVERY/DELIVERED → SHIPPING
+  • còn lại → PROCESSING
+  COD giao đủ → Payment PENDING_MANUAL_RECONCILIATION
+  Nguồn mốc: SELLER, SIMULATION, MANUAL, AHAMOVE, CUSTOMER
+end note
+@enduml

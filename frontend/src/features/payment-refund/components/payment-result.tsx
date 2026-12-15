@@ -27,6 +27,7 @@ import { quoteKey } from '../../cart-order/services/checkout-api';
 import { orderApi, ordersKey } from '../../cart-order/services/order-api';
 import { shippingMethodLabels } from '../../cart-order/shipping-methods';
 import type { MasterOrder, MockOutcome } from '../../cart-order/types';
+import { promotionsKey } from '../../promotion/services/promotion-api';
 import { paymentApi } from '../services/payment-api';
 
 export function PaymentResult({
@@ -63,6 +64,7 @@ export function PaymentResult({
         cache.invalidateQueries({ queryKey: ordersKey }),
         cache.invalidateQueries({ queryKey: cartKey }),
         cache.invalidateQueries({ queryKey: quoteKey }),
+        cache.invalidateQueries({ queryKey: promotionsKey }),
         cache.invalidateQueries({ queryKey: ['products'] }),
       ]);
     },
@@ -74,6 +76,7 @@ export function PaymentResult({
       cache.invalidateQueries({ queryKey: ordersKey }),
       cache.invalidateQueries({ queryKey: cartKey }),
       cache.invalidateQueries({ queryKey: quoteKey }),
+      cache.invalidateQueries({ queryKey: promotionsKey }),
       cache.invalidateQueries({ queryKey: ['products'] }),
     ]);
   }, [cache, vnpayResolved]);

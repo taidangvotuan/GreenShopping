@@ -1,5 +1,6 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Put } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { Public } from '../../../common/decorators/public.decorator';
 import { Roles } from '../../../common/decorators/roles.decorator';
 import { CreatePromotionDto } from './dto/create-promotion.dto';
@@ -16,6 +17,11 @@ export class PromotionsController {
   @Get()
   list() {
     return this.service.list(false);
+  }
+
+  @Get('me')
+  forAccount(@CurrentUser('userId') userId: string) {
+    return this.service.forAccount(userId);
   }
 
   @Roles('ADMIN')

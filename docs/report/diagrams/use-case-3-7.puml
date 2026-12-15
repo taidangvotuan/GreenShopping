@@ -1,0 +1,41 @@
+@startuml
+!include use-case-style.iuml
+left to right direction
+actor "Staff" as Staff
+actor "Admin" as Admin
+actor "Payment Gateway\n(VNPAY Sandbox)" as PG
+rectangle "Quản trị và giám sát" {
+  usecase "UC-18\nQuản lý chương trình ưu đãi" as UC18 <<done>>
+  usecase "Tạo, sửa, bật hoặc tắt voucher\nĐặt giới hạn lượt và ngưỡng\nGreen Score" as F1 <<done>>
+  usecase "UC-19\nGiám sát thanh toán và hoàn tiền" as UC19 <<partial>>
+  usecase "Tra cứu giao dịch và\nlịch sử theo trạng thái" as F2 <<done>>
+  usecase "Đối soát COD" as F3 <<done>>
+  usecase "Nhận IPN, đối chiếu chữ ký\nvà số tiền giao dịch" as F7 <<done>>
+  usecase "Xác nhận hoàn tiền thủ công" as F4 <<done>>
+  usecase "UC-21\nGiám sát đơn hàng" as UC21 <<done>>
+  usecase "Tra cứu đơn tổng, đơn con\ntheo mã đơn hoặc số điện thoại" as F5 <<done>>
+  usecase "UC-14\nBáo cáo và giám sát" as UC14 <<done>>
+  usecase "Thống kê đơn hàng, doanh thu\nvà các chỉ số xanh" as F6 <<done>>
+  usecase "Điều kiện voucher theo tài khoản" as F8 <<done>>
+  usecase "Lọc theo trạng thái đơn,\nthanh toán và khoảng ngày" as F9 <<done>>
+}
+Admin --> UC18
+Admin --> UC19
+Admin --> UC21
+Admin --> UC14
+Staff --> UC21
+Staff --> UC14
+UC18 ..> F1 : <<include>>
+UC18 ..> F8 : <<include>>
+UC21 <.. F9 : <<extend>>
+UC19 ..> F2 : <<include>>
+F3 .> UC19 : <<extend>>
+UC19 <.. F4 : <<extend>>
+UC21 ..> F5 : <<include>>
+UC14 ..> F6 : <<include>>
+F7 <-- PG
+UC19 ..> F7 : <<include>>
+legend right
+  <back:#D5E8D4>    </back> Hoàn thành     <back:#FFF2CC>    </back> Tinh gọn
+endlegend
+@enduml

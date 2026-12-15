@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { LogoutButton } from './logout-button';
 
-type AccountDestination = '/account/profile' | '/account/green-coins' | '/account/addresses';
+type AccountDestination = '/account/profile' | '/account/green-coins' | '/account/addresses' | '/account/referrals';
 
 export function AccountNav({ current, isCustomer }: { current: AccountDestination; isCustomer: boolean }) {
   const destinations = [
@@ -11,6 +11,7 @@ export function AccountNav({ current, isCustomer }: { current: AccountDestinatio
       { href: '/account/addresses', title: 'Sổ địa chỉ' },
       { href: '/account/green-coins', title: 'Green Coins' },
     ] : []),
+    { href: '/account/referrals', title: 'Mời bạn bè' },
   ];
 
   return (

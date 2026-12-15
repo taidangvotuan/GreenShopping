@@ -1,0 +1,89 @@
+@startuml
+skinparam defaultFontName Arial
+skinparam defaultFontSize 13
+skinparam shadowing false
+skinparam backgroundColor white
+skinparam classBackgroundColor #F2F7F4
+skinparam classHeaderBackgroundColor #D5EBE2
+skinparam classBorderColor #286153
+skinparam classFontColor #123B31
+skinparam packageBorderColor #86AE9E
+skinparam packageBackgroundColor #FCFEFD
+skinparam packageStyle rectangle
+skinparam packageFontColor #144C38
+skinparam ArrowColor #44645C
+skinparam ArrowFontColor #274B42
+skinparam ArrowFontSize 10
+skinparam legendBackgroundColor #FFFFFF
+skinparam legendBorderColor #B4CFC0
+skinparam nodesep 28
+skinparam ranksep 48
+skinparam linetype ortho
+hide circle
+hide methods
+skinparam dpi 200
+skinparam nodesep 60
+skinparam ranksep 68
+skinparam classAttributeFontSize 15
+skinparam classFontSize 16
+  class "user" as User #E0F3E7 {
+    user_id   [PK]
+    referral_code   [UK]
+  }
+  class "master_order" as MasterOrder #E0F3E7 {
+    master_order_id   [PK]
+    user_id   [FK]
+    voucher_code
+  }
+  class "promotion" as Promotion #E0F3E7 {
+    promotion_id   [PK]
+    code   [UK]
+    name
+    type
+    value
+    min_subtotal
+    max_discount
+    starts_at
+    ends_at
+    active
+    eligibility
+    min_referrals
+    per_user_limit
+    min_green_score
+  }
+  class "promotion_redemption" as PromotionRedemption #E0F3E7 {
+    redemption_id   [PK]
+    promotion_id   [FK]
+    user_id   [FK]
+    master_order_id   [FK, UK]
+    status
+    created_at
+    released_at
+  }
+  class "referral" as Referral #E0F3E7 {
+    referral_id   [PK]
+    inviter_id   [FK]
+    invitee_id   [FK, UK]
+    status
+    created_at
+    qualified_at
+  }
+  class "product_image_file" as ProductImageFile #E0F3E7 {
+    image_file_id   [PK]
+    uploaded_by   [FK]
+    mime
+    byte_size
+    data
+    created_at
+  }
+User ||--o{ MasterOrder
+User ||--o{ Referral : inviter_id
+User ||--o| Referral : invitee_id
+User ||--o{ PromotionRedemption
+User ||--o{ ProductImageFile
+MasterOrder ||--o| PromotionRedemption
+Promotion ||--o{ PromotionRedemption
+legend bottom
+  PK – khóa chính      FK – khóa ngoại      UK – duy nhất
+endlegend
+@enduml

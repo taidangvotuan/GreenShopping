@@ -9,7 +9,7 @@ import {
 
 describe('shipmentTransitions — các mốc giao hàng hợp lệ', () => {
   it.each<[SubOrderStatus, SubOrderStatus[]]>([
-    ['PROCESSING', ['READY']],
+    ['PROCESSING', ['READY', 'CANCELLED']],
     ['READY', ['IN_TRANSIT']],
     ['IN_TRANSIT', ['OUT_FOR_DELIVERY', 'DELIVERY_FAILED']],
     ['OUT_FOR_DELIVERY', ['DELIVERED', 'DELIVERY_FAILED']],

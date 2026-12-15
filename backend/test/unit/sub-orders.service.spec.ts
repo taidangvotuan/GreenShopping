@@ -19,6 +19,7 @@ const decimal = (value: number) => ({
 
 function setup(options: {
   status?: string;
+  total?: number;
   payment?: { id: string; method: string; status: string } | null;
   remaining?: number;
   siblings?: string[];
@@ -34,7 +35,7 @@ function setup(options: {
         .mockResolvedValueOnce({
           id: SUB_ORDER_ID,
           masterOrderId: ORDER_ID,
-          grandTotal: decimal(120_000),
+          grandTotal: decimal(options.total ?? 120_000),
           items: [
             { productId: 'product-b', quantity: 1 },
             { productId: 'product-a', quantity: 3 },
@@ -49,6 +50,7 @@ function setup(options: {
         .mockResolvedValue((options.siblings ?? ['CANCELLED', 'DELIVERED']).map((status) => ({ status, shipment: null }))),
     },
     product: { update: jest.fn() },
+    promotionRedemption: { updateMany: jest.fn() },
     payment: { update: jest.fn() },
     refund: {
       create: jest.fn().mockResolvedValue({ id: 'refund-1', amount: decimal(120_000), status: 'PENDING' }),
@@ -87,7 +89,10 @@ describe('SubOrdersService.cancelByCustomer — UC-07', () => {
 
     const result = await service.cancelByCustomer(USER_ID, ORDER_ID, SUB_ORDER_ID, 'Đặt nhầm');
 
-    expect(tx.$queryRaw).toHaveBeenCalledTimes(1); // khóa master_order
+    expect(tx.$queryRaw.mock.calls.map(([sql]) => sql.join('?'))).toEqual([
+      expect.stringMatching(/FROM `user` .* FOR SHARE/),
+      expect.stringMatching(/FROM master_order .* FOR UPDATE/),
+    ]);
     expect(tx.product.update.mock.calls.map(([args]) => args.where.id)).toEqual(['product-a', 'product-b']);
     expect(tx.subOrder.update).toHaveBeenCalledWith({
       where: { id: SUB_ORDER_ID },
@@ -138,6 +143,19 @@ describe('SubOrdersService.cancelByCustomer — UC-07', () => {
       data: expect.objectContaining({ status: 'CANCELLED', events: { create: { status: 'CANCELLED' } } }),
     });
     expect(result.orderStatus).toBe('CANCELLED');
+  });
+
+  it('COD vẫn đóng giao dịch khi đơn con cuối cùng có tổng tiền bằng 0', async () => {
+    const payment = { id: 'payment-1', method: 'COD', status: 'PENDING' };
+    const { service, tx } = setup({ total: 0, payment, remaining: 0, siblings: ['CANCELLED'] });
+
+    await service.cancelByCustomer(USER_ID, ORDER_ID, SUB_ORDER_ID, 'Đổi ý');
+
+    expect(tx.payment.update).toHaveBeenCalledWith({
+      where: { id: 'payment-1' },
+      data: expect.objectContaining({ status: 'CANCELLED', events: { create: { status: 'CANCELLED' } } }),
+    });
+    expect(tx.refund.create).not.toHaveBeenCalled();
   });
 });
 

@@ -1,0 +1,167 @@
+@startuml
+skinparam defaultFontName Arial
+skinparam defaultFontSize 13
+skinparam shadowing false
+skinparam backgroundColor white
+skinparam classBackgroundColor #F2F7F4
+skinparam classHeaderBackgroundColor #D5EBE2
+skinparam classBorderColor #286153
+skinparam classFontColor #123B31
+skinparam packageBorderColor #86AE9E
+skinparam packageBackgroundColor #FCFEFD
+skinparam packageStyle rectangle
+skinparam packageFontColor #144C38
+skinparam ArrowColor #44645C
+skinparam ArrowFontColor #274B42
+skinparam ArrowFontSize 10
+skinparam legendBackgroundColor #FFFFFF
+skinparam legendBorderColor #B4CFC0
+skinparam nodesep 28
+skinparam ranksep 48
+skinparam linetype ortho
+hide circle
+hide methods
+skinparam dpi 144
+skinparam linetype ortho
+skinparam nodesep 40
+skinparam ranksep 60
+hide members
+
+package "1. Tài khoản và phân quyền" {
+  class User
+  class Role
+  class Permission
+  class UserRole
+  class RolePermission
+  class Address
+  class AuditLog
+  class RevokedToken
+}
+package "2. Cửa hàng và sản phẩm" {
+  class Shop
+  class Category
+  class Product
+  class ProductImage
+  class ProductImageFile
+  class ProductFavorite
+}
+package "3. Kiểm duyệt và chứng nhận xanh" {
+  class Certification
+  class ProductCertification
+  class GreenClaim
+  class GreenCriterion
+  class GreenEvaluation
+  class GreenEvaluationDetail
+  class ProductGreenEvidence
+}
+package "4. Giỏ hàng và đơn hàng" {
+  class Cart
+  class CartItem
+  class MasterOrder
+  class SubOrder
+  class OrderItem
+  class OrderStatusEvent
+  class PackagingOption
+}
+package "5. Thanh toán và hoàn tiền" {
+  class Payment
+  class PaymentEvent
+
+  class Refund
+}
+package "6. Vận chuyển và phát thải carbon" {
+  class Shipment
+
+  class CarbonMetric
+}
+package "7. Green Coins và khuyến mãi" {
+  class GreenPointAccount
+  class Promotion
+  class Referral
+  class PromotionRedemption
+  class GreenPointRule
+  class GreenPointTransaction
+}
+
+' 1. Tài khoản
+User "1" -- "0..*" UserRole : được gán\nvai trò
+Role "1" -- "0..*" UserRole : có thành viên
+Role "1" -- "0..*" RolePermission : được cấp quyền
+Permission "1" -- "0..*" RolePermission : thuộc vai trò
+User "1" -- "0..*" Address : sở hữu
+User "0..1" -- "0..*" AuditLog : thực hiện\nthao tác
+User "1" -- "0..*" RevokedToken : thu hồi phiên
+
+' 2. Cửa hàng
+User "1" -- "0..*" Shop : sở hữu cửa hàng
+Shop "1" -- "0..*" Product : kinh doanh
+Category "0..1" -- "0..*" Product : phân loại
+Category "0..1" -- "0..*" Category : danh mục cha
+Product "1" -- "0..*" ProductImage : có hình ảnh
+User "1" -- "0..*" ProductFavorite : yêu thích
+Product "1" -- "0..*" ProductFavorite : được thả tim
+
+' 3. Kiểm duyệt xanh
+Certification "1" -- "0..*" ProductCertification : loại chứng nhận
+Product "1" -- "0..*" ProductCertification : khai báo\nchứng nhận
+User "0..1" -- "0..*" ProductCertification : xác minh
+Product "1" -- "0..*" GreenClaim : có tuyên\nbố xanh
+User "1" -- "0..*" GreenClaim : gửi
+User "0..1" -- "0..*" GreenEvaluation : thực hiện\nđánh giá
+Product "1" -- "0..*" ProductGreenEvidence : khai báo\nminh chứng
+GreenCriterion "1" -- "0..*" ProductGreenEvidence : minh chứng\ncho tiêu chí
+Product "1" -- "0..*" GreenEvaluation : được đánh giá
+GreenEvaluation "1" -- "1..*" GreenEvaluationDetail : gồm chi tiết
+GreenCriterion "1" -- "0..*" GreenEvaluationDetail : được chấm điểm
+ProductGreenEvidence "0..1" -- "0..*" GreenEvaluationDetail : làm căn cứ
+
+' 4. Giỏ hàng và đơn hàng
+User "1" -- "0..1" Cart : có giỏ hàng
+Cart "1" -- "0..*" CartItem : gồm
+Product "1" -- "0..*" CartItem : được chọn
+User "1" -- "0..*" MasterOrder : đặt hàng
+MasterOrder "1" -- "1..*" SubOrder : tách theo Shop
+Shop "1" -- "0..*" SubOrder : xử lý
+PackagingOption "0..1" -- "0..*" SubOrder : được chọn\nbao bì
+SubOrder "1" -- "1..*" OrderItem : gồm
+Product "1" -- "0..*" OrderItem : được đặt
+SubOrder "1" -- "1..*" OrderStatusEvent : lịch sử\ntrạng thái
+User "0..1" -- "0..*" OrderStatusEvent : cập nhật
+
+' 5. Thanh toán
+MasterOrder "1" -- "1" Payment : thanh toán
+Payment "1" -- "1..*" PaymentEvent : phát sinh\nsự kiện
+
+Payment "1" -- "0..*" Refund : được hoàn tiền
+SubOrder "1" -- "0..1" Refund : phát sinh\nhoàn tiền
+User "0..1" -- "0..*" Refund : yêu cầu/xử lý
+
+' 6. Vận chuyển và carbon
+SubOrder "1" -- "0..1" Shipment : có vận đơn
+SubOrder "1" -- "0..1" CarbonMetric : ảnh chụp CO2e
+
+' 7. Green Coins và khuyến mãi
+User "1" -- "0..1" GreenPointAccount : có tài khoản điểm
+GreenPointAccount "1" -- "0..*" GreenPointTransaction : ledger điểm
+GreenPointRule "0..1" -- "0..*" GreenPointTransaction : quy tắc\ntích điểm
+MasterOrder "0..1" -- "0..*" GreenPointTransaction : dùng điểm
+SubOrder "0..1" -- "0..*" GreenPointTransaction : tích/thu hồi điểm
+User "0..1" -- "0..*" GreenPointRule : công bố
+
+' Bố cục: 1-2 ở trên, 3-4 ở giữa, 5-6-7 ở dưới
+AuditLog -[hidden]down- GreenClaim
+RevokedToken -[hidden]down- Certification
+ProductImage -[hidden]down- Cart
+ProductFavorite -[hidden]down- MasterOrder
+GreenEvaluationDetail -[hidden]down- PaymentEvent
+GreenEvaluationDetail -[hidden]down- Shipment
+OrderItem -[hidden]down- GreenPointAccount
+OrderStatusEvent -[hidden]down- Promotion
+
+User "1" -- "0..*" ProductImageFile : tải ảnh
+User "1" -- "0..*" Referral : gửi lời mời
+User "1" -- "0..1" Referral : nhận lời mời
+Promotion "1" -- "0..*" PromotionRedemption : ghi lượt dùng
+User "1" -- "0..*" PromotionRedemption : dùng mã
+MasterOrder "1" -- "0..1" PromotionRedemption : áp dụng
+@enduml

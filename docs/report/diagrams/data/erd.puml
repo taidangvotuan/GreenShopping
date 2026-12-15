@@ -1,0 +1,309 @@
+@startuml
+skinparam defaultFontName Arial
+skinparam defaultFontSize 13
+skinparam shadowing false
+skinparam backgroundColor white
+skinparam classBackgroundColor #F2F7F4
+skinparam classHeaderBackgroundColor #D5EBE2
+skinparam classBorderColor #286153
+skinparam classFontColor #123B31
+skinparam packageBorderColor #86AE9E
+skinparam packageBackgroundColor #FCFEFD
+skinparam packageStyle rectangle
+skinparam packageFontColor #144C38
+skinparam ArrowColor #44645C
+skinparam ArrowFontColor #274B42
+skinparam ArrowFontSize 10
+skinparam legendBackgroundColor #FFFFFF
+skinparam legendBorderColor #B4CFC0
+skinparam nodesep 28
+skinparam ranksep 48
+skinparam linetype ortho
+hide circle
+hide methods
+skinparam dpi 168
+package "1. Tài khoản và phân quyền" {
+  class "user" as User #E0F3E7 {
+    user_id   [PK]
+    email   [UK]
+    referral_code   [UK]
+    phone   [UK]
+    status
+  }
+  class "role" as Role {
+    role_id   [PK]
+    name   [UK]
+  }
+  class "user_role" as UserRole {
+    user_id   [PK, FK]
+    role_id   [PK, FK]
+  }
+  class "permission" as Permission {
+    permission_id   [PK]
+    permission_code   [UK]
+  }
+  class "role_permission" as RolePermission {
+    role_id   [PK, FK]
+    permission_id   [PK, FK]
+  }
+  class "address" as Address {
+    address_id   [PK]
+    user_id   [FK]
+  }
+  class "audit_log" as AuditLog {
+    audit_log_id   [PK]
+    actor_user_id   [FK]
+  }
+  class "revoked_token" as RevokedToken {
+    jti   [PK]
+    user_id   [FK]
+  }
+}
+package "2. Cửa hàng và sản phẩm" {
+  class "shop" as Shop {
+    shop_id   [PK]
+    owner_user_id   [FK]
+    slug   [UK]
+  }
+  class "category" as Category {
+    category_id   [PK]
+    parent_id   [FK]
+    slug   [UK]
+  }
+  class "product" as Product {
+    product_id   [PK]
+    shop_id   [FK]
+    category_id   [FK]
+  }
+  class "product_image" as ProductImage {
+    image_id   [PK]
+    product_id   [FK]
+  }
+  class "product_image_file" as ProductImageFile #E0F3E7 {
+    image_file_id   [PK]
+    uploaded_by   [FK]
+    mime
+    byte_size
+  }
+  class "product_favorite" as ProductFavorite {
+    user_id   [PK, FK]
+    product_id   [PK, FK]
+  }
+}
+package "3. Kiểm duyệt và chứng nhận xanh" {
+  class "certification" as Certification {
+    certification_id   [PK]
+    name   [UK]
+    standard_code   [UK]
+  }
+  class "product_certification" as ProductCertification {
+    product_certification_id   [PK]
+    product_id   [FK]
+    certification_id   [FK]
+    verified_by   [FK]
+  }
+  class "green_criterion" as GreenCriterion {
+    criterion_id   [PK]
+    updated_by   [FK]
+  }
+  class "product_green_evidence" as ProductGreenEvidence {
+    evidence_id   [PK]
+    product_id   [FK]
+    criterion_id   [FK]
+    reviewed_by   [FK]
+  }
+  class "green_claim" as GreenClaim {
+    claim_id   [PK]
+    product_id   [FK]
+    submitted_by   [FK]
+    reviewed_by   [FK]
+  }
+  class "green_evaluation" as GreenEvaluation {
+    evaluation_id   [PK]
+    product_id   [FK]
+    evaluated_by   [FK]
+  }
+  class "green_evaluation_detail" as GreenEvaluationDetail {
+    evaluation_id   [PK, FK]
+    criterion_id   [PK, FK]
+    evidence_id   [FK]
+  }
+}
+package "4. Giỏ hàng và đơn hàng" {
+  class "cart" as Cart {
+    cart_id   [PK]
+    user_id   [FK, UK]
+  }
+  class "cart_item" as CartItem {
+    cart_item_id   [PK]
+    cart_id   [FK]
+    product_id   [FK]
+  }
+  class "master_order" as MasterOrder #E0F3E7 {
+    master_order_id   [PK]
+    user_id   [FK]
+    status
+    voucher_code
+  }
+  class "sub_order" as SubOrder {
+    sub_order_id   [PK]
+    master_order_id   [FK]
+    shop_id   [FK]
+    packaging_option_id   [FK]
+  }
+  class "order_item" as OrderItem {
+    order_item_id   [PK]
+    sub_order_id   [FK]
+    product_id   [FK]
+  }
+  class "order_status_event" as OrderStatusEvent {
+    order_status_event_id   [PK]
+    sub_order_id   [FK]
+    actor_user_id   [FK]
+  }
+  class "packaging_option" as PackagingOption {
+    packaging_option_id   [PK]
+    code   [UK]
+  }
+}
+package "5. Thanh toán và hoàn tiền" {
+  class "payment" as Payment {
+    payment_id   [PK]
+    master_order_id   [FK, UK]
+    vnpay_transaction_no   [UK]
+  }
+  class "payment_event" as PaymentEvent {
+    payment_event_id   [PK]
+    payment_id   [FK]
+  }
+  class "refund" as Refund {
+    refund_id   [PK]
+    payment_id   [FK]
+    sub_order_id   [FK, UK]
+    requested_by   [FK]
+    processed_by   [FK]
+  }
+}
+package "6. Vận chuyển và phát thải carbon" {
+  class "shipment" as Shipment {
+    shipment_id   [PK]
+    sub_order_id   [FK, UK]
+    tracking_code   [UK]
+  }
+  class "carbon_metric" as CarbonMetric {
+    carbon_metric_id   [PK]
+    sub_order_id   [FK, UK]
+  }
+}
+package "7. Green Coins và khuyến mãi" {
+  class "green_point_account" as GreenPointAccount {
+    account_id   [PK]
+    user_id   [FK, UK]
+  }
+  class "green_point_rule" as GreenPointRule {
+    rule_id   [PK]
+    version   [UK]
+    updated_by   [FK]
+  }
+  class "green_point_transaction" as GreenPointTransaction {
+    transaction_id   [PK]
+    account_id   [FK]
+    idempotency_key   [UK]
+    master_order_id   [FK]
+    sub_order_id   [FK]
+    rule_id   [FK]
+  }
+  class "promotion" as Promotion #E0F3E7 {
+    promotion_id   [PK]
+    code   [UK]
+    eligibility
+    min_referrals
+    per_user_limit
+    min_green_score
+  }
+  class "referral" as Referral #E0F3E7 {
+    referral_id   [PK]
+    inviter_id   [FK]
+    invitee_id   [FK, UK]
+    status
+    qualified_at
+  }
+  class "promotion_redemption" as PromotionRedemption #E0F3E7 {
+    redemption_id   [PK]
+    promotion_id   [FK]
+    user_id   [FK]
+    master_order_id   [FK, UK]
+    status
+    released_at
+  }
+}
+User ||--o{ RevokedToken
+User ||--o{ UserRole
+Role ||--o{ UserRole
+Role ||--o{ RolePermission
+Permission ||--o{ RolePermission
+User ||--o{ Address
+User |o--o{ AuditLog
+User ||--o| Cart
+User ||--o{ MasterOrder
+User ||--o| GreenPointAccount
+User |o--o{ GreenPointRule
+User |o--o{ Refund : requested_by
+User |o--o{ Refund : processed_by
+User ||--o{ Referral : inviter_id
+User ||--o| Referral : invitee_id
+User ||--o{ PromotionRedemption
+User |o--o{ OrderStatusEvent
+User ||--o{ Shop
+User ||--o{ ProductImageFile
+User |o--o{ ProductCertification
+User ||--o{ ProductFavorite
+User |o--o{ GreenCriterion
+User |o--o{ ProductGreenEvidence
+User ||--o{ GreenClaim : submitted_by
+User |o--o{ GreenClaim : reviewed_by
+User |o--o{ GreenEvaluation
+Product ||--o{ CartItem
+Shop ||--o{ SubOrder
+Product ||--o{ OrderItem
+Category |o--o{ Category
+Shop ||--o{ Product
+Category |o--o{ Product
+Product ||--o{ ProductImage
+Product ||--o{ ProductCertification
+Certification ||--o{ ProductCertification
+Product ||--o{ ProductFavorite
+Product ||--o{ ProductGreenEvidence
+GreenCriterion ||--o{ ProductGreenEvidence
+Product ||--o{ GreenClaim
+Product ||--o{ GreenEvaluation
+GreenEvaluation ||--o{ GreenEvaluationDetail
+GreenCriterion ||--o{ GreenEvaluationDetail
+ProductGreenEvidence |o--o{ GreenEvaluationDetail
+Cart ||--o{ CartItem
+MasterOrder ||--o{ SubOrder
+PackagingOption |o--o{ SubOrder
+SubOrder ||--o{ OrderItem
+MasterOrder |o--o{ GreenPointTransaction
+SubOrder |o--o{ GreenPointTransaction
+MasterOrder ||--o| Payment
+SubOrder ||--o| Refund
+MasterOrder ||--o| PromotionRedemption
+SubOrder ||--o| Shipment
+SubOrder ||--o| CarbonMetric
+SubOrder ||--o{ OrderStatusEvent
+Payment ||--o{ Refund
+Payment ||--o{ PaymentEvent
+GreenPointAccount ||--o{ GreenPointTransaction
+GreenPointRule |o--o{ GreenPointTransaction
+Promotion ||--o{ PromotionRedemption
+AuditLog -[hidden]down- Certification
+Address -[hidden]down- Cart
+ProductImage -[hidden]down- MasterOrder
+GreenEvaluationDetail -[hidden]down- Payment
+OrderItem -[hidden]down- Shipment
+OrderStatusEvent -[hidden]down- GreenPointAccount
+legend bottom
+  PK – khóa chính      FK – khóa ngoại      UK – duy nhất
+endlegend
+@enduml

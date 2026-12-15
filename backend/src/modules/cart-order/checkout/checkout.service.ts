@@ -15,7 +15,7 @@ import {
 } from '../../payment-refund/payments/payments.service';
 import { VNPAY_MAX_AMOUNT, VNPAY_MIN_AMOUNT } from '../../payment-refund/payments/vnpay-sandbox.adapter';
 import { lockCustomer } from '../cart/cart.service';
-import { CheckoutValidationService } from './checkout-validation.service';
+import { CheckoutValidationService, maxPublicGreenScore } from './checkout-validation.service';
 import type { CheckoutDto, QuoteDto } from './dto/checkout.dto';
 
 @Injectable()
@@ -153,6 +153,14 @@ export class CheckoutService {
           }
         }
         const now = new Date();
+        // Sau khi giữ kho, các dòng sản phẩm đã được khóa cùng thao tác duyệt hồ sơ xanh.
+        // Nếu điểm thay đổi trong lúc chờ khóa, rollback cả tồn kho trước khi ghi đơn và lượt dùng.
+        if (quote.promotionMinGreenScore != null) {
+          const score = await maxPublicGreenScore(db, items.map((item) => item.productId), now);
+          if (score === null || score < quote.promotionMinGreenScore) {
+            throw new ConflictException('Green Score của sản phẩm đã thay đổi. Vui lòng chọn lại voucher.');
+          }
+        }
         const isFree = quote.grandTotal === 0;
         const waiting = paymentMethod !== PaymentMethod.COD && !isFree;
         const status = waiting ? 'AWAITING_PAYMENT' : 'PROCESSING';
@@ -168,6 +176,10 @@ export class CheckoutService {
             shippingFee: quote.shippingFee,
             voucherCode: quote.voucherCode,
             voucherDiscount: quote.voucherDiscount,
+            // Đã khóa user trước khi báo giá lại. Ghi lượt cùng đơn để lần đặt kế tiếp thấy ngay.
+            redemption: quote.promotionId
+              ? { create: { promotionId: quote.promotionId, userId } }
+              : undefined,
             pointsUsed: quote.pointsUsed,
             pointDiscount: quote.pointDiscount,
             grandTotal: quote.grandTotal,

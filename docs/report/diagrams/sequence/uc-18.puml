@@ -1,0 +1,41 @@
+@startuml
+!include sequence.iuml
+title UC-18  •  Quản lý và áp dụng voucher
+actor "Admin" as Admin
+actor "Người mua" as Buyer
+boundary "Ưu đãi" as UI
+control "API" as API
+database "MySQL" as DB
+
+Admin -> UI : Mở danh sách voucher
+UI -> API : GET /api/promotions/manage
+API --> UI : Voucher và điều kiện
+Admin -> UI : Đặt mức giảm, thời hạn,\nđối tượng, hạn mức, số bạn\nvà ngưỡng Green Score
+UI -> API : POST /api/promotions\nhoặc PUT /api/promotions/:id
+alt Dữ liệu sai hoặc trùng mã
+  API --> UI : 400 · Dữ liệu sai\n409 · Mã đã tồn tại
+else Hợp lệ
+  API -> DB : Lưu chương trình
+  API --> UI : Trả voucher đã lưu
+end
+Buyer -> UI : Xem ưu đãi
+UI -> API : GET /api/promotions/me
+API -> DB : Xét khách mới, số bạn\nđạt QUALIFIED và\nsố lượt APPLIED
+API --> UI : Điều kiện tài khoản
+UI -> API : POST /api/checkout/quote
+API -> DB : Đọc giá và điểm công khai\ncủa sản phẩm đã chọn
+API --> UI : Báo giá hoặc lý do bị từ chối
+Buyer -> UI : Xác nhận đơn
+UI -> API : POST /api/checkout
+API -> DB : Khóa dòng tài khoản,\nkiểm tra lại điều kiện
+alt Đủ điều kiện
+  API -> DB : Tạo đơn và ghi APPLIED
+  API --> UI : Mã đơn tổng
+else Không còn đủ điều kiện
+  API --> UI : Từ chối, không trừ lượt
+end
+note over UI, DB
+Hủy toàn bộ đơn, kể cả do thanh toán thất bại
+hoặc hết hạn, sẽ hoàn lượt voucher (RELEASED).
+end note
+@enduml

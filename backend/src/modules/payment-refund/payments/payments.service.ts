@@ -15,6 +15,7 @@ import {
 import { PrismaService } from '../../../prisma/prisma.service';
 import { lockCustomer } from '../../cart-order/cart/cart.service';
 import { GreenPointLedgerService } from '../../green-coins/points/green-point-ledger.service';
+import { releaseRedemption } from '../../promotion/promotions/release-redemption';
 import {
   VnpaySandboxAdapter,
   type VnpayCallback,
@@ -77,6 +78,21 @@ export async function recordPaymentStatus(
       ...(vnpayTransactionNo ? { vnpayTransactionNo } : {}),
     },
   });
+}
+
+/** Cùng cách phân loại COD cũ trên màn đối soát và màn giám sát đơn hàng. */
+export function paymentStatusWhere(status?: PaymentStatus): Prisma.PaymentWhereInput {
+  const legacyCodAwaitingReconciliation: Prisma.PaymentWhereInput = {
+    method: 'COD',
+    status: 'SUCCEEDED',
+    amount: { gt: 0 },
+    codReconciledAt: null,
+  };
+  if (status === 'PENDING_MANUAL_RECONCILIATION') {
+    return { OR: [{ status }, legacyCodAwaitingReconciliation] };
+  }
+  if (status === 'SUCCEEDED') return { status, NOT: legacyCodAwaitingReconciliation };
+  return { status };
 }
 
 @Injectable()
@@ -309,18 +325,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
 
   async manage(page: number, status?: PaymentStatus) {
     await this.expirePending();
-    const legacyCodAwaitingReconciliation: Prisma.PaymentWhereInput = {
-      method: 'COD',
-      status: 'SUCCEEDED',
-      amount: { gt: 0 },
-      codReconciledAt: null,
-    };
-    const where: Prisma.PaymentWhereInput =
-      status === 'PENDING_MANUAL_RECONCILIATION'
-        ? { OR: [{ status }, legacyCodAwaitingReconciliation] }
-        : status === 'SUCCEEDED'
-          ? { status, NOT: legacyCodAwaitingReconciliation }
-          : { status };
+    const where = paymentStatusWhere(status);
     const [items, total] = await this.db.$transaction([
       this.db.payment.findMany({
         where,
@@ -479,6 +484,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     if (succeeded) {
       await clearPurchasedCartItems(db, userId, orderId);
     } else {
+      await releaseRedemption(db, orderId);
       const items = subOrders.flatMap((subOrder) => subOrder.items);
       for (const item of items.toSorted((a, b) =>
         a.productId.localeCompare(b.productId),
