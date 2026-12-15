@@ -1,6 +1,7 @@
 import { TicketPercent } from 'lucide-react';
 import Link from 'next/link';
 import { formatVnd } from '../../../shared/utils/currency.util';
+import { formatDate } from '../../../shared/utils/date.util';
 import type { AvailablePromotion } from '../types';
 import { PromotionConditions } from './promotion-conditions';
 
