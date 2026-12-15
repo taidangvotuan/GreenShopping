@@ -1,0 +1,8 @@
+{
+  // Dùng cho `npm run typecheck`, kiểm tra giống `next build`. Script chạy `next typegen` trước nên
+  // .next/types khớp cây trang của nhánh đang checkout. Bỏ .next/dev/types vì đó là kiểu của lần `next dev`
+  // gần nhất, có thể sinh từ nhánh khác (Next cũng lọc thư mục này khi build, xem
+  // node_modules/next/dist/lib/typescript/runTypeCheck.js).
+  "extends": "./tsconfig.json",
+  "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"]
+}
