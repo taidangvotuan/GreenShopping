@@ -11,13 +11,14 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { ResponseMessage } from '../../../common/decorators/response-message.decorator';
 import { Roles } from '../../../common/decorators/roles.decorator';
 import { SubOrdersService } from '../sub-orders/sub-orders.service';
 import { CancelOrderDto } from './dto/cancel-order.dto';
 import { OrderFilterDto } from './dto/order-filter.dto';
+import { OrderPagePaymentResponseDto, OrderPaymentResponseDto } from './dto/order-response.dto';
 import { OrdersService } from './orders.service';
 
 @ApiTags('Orders')
@@ -31,6 +32,7 @@ export class OrdersController {
   ) {}
 
   @Get()
+  @ApiOkResponse({ type: OrderPagePaymentResponseDto })
   list(
     @CurrentUser('userId') userId: string,
     @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number,
@@ -42,6 +44,7 @@ export class OrdersController {
   @Roles('ADMIN', 'STAFF')
   @Header('Cache-Control', 'no-store')
   @ApiOperation({ summary: 'UC-21: tra cứu đơn tổng toàn sàn' })
+  @ApiOkResponse({ type: OrderPagePaymentResponseDto })
   manage(@Query() filter: OrderFilterDto) {
     return this.service.manage(filter);
   }
@@ -50,11 +53,13 @@ export class OrdersController {
   @Roles('ADMIN', 'STAFF')
   @Header('Cache-Control', 'no-store')
   @ApiOperation({ summary: 'UC-21: xem chi tiết đơn tổng và các đơn con' })
+  @ApiOkResponse({ type: OrderPaymentResponseDto })
   managedDetail(@Param('id', ParseUUIDPipe) id: string) {
     return this.service.managedDetail(id);
   }
 
   @Get(':id')
+  @ApiOkResponse({ type: OrderPaymentResponseDto })
   detail(@CurrentUser('userId') userId: string, @Param('id', ParseUUIDPipe) id: string) {
     return this.service.detail(userId, id);
   }

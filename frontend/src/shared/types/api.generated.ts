@@ -2037,6 +2037,31 @@ export interface components {
             /** @description Tỉnh/thành người nhận, chỉ dùng ước lượng quãng đường khi báo giá CO2e. */
             province?: string;
         };
+        OrderPaymentSummaryDto: {
+            /** @enum {string} */
+            method: "COD" | "MOCK" | "VNPAY";
+            /** @enum {string} */
+            status: "PENDING" | "SUCCEEDED" | "FAILED" | "EXPIRED" | "CANCELLED" | "PENDING_MANUAL_RECONCILIATION";
+            /**
+             * @description GS-02: số tiền hiện hành của giao dịch. COD: số còn phải thu, đã trừ các đơn con bị hủy (hủy hết → 0); tổng ban đầu vẫn là grandTotal của đơn. Online: số tiền đã thanh toán, phần hoàn của đơn con hủy xem refund.
+             * @example 100000
+             */
+            amount: string;
+            /** Format: date-time */
+            expiresAt: string | null;
+            /** Format: date-time */
+            resolvedAt: string | null;
+            /** Format: date-time */
+            codReconciledAt: string | null;
+        };
+        /** @description Đơn tổng. Endpoint đơn hàng chưa có DTO response đầy đủ: chỉ mô tả trường payment, các trường khác giữ nguyên. */
+        OrderPaymentResponseDto: {
+            payment: components["schemas"]["OrderPaymentSummaryDto"];
+        };
+        /** @description Trang đơn tổng (GET /orders, GET /orders/manage): chỉ mô tả items[].payment, các trường khác giữ nguyên. */
+        OrderPagePaymentResponseDto: {
+            items: components["schemas"]["OrderPaymentResponseDto"][];
+        };
         CancelOrderDto: {
             /** @example Đặt nhầm số lượng */
             reason: string;
@@ -4046,7 +4071,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["OrderPagePaymentResponseDto"];
+                };
             };
         };
     };
@@ -4076,7 +4103,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["OrderPagePaymentResponseDto"];
+                };
             };
         };
     };
@@ -4095,7 +4124,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["OrderPaymentResponseDto"];
+                };
             };
         };
     };
@@ -4114,7 +4145,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["OrderPaymentResponseDto"];
+                };
             };
         };
     };

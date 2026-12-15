@@ -166,6 +166,8 @@ export interface CheckoutInput extends QuoteInput {
 export interface PaymentSummary {
   method: PaymentMethod;
   status: PaymentStatus;
+  /** Số tiền hiện hành. COD: số còn phải thu, đã trừ đơn con bị hủy; tổng ban đầu là grandTotal của đơn (GS-02). */
+  amount: string;
   expiresAt: string | null;
   resolvedAt: string | null;
   codReconciledAt: string | null;

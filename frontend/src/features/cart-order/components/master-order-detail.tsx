@@ -8,6 +8,7 @@ import { PointEntries } from '../../green-coins/components/point-entries';
 import { RefundStatus } from '../../payment-refund/components/refund-status';
 import { CarbonFootprintCard } from '../../shipment-carbon/components/carbon-footprint-card';
 import { formatCo2 } from '../../shipment-carbon/carbon-format';
+import { codAmounts } from '../cod-amounts';
 import { managedOrderApi, managedOrdersKey, orderApi, ordersKey } from '../services/order-api';
 import { shippingMethodLabels } from '../shipping-methods';
 import { dateTime, money, panel, primaryLink, Summary } from './checkout-summary';
@@ -193,7 +194,7 @@ export function MasterOrderDetail({ id, view = 'buyer' }: { id: string; view?: '
           ))}
         </div>
         <aside className="space-y-4">
-          <Summary title="Chi tiết thanh toán" totals={data} code={data.voucherCode}>
+          <Summary title="Chi tiết thanh toán" totals={data} code={data.voucherCode} cod={codAmounts(data)}>
             <p className="mb-3 flex flex-wrap items-center gap-2 text-sm text-gray-700">
               {payment.method === 'COD'
                 ? (isStagingOrder ? 'COD thử nghiệm' : 'Thanh toán khi nhận hàng')

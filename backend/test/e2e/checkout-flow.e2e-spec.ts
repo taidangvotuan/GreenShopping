@@ -1784,4 +1784,72 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
       expect(await updates()).toBe(2);
     });
   });
+
+  /** Shop ACTIVE của Seller E2E kèm một sản phẩm đang bán; afterAll dọn theo shopIds. */
+  async function shopWithProduct(name: string, price: number, shippingFee: number) {
+    const shop = await db.shop.create({
+      data: { name, slug: `e2e-checkout-${run}-${name.toLowerCase()}`, status: 'ACTIVE', ownerId: sellerId, shippingFee },
+    });
+    shopIds.push(shop.id);
+    const product = await db.product.create({
+      data: { name: `Sản phẩm ${name}`, shopId: shop.id, price, stock: 10, description: 'E2E', status: 'ACTIVE' },
+    });
+    return product.id;
+  }
+
+  /** Khách mới đặt COD mỗi sản phẩm một cái (mỗi sản phẩm thuộc một shop → một đơn con). */
+  async function placeCodOrder(productIds: string[], expectedTotal: number) {
+    const buyer = await createUser('CUSTOMER');
+    for (const productId of productIds) {
+      await api('post', '/cart/items', buyer.token).send({ productId, quantity: 1 }).expect(201);
+    }
+    const { body } = await api('post', '/checkout', buyer.token)
+      .send({ paymentMethod: 'COD', requestId: randomUUID(), expectedTotal, address })
+      .expect(201);
+    return { id: body.data.id as string, buyer };
+  }
+
+  describe('GS-02: đơn COD hủy một shop trả số còn phải thu cho khách và quản trị', () => {
+    let order: Awaited<ReturnType<typeof placeCodOrder>>;
+    const collectible = (payment: { amount?: string } | null) => Number(payment?.amount);
+
+    beforeAll(async () => {
+      // 80.000 + 20.000 phí giao = 100.000 ₫ và 50.000 + 10.000 = 60.000 ₫ → tổng ban đầu 160.000 ₫.
+      const kept = await shopWithProduct('GS02-Giu', 80_000, 20_000);
+      const dropped = await shopWithProduct('GS02-Huy', 50_000, 10_000);
+      order = await placeCodOrder([kept, dropped], 160_000);
+      const target = await db.subOrder.findFirstOrThrow({
+        where: { masterOrderId: order.id, items: { some: { productId: dropped } } },
+      });
+      expect(Number(target.grandTotal)).toBe(60_000);
+      await api('post', `/orders/${order.id}/sub-orders/${target.id}/cancel`, order.buyer.token)
+        .send({ reason: 'Không cần món của shop thứ hai' })
+        .expect(200);
+    });
+
+    it('khách: chi tiết và danh sách giữ tổng ban đầu 160.000 ₫ và trả số còn thu 100.000 ₫', async () => {
+      const detail = (await api('get', `/orders/${order.id}`, order.buyer.token).expect(200)).body.data;
+      expect(Number(detail.grandTotal)).toBe(160_000);
+      expect(detail.payment).toMatchObject({ method: 'COD', status: 'PENDING' });
+      expect(collectible(detail.payment)).toBe(100_000);
+
+      const { items } = (await api('get', '/orders', order.buyer.token).expect(200)).body.data;
+      expect(items).toHaveLength(1);
+      expect(Number(items[0].grandTotal)).toBe(160_000);
+      expect(collectible(items[0].payment)).toBe(100_000);
+    });
+
+    it('quản trị: tra cứu và chi tiết trả cùng số còn thu 100.000 ₫', async () => {
+      for (const token of [admin, staff]) {
+        const { items } = (await api('get', '/orders/manage', token).query({ search: order.id }).expect(200)).body.data;
+        expect(items).toHaveLength(1);
+        expect(Number(items[0].grandTotal)).toBe(160_000);
+        expect(collectible(items[0].payment)).toBe(100_000);
+
+        const detail = (await api('get', `/orders/manage/${order.id}`, token).expect(200)).body.data;
+        expect(Number(detail.grandTotal)).toBe(160_000);
+        expect(collectible(detail.payment)).toBe(100_000);
+      }
+    });
+  });
 });

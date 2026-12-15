@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import {
   dateTime,
-  money,
+  OrderAmount,
   panel,
   secondaryLink,
 } from '../../../features/cart-order/components/checkout-summary';
@@ -73,7 +73,7 @@ export default function OrdersPage() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm">
               {order.payment.method === 'VNPAY' && `${paymentMethodLabels.VNPAY} · `}
-              {buyerOrderPaymentLabel(order)} · <strong>{money(order.grandTotal)}</strong>
+              {buyerOrderPaymentLabel(order)} · <OrderAmount order={order} />
             </p>
             <Link href={`/orders/${order.id}`} className={secondaryLink}>
               Xem chi tiết
