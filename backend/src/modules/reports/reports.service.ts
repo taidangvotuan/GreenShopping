@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { GreenPointTransactionType, ShippingMethod, SubOrderStatus } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { todayInVietnam } from '../auth-user/auth/auth.constants';
 
 export const REPORT_TIME_ZONE = 'Asia/Ho_Chi_Minh';
 const DAY_MS = 86_400_000;
@@ -24,12 +25,16 @@ export interface DailyPoint {
   subOrders: number;
 }
 
-const dayKey = new Intl.DateTimeFormat('en-CA', {
-  timeZone: REPORT_TIME_ZONE,
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-});
+/**
+ * GS-08: khoảng duy nhất của báo cáo `days` ngày — từ 00:00 (giờ Việt Nam) của ngày đầu tiên đến `now`.
+ * Dùng chung cho truy vấn đơn, điểm và các dòng theo ngày để mọi tổng khớp tổng các dòng.
+ */
+export function reportRange(days: number, now: Date) {
+  const dates = Array.from({ length: days }, (_, index) =>
+    todayInVietnam(new Date(now.getTime() - (days - 1 - index) * DAY_MS)),
+  );
+  return { dates, from: new Date(`${dates[0]}T00:00:00.000+07:00`), to: now };
+}
 
 const percent = (part: number, whole: number) => (whole ? Math.round((part * 1000) / whole) / 10 : 0);
 
@@ -45,12 +50,12 @@ export function summarizeReport(
   now: Date,
 ) {
   const daily = new Map<string, DailyPoint & { orderIds: Set<string> }>();
-  for (let offset = days - 1; offset >= 0; offset--) {
-    const date = dayKey.format(new Date(now.getTime() - offset * DAY_MS));
+  for (const date of reportRange(days, now).dates) {
     daily.set(date, { date, orders: 0, co2eGrams: 0, savedGrams: 0, greenSubOrders: 0, subOrders: 0, orderIds: new Set() });
   }
 
   const orderIds = new Set<string>();
+  let subOrders = 0;
   let gmv = 0;
   let deliveredRevenue = 0;
   let green = 0;
@@ -58,6 +63,10 @@ export function summarizeReport(
   let delivered = 0;
   const co2e = { totalGrams: 0, savedGrams: 0, baselineGrams: 0, coveredSubOrders: 0 };
   for (const row of rows) {
+    const bucket = daily.get(todayInVietnam(row.createdAt));
+    // GS-08: đơn ngoài khoảng báo cáo (trước 00:00 ngày đầu hoặc sau `now`) không được cộng vào tổng nào.
+    if (!bucket || row.createdAt > now) continue;
+    subOrders++;
     orderIds.add(row.masterOrderId);
     gmv += row.grandTotal;
     if (row.status === 'DELIVERED') {
@@ -72,14 +81,11 @@ export function summarizeReport(
       co2e.baselineGrams += row.carbon.baselineGrams;
       co2e.coveredSubOrders++;
     }
-    const bucket = daily.get(dayKey.format(row.createdAt));
-    if (bucket) {
-      bucket.orderIds.add(row.masterOrderId);
-      bucket.subOrders++;
-      if (row.shippingMethod === 'GREEN') bucket.greenSubOrders++;
-      bucket.co2eGrams += row.carbon?.totalGrams ?? 0;
-      bucket.savedGrams += row.carbon?.savedGrams ?? 0;
-    }
+    bucket.orderIds.add(row.masterOrderId);
+    bucket.subOrders++;
+    if (row.shippingMethod === 'GREEN') bucket.greenSubOrders++;
+    bucket.co2eGrams += row.carbon?.totalGrams ?? 0;
+    bucket.savedGrams += row.carbon?.savedGrams ?? 0;
   }
 
   const pointTotals: Record<GreenPointTransactionType, number> = {
@@ -99,7 +105,7 @@ export function summarizeReport(
       timeZone: REPORT_TIME_ZONE,
     },
     orders: orderIds.size,
-    subOrders: rows.length,
+    subOrders,
     deliveredSubOrders: delivered,
     gmv,
     deliveredRevenue,
@@ -107,8 +113,8 @@ export function summarizeReport(
       ...co2e,
       savedPercent: percent(co2e.savedGrams, co2e.baselineGrams),
     },
-    greenShippingRate: percent(green, rows.length),
-    ecoPackagingRate: percent(eco, rows.length),
+    greenShippingRate: percent(green, subOrders),
+    ecoPackagingRate: percent(eco, subOrders),
     points: {
       issued: pointTotals.EARN,
       spent: Math.abs(pointTotals.SPEND),
@@ -124,12 +130,13 @@ export class ReportsService {
   constructor(private readonly db: PrismaService) {}
 
   async overview(days: number, now = new Date()) {
-    const from = new Date(now.getTime() - days * DAY_MS);
+    // GS-08: đơn, doanh thu, CO2e, điểm và dòng ngày cùng một khoảng.
+    const { from, to } = reportRange(days, now);
     const [subOrders, points] = await Promise.all([
       this.db.subOrder.findMany({
         where: {
           status: { notIn: ['AWAITING_PAYMENT', 'CANCELLED'] },
-          masterOrder: { createdAt: { gte: from } },
+          masterOrder: { createdAt: { gte: from, lte: to } },
         },
         select: {
           masterOrderId: true,
@@ -142,7 +149,7 @@ export class ReportsService {
         },
       }),
       this.db.greenPointTransaction.findMany({
-        where: { createdAt: { gte: from }, type: { in: ['EARN', 'SPEND', 'REFUND', 'REVOKE'] } },
+        where: { createdAt: { gte: from, lte: to }, type: { in: ['EARN', 'SPEND', 'REFUND', 'REVOKE'] } },
         select: { type: true, points: true },
       }),
     ]);
