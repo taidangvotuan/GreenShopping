@@ -1,4 +1,6 @@
 import { createHmac, randomInt, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { jest } from '@jest/globals';
 import { InternalServerErrorException, type INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -1950,6 +1952,101 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
       expect(again.grandTotal).toBe(first.grandTotal);
       expect(again.carbon).toEqual(first.carbon);
       expect(again.shops[0].carbon).toMatchObject({ shippingMethod: 'GREEN', packagingCode: 'REUSABLE_BAG' });
+    });
+  });
+
+  describe('COD-01: đơn COD chỉ còn đơn con 0 ₫ giao xong không kẹt ở "Chờ đối soát"', () => {
+    it('hủy đơn con có phí, giao đơn con 0 ₫ → payment SUCCEEDED (không cần thu), không vào hàng đối soát', async () => {
+      // 30.000 + 10.000 phí giao = 40.000 ₫ ở một shop; shop còn lại giá 0, phí giao 0.
+      const paidProduct = await shopWithProduct('COD01-Co-phi', 30_000, 10_000);
+      const freeProduct = await shopWithProduct('COD01-Mien-phi', 0, 0);
+      const { id, buyer } = await placeCodOrder([paidProduct, freeProduct], 40_000);
+      const children = await db.subOrder.findMany({
+        where: { masterOrderId: id },
+        select: { id: true, items: { select: { productId: true } } },
+      });
+      const paid = children.find(({ items }) => items[0].productId === paidProduct)!;
+      const free = children.find(({ items }) => items[0].productId === freeProduct)!;
+      await api('post', `/orders/${id}/sub-orders/${paid.id}/cancel`, buyer.token)
+        .send({ reason: 'Chỉ giữ món miễn phí' })
+        .expect(200);
+
+      const move = (token: string, expectedStatus: string, status: string) =>
+        api('patch', `/shipments/${free.id}/status`, token).send({ expectedStatus, status }).expect(200);
+      await move(seller, 'PROCESSING', 'READY');
+      await move(staff, 'READY', 'IN_TRANSIT');
+      await move(staff, 'IN_TRANSIT', 'OUT_FOR_DELIVERY');
+      await move(staff, 'OUT_FOR_DELIVERY', 'DELIVERED');
+
+      const detail = (await api('get', `/orders/${id}`, buyer.token).expect(200)).body.data;
+      expect(detail.status).toBe('COMPLETED');
+      expect(Number(detail.grandTotal)).toBe(40_000);
+      // Không còn tiền để thu → giống đơn 0 ₫ lúc đặt: SUCCEEDED ngay, không phải chờ đối soát.
+      expect(detail.payment).toMatchObject({
+        method: 'COD',
+        status: 'SUCCEEDED',
+        amount: '0',
+        resolvedAt: expect.any(String),
+        codReconciledAt: null,
+      });
+      const events = await db.paymentEvent.findMany({
+        where: { payment: { masterOrderId: id } },
+        orderBy: { id: 'asc' },
+      });
+      expect(events.map(({ status }) => status)).toEqual(['PENDING', 'SUCCEEDED']);
+
+      const listed = async (status: 'PENDING_MANUAL_RECONCILIATION' | 'SUCCEEDED') =>
+        ((await api('get', `/payments/manage?status=${status}`, admin).expect(200)).body.data.items as {
+          masterOrderId: string;
+        }[]).some((payment) => payment.masterOrderId === id);
+      expect(await listed('PENDING_MANUAL_RECONCILIATION')).toBe(false);
+      expect(await listed('SUCCEEDED')).toBe(true);
+      // Không có tiền thu hộ nên cũng không có gì để đối soát.
+      await api('post', `/payments/${id}/reconcile-cod`, admin).expect(409);
+    });
+
+    it('migration dữ liệu: payment đã kẹt (COD, còn thu 0 ₫, chờ đối soát) → SUCCEEDED; đơn còn tiền thu giữ nguyên', async () => {
+      const product = await shopWithProduct('COD01-Du-lieu-cu', 30_000, 10_000);
+      // Dữ liệu tạo trước bản sửa: đơn hoàn tất, payment kẹt ở chờ đối soát với số còn thu 0 ₫.
+      const stuck = await placeCodOrder([product], 40_000);
+      // Đối chứng: đơn hoàn tất còn 40.000 ₫ thu hộ, đang chờ đối soát đúng nghĩa.
+      const awaiting = await placeCodOrder([product], 40_000);
+      for (const [order, amount] of [[stuck, 0], [awaiting, 40_000]] as const) {
+        await db.masterOrder.update({ where: { id: order.id }, data: { status: 'COMPLETED' } });
+        await db.payment.update({
+          where: { masterOrderId: order.id },
+          data: { status: 'PENDING_MANUAL_RECONCILIATION', amount },
+        });
+      }
+
+      const sql = readFileSync(
+        join(__dirname, '../../prisma/migrations/20261215090000_cod_zero_amount_settlement/migration.sql'),
+        'utf8',
+      );
+      const statements = sql.replace(/^--.*$/gm, '').split(';').map((part) => part.trim()).filter(Boolean);
+      // Chạy hai lần: lần sau không được thêm gì (chỉ chọn dòng còn ở trạng thái kẹt).
+      for (let run = 0; run < 2; run++) {
+        for (const statement of statements) await db.$executeRawUnsafe(statement);
+      }
+
+      const payment = (orderId: string) =>
+        db.payment.findUniqueOrThrow({
+          where: { masterOrderId: orderId },
+          include: { events: { orderBy: { id: 'asc' } } },
+        });
+      const settled = await payment(stuck.id);
+      expect(settled).toMatchObject({ status: 'SUCCEEDED', resolvedAt: expect.any(Date), codReconciledAt: null });
+      expect(settled.events.map(({ status }) => status)).toEqual(['PENDING', 'SUCCEEDED']);
+      const untouched = await payment(awaiting.id);
+      expect(untouched).toMatchObject({
+        status: 'PENDING_MANUAL_RECONCILIATION',
+        resolvedAt: null,
+        codReconciledAt: null,
+      });
+      expect(untouched.events.map(({ status }) => status)).toEqual(['PENDING']);
+      // Khách mở lại đơn: hết kẹt, không còn tiền phải thu.
+      const detail = (await api('get', `/orders/${stuck.id}`, stuck.buyer.token).expect(200)).body.data;
+      expect(detail.payment).toMatchObject({ status: 'SUCCEEDED', amount: '0', codReconciledAt: null });
     });
   });
 });

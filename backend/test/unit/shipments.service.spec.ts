@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import type { EventEmitter2 } from '@nestjs/event-emitter';
 import type { AuthenticatedUser } from '../../src/common/interfaces/authenticated-request.interface';
+import { Prisma } from '../../src/generated/prisma/client';
 import type { AhamoveDispatchService } from '../../src/modules/shipment-carbon/shipments/ahamove-dispatch.service';
 import {
   AHAMOVE_FALLBACK_AFTER_MS,
@@ -51,7 +52,8 @@ function setup(options: {
     },
     masterOrder: {
       update: jest.fn().mockResolvedValue({
-        payment: options.masterPayment ?? { id: 'payment-1', ...options.payment },
+        // Payment thật luôn có amount (COD: số còn phải thu); COD-01 đọc nó khi đơn hoàn tất.
+        payment: options.masterPayment ?? { id: 'payment-1', amount: new Prisma.Decimal(150_000), ...options.payment },
       }),
     },
     payment: { update: jest.fn() },
