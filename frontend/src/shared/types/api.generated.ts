@@ -1988,6 +1988,11 @@ export interface components {
              *     ]
              */
             images?: string[];
+            /**
+             * @description Số tồn kho lúc mở form, gửi kèm stock. Khác tồn hiện tại → 409, không lưu trường nào. Không gửi thì stock ghi đè như trước (tương thích client cũ).
+             * @example 50
+             */
+            expectedStock?: number;
         };
         ProductVisibilityDto: {
             /** @description true → ACTIVE (đang bán), false → HIDDEN (ẩn) */

@@ -1739,4 +1739,49 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
       expect(await db.auditLog.count({ where: { action: 'REFUND_COMPLETED', entityId: refund.id } })).toBe(1);
     });
   });
+
+  describe('GS-01: Seller sửa sản phẩm đang bán không làm tồn kho tăng lại', () => {
+    let productId: string;
+    const edit = (body: Record<string, unknown>) => api('patch', `/seller/products/${productId}`, seller).send(body);
+    const state = () =>
+      db.product.findUniqueOrThrow({ where: { id: productId }, select: { stock: true, description: true } });
+    const updates = () => db.auditLog.count({ where: { entityId: productId, action: 'PRODUCT_UPDATE' } });
+
+    beforeAll(async () => {
+      // Seller mở form khi tồn 10, rồi khách đặt 2 (COD) nên kho còn 8.
+      productId = (
+        await db.product.create({
+          data: { name: 'Sản phẩm GS-01', shopId: shopIds[0], price: 100_000, stock: 10, description: 'Mô tả cũ', status: 'ACTIVE' },
+        })
+      ).id;
+      const buyer = await createUser('CUSTOMER');
+      await api('post', '/cart/items', buyer.token).send({ productId, quantity: 2 }).expect(201);
+      await api('post', '/checkout', buyer.token)
+        .send({ paymentMethod: 'COD', requestId: randomUUID(), expectedTotal: 220_000, address })
+        .expect(201);
+      expect(await state()).toEqual({ stock: 8, description: 'Mô tả cũ' });
+    });
+
+    it('form chỉ gửi mô tả đã sửa → mô tả đổi, tồn giữ 8', async () => {
+      await edit({ description: 'Mô tả mới' }).expect(200);
+      expect(await state()).toEqual({ stock: 8, description: 'Mô tả mới' });
+      expect(await updates()).toBe(1);
+    });
+
+    it('sửa tồn theo số lúc mở form (10) sau khi đã bán → 409 nêu tồn hiện tại, không ghi trường nào', async () => {
+      const res = await edit({ description: 'Không được lưu', stock: 12, expectedStock: 10 }).expect(409);
+      expect(res.body.message).toContain('hiện còn 8');
+      expect(await state()).toEqual({ stock: 8, description: 'Mô tả mới' });
+      expect(await updates()).toBe(1);
+    });
+
+    it('hai lần sửa tồn đồng thời cùng expectedStock → một lần lưu, lần sau nhận 409', async () => {
+      const results = await Promise.all([edit({ stock: 20, expectedStock: 8 }), edit({ stock: 30, expectedStock: 8 })]);
+      expect(results.map(({ status }) => status).sort((a, b) => a - b)).toEqual([200, 409]);
+      const saved = results.find(({ status }) => status === 200)!.body.data.stock as number;
+      expect([20, 30]).toContain(saved);
+      expect((await state()).stock).toBe(saved);
+      expect(await updates()).toBe(2);
+    });
+  });
 });

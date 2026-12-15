@@ -316,6 +316,7 @@ export function SellerProductEditor({ productId }: { productId: string }) {
               isPending={actions.update.isPending}
               error={actions.update.error}
               onSubmit={(input) => actions.update.mutateAsync(input)}
+              onStockConflict={async () => (await query.refetch()).data?.product.stock}
             />
           </section>
           <EvaluationHistory evaluations={dossier.evaluations} />

@@ -9,6 +9,7 @@ import type {
   EvidenceSubmission,
   ManagedProductParams,
   ProductInput,
+  ProductUpdateInput,
 } from '../types';
 import { productKeys } from './use-products';
 import { shopKeys } from './use-shop';
@@ -69,7 +70,7 @@ export function useSellerProductActions(productId: string) {
   };
   return {
     update: useMutation({
-      mutationFn: (input: ProductInput) => sellerProductApi.update(productId, input),
+      mutationFn: (input: ProductUpdateInput) => sellerProductApi.update(productId, input),
       onSuccess: done('Đã lưu thay đổi sản phẩm'),
     }),
     remove: useMutation({

@@ -14,6 +14,7 @@ import type {
   Paged,
   ProductDossier,
   ProductInput,
+  ProductUpdateInput,
   SellerProduct,
   UploadedProductImage,
 } from '../types';
@@ -49,7 +50,7 @@ export const sellerProductApi = {
   create: (shopId: string, input: ProductInput) =>
     apiRequest<SellerProduct>('post', `/seller/shops/${shopId}/products`, input),
   get: (productId: string) => apiRequest<ProductDossier>('get', `/seller/products/${productId}`),
-  update: (productId: string, input: ProductInput) =>
+  update: (productId: string, input: ProductUpdateInput) =>
     apiRequest<SellerProduct>('patch', `/seller/products/${productId}`, input),
   remove: (productId: string) => apiRequest<{ id: string }>('delete', `/seller/products/${productId}`),
   setVisibility: (productId: string, visible: boolean) =>
