@@ -29,7 +29,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Đăng ký tài khoản khách hàng (role CUSTOMER) */
+        /** Đăng ký tài khoản khách hàng (server luôn gán CUSTOMER; gửi kèm "role" → 400) */
         post: operations["AuthController_register"];
         delete?: never;
         options?: never;
@@ -63,7 +63,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Đăng xuất (ghi nhật ký; client tự xóa token) */
+        /** Đăng xuất: thu hồi access token hiện tại (jti) và ghi nhật ký */
         post: operations["AuthController_logout"];
         delete?: never;
         options?: never;
@@ -105,6 +105,1502 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/users/me/green-coins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Số dư Green Coins của khách hàng đang đăng nhập */
+        get: operations["UsersController_greenCoins"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/users/me/referrals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Mã mời và danh sách bạn bè đã đăng ký qua lời mời của tôi */
+        get: operations["UsersController_referrals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/users/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Cập nhật tên hiển thị của tài khoản đang đăng nhập */
+        patch: operations["UsersController_updateProfile"];
+        trace?: never;
+    };
+    "/api/users/me/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** UC-03: đổi mật khẩu (xác minh mật khẩu hiện tại, ghi audit log) */
+        patch: operations["UsersController_changePassword"];
+        trace?: never;
+    };
+    "/api/users/{id}/roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Đặt vai trò cho tài khoản (chỉ ADMIN, ghi audit log ROLE_CHANGE) */
+        patch: operations["UsersController_assignRole"];
+        trace?: never;
+    };
+    "/api/users/{id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** UC-13: khóa hoặc mở khóa tài khoản (chỉ ADMIN, ghi audit log) */
+        patch: operations["UsersController_updateStatus"];
+        trace?: never;
+    };
+    "/api/addresses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Danh sách địa chỉ (mặc định đứng đầu) */
+        get: operations["AddressesController_list"];
+        put?: never;
+        post: operations["AddressesController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/addresses/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["AddressesController_remove"];
+        options?: never;
+        head?: never;
+        patch: operations["AddressesController_update"];
+        trace?: never;
+    };
+    "/api/addresses/{id}/default": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["AddressesController_setDefault"];
+        trace?: never;
+    };
+    "/api/products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Danh sách sản phẩm công khai: tìm kiếm, lọc, sắp xếp, phân trang + facet */
+        get: operations["ProductsController_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/products/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Chi tiết sản phẩm công khai (chỉ chứng nhận APPROVED còn hạn) */
+        get: operations["ProductsController_detail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/products/{id}/favorite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Thả tim / bỏ tim (toggle) — chỉ Customer */
+        post: operations["ProductsController_toggleFavorite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shops": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Danh sách cửa hàng đang hoạt động */
+        get: operations["ShopsController_publicList"];
+        put?: never;
+        /** Người bán gửi hồ sơ cửa hàng mới để chờ duyệt */
+        post: operations["ShopsController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shops/mine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Danh sách cửa hàng của người bán đang đăng nhập */
+        get: operations["ShopsController_mine"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shops/pending": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Danh sách cửa hàng đang chờ duyệt */
+        get: operations["ShopsController_pending"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shops/{shopId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Thông tin công khai của cửa hàng đã được duyệt */
+        get: operations["ShopsController_publicDetail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Cập nhật cửa hàng của mình. Lưu lại hồ sơ bị từ chối sẽ gửi duyệt lại. */
+        patch: operations["ShopsController_update"];
+        trace?: never;
+    };
+    "/api/shops/{shopId}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Duyệt hoặc từ chối hồ sơ cửa hàng */
+        patch: operations["ShopsController_review"];
+        trace?: never;
+    };
+    "/api/categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Cây danh mục đang hoạt động (công khai) */
+        get: operations["CategoriesController_tree"];
+        put?: never;
+        /** Tạo danh mục gốc hoặc danh mục con (tối đa 2 cấp) */
+        post: operations["CategoriesController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/categories/manage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Cây danh mục đầy đủ kèm số sản phẩm (STAFF, ADMIN) */
+        get: operations["CategoriesController_manage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/categories/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Xóa danh mục — chặn (409) khi còn danh mục con hoặc sản phẩm tham chiếu */
+        delete: operations["CategoriesController_remove"];
+        options?: never;
+        head?: never;
+        /** Đổi tên/slug, chuyển cấp, ẩn/hiện danh mục (ẩn cha → ẩn cả con) */
+        patch: operations["CategoriesController_update"];
+        trace?: never;
+    };
+    "/api/certifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Loại chứng nhận đang sử dụng (công khai) */
+        get: operations["CertificationsController_listActive"];
+        put?: never;
+        post: operations["CertificationsController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/certifications/manage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Mọi loại chứng nhận kèm số hồ sơ đang tham chiếu (STAFF, ADMIN) */
+        get: operations["CertificationsController_listManaged"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/certifications/{id}/document": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Tải tệp PDF chứng nhận (chủ shop hoặc nhân viên kiểm duyệt) */
+        get: operations["CertificationsController_download"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/certifications/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["CertificationsController_remove"];
+        options?: never;
+        head?: never;
+        patch: operations["CertificationsController_update"];
+        trace?: never;
+    };
+    "/api/green-criteria": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Bộ tiêu chí xanh đang áp dụng (công khai) */
+        get: operations["GreenCriteriaController_active"];
+        /** Công bố bộ tiêu chí mới (ADMIN): tổng trọng số = 100, đóng phiên bản cũ, tạo rule_version mới */
+        put: operations["GreenCriteriaController_publish"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/green-criteria/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lịch sử các phiên bản bộ tiêu chí (STAFF, ADMIN) */
+        get: operations["GreenCriteriaController_versions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/green-moderation/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Hàng đợi kiểm duyệt: sản phẩm chờ duyệt hoặc có hồ sơ xanh PENDING */
+        get: operations["GreenModerationController_queue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/green-moderation/products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Tra cứu sản phẩm toàn sàn (mọi trạng thái) để tạm gỡ/khôi phục */
+        get: operations["GreenModerationController_listProducts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/green-moderation/products/{productId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Hồ sơ xanh đầy đủ của sản phẩm (chứng nhận, minh chứng, tuyên bố, lịch sử đánh giá) */
+        get: operations["GreenModerationController_dossier"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/green-moderation/certifications/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Duyệt/từ chối một ProductCertification (từ chối bắt buộc review_note) */
+        patch: operations["GreenModerationController_reviewCertification"];
+        trace?: never;
+    };
+    "/api/green-moderation/evidences/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Duyệt và chấm điểm minh chứng từ 0 đến 100, hoặc từ chối kèm lý do */
+        patch: operations["GreenModerationController_reviewEvidence"];
+        trace?: never;
+    };
+    "/api/green-moderation/claims/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Duyệt / từ chối / yêu cầu bổ sung một GreenClaim */
+        patch: operations["GreenModerationController_reviewClaim"];
+        trace?: never;
+    };
+    "/api/green-moderation/products/{productId}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Hoàn tất lượt duyệt khi không còn hồ sơ PENDING: tạo GreenEvaluation, mở bán sản phẩm */
+        post: operations["GreenModerationController_complete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/green-moderation/products/{productId}/suspend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Tạm gỡ sản phẩm vi phạm → SUSPENDED (lý do bắt buộc) */
+        post: operations["GreenModerationController_suspend"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/green-moderation/products/{productId}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Khôi phục sản phẩm SUSPENDED → ACTIVE (chỉ ADMIN) */
+        post: operations["GreenModerationController_restore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/green-moderation/expiry-sweep": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Chạy ngay tác vụ định kỳ: APPROVED quá hạn → EXPIRED, tính lại Green Score */
+        post: operations["GreenModerationController_expirySweep"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/seller/shops/{shopId}/products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Sản phẩm của shop (mọi trạng thái) kèm số hồ sơ xanh chờ duyệt */
+        get: operations["SellerProductsController_list"];
+        put?: never;
+        /** Tạo sản phẩm (DRAFT) — shop phải ACTIVE */
+        post: operations["SellerProductsController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/seller/products/{productId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Chi tiết sản phẩm + hồ sơ xanh + lịch sử GreenEvaluation + Green Score dự kiến */
+        get: operations["SellerProductsController_detail"];
+        put?: never;
+        post?: never;
+        /** Xóa sản phẩm — chỉ DRAFT */
+        delete: operations["SellerProductsController_remove"];
+        options?: never;
+        head?: never;
+        /** Cập nhật sản phẩm (không cho phép khi đang chờ duyệt); images thay thế toàn bộ ảnh */
+        patch: operations["SellerProductsController_update"];
+        trace?: never;
+    };
+    "/api/seller/products/{productId}/visibility": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** ACTIVE ⇄ HIDDEN (chặn khi DRAFT / PENDING_REVIEW / SUSPENDED) */
+        patch: operations["SellerProductsController_visibility"];
+        trace?: never;
+    };
+    "/api/seller/products/{productId}/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Gửi duyệt: DRAFT/SUSPENDED → PENDING_REVIEW (kiểm tra tiêu chí bắt buộc) */
+        post: operations["SellerProductsController_submit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/seller/products/{productId}/green-score-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Green Score dự kiến (không lưu, không công bố) */
+        get: operations["SellerProductsController_preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/seller/green-alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Hồ sơ cần xử lý: bị từ chối, hết hạn, sắp hết hạn, cần bổ sung, sản phẩm bị tạm gỡ */
+        get: operations["SellerGreenDossierController_alerts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/seller/products/{productId}/certifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Khai báo chứng nhận (PENDING); nộp lại cùng loại → version_no tăng */
+        post: operations["SellerGreenDossierController_submitCertification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/seller/products/{productId}/certifications/{itemId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["SellerGreenDossierController_withdrawCertification"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/seller/products/{productId}/evidences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Khai báo minh chứng cho một tiêu chí đang áp dụng (PENDING); URL hoặc tệp PDF/ảnh */
+        post: operations["SellerGreenDossierController_submitEvidence"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/seller/products/{productId}/evidences/{itemId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["SellerGreenDossierController_withdrawEvidence"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/seller/products/{productId}/claims": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Gửi tuyên bố xanh (PENDING); tài liệu minh chứng không bắt buộc: URL hoặc tệp PDF/ảnh */
+        post: operations["SellerGreenDossierController_submitClaim"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/seller/products/{productId}/claims/{itemId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Sửa tuyên bố PENDING/NEEDS_INFO → PENDING; gửi URL hoặc tệp mới để thay tài liệu, bỏ trống để giữ nguyên */
+        patch: operations["SellerGreenDossierController_updateClaim"];
+        trace?: never;
+    };
+    "/api/seller/products/{productId}/claims/{itemId}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["SellerGreenDossierController_withdrawClaim"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/green-documents/evidences/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Tải tệp minh chứng tiêu chí (chủ shop hoặc nhân viên kiểm duyệt) */
+        get: operations["GreenDocumentsController_evidence"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/green-documents/claims/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Tải tệp minh chứng của tuyên bố xanh (chủ shop hoặc nhân viên kiểm duyệt) */
+        get: operations["GreenDocumentsController_claim"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/seller/product-images": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Tải ảnh sản phẩm từ máy; trả về url dạng /api/product-images/:id để dùng trong images */
+        post: operations["ProductImageFilesController_upload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/product-images/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ảnh sản phẩm đã tải lên (công khai, cache lâu dài vì nội dung không đổi) */
+        get: operations["ProductImageFilesController_read"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shop-approvals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Danh sách hồ sơ shop theo trạng thái (mặc định PENDING) */
+        get: operations["ShopApprovalController_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shop-approvals/{shopId}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Duyệt hồ sơ chờ duyệt của chủ shop có vai trò Người bán */
+        post: operations["ShopApprovalController_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shop-approvals/{shopId}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Từ chối shop: PENDING → REJECTED kèm lý do bắt buộc */
+        post: operations["ShopApprovalController_reject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CartController_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cart/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CartController_add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cart/items/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["CartController_remove"];
+        options?: never;
+        head?: never;
+        patch: operations["CartController_update"];
+        trace?: never;
+    };
+    "/api/checkout/addresses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CheckoutController_addresses"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/checkout/quote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CheckoutController_quote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/checkout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CheckoutController_place"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["OrdersController_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/manage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** UC-21: tra cứu đơn tổng toàn sàn */
+        get: operations["OrdersController_manage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/manage/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** UC-21: xem chi tiết đơn tổng và các đơn con */
+        get: operations["OrdersController_managedDetail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["OrdersController_detail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** UC-07: hủy cả đơn hàng khi mọi đơn con còn đang xử lý */
+        post: operations["OrdersController_cancelOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/sub-orders/{subOrderId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** UC-07: hủy một đơn con khi còn PROCESSING (hoàn kho, hoàn điểm, tạo yêu cầu hoàn tiền nếu đã trả online) */
+        post: operations["OrdersController_cancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/packaging-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Danh sách bao bì khách được chọn khi đặt hàng (kèm phát thải ước tính g CO2e/kiện) */
+        get: operations["PackagingController_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/payments/manage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PaymentsController_manage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/payments/{orderId}/reconcile-cod": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PaymentsController_reconcileCod"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/payments/{orderId}/vnpay-url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PaymentsController_vnpayUrl"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/payments/{orderId}/mock-result": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PaymentsController_mockResult"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/refunds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** UC-19: danh sách yêu cầu hoàn tiền (PENDING trước) */
+        get: operations["RefundsController_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/refunds/{id}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** UC-19: Admin xác nhận đã hoàn tiền (demo — không gọi cổng thanh toán thật) */
+        patch: operations["RefundsController_complete"];
+        trace?: never;
+    };
+    "/api/me/green-points": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** UC-08: số dư và lịch sử Green Coins của khách đang đăng nhập */
+        get: operations["GreenPointsController_history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/green-points/rules/active": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Quy tắc tích điểm đang áp dụng (công khai để khách biết cách nhận điểm) */
+        get: operations["GreenPointsController_activeRule"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/green-points/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lịch sử các phiên bản quy tắc tích điểm */
+        get: operations["GreenPointsController_ruleHistory"];
+        /** ADMIN công bố phiên bản quy tắc mới (không sửa phiên bản cũ) */
+        put: operations["GreenPointsController_publishRule"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/green-points/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Tổng quan điểm đã phát, đã tiêu, đang lưu hành */
+        get: operations["GreenPointsController_summary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/promotions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PromotionsController_list"];
+        put?: never;
+        post: operations["PromotionsController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/promotions/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PromotionsController_forAccount"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/promotions/manage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PromotionsController_manage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/promotions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["PromotionsController_update"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shipments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ShipmentsController_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shipments/{subOrderId}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["ShipmentsController_update"];
+        trace?: never;
+    };
+    "/api/shipments/{subOrderId}/dispatch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ShipmentsController_dispatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shipments/{subOrderId}/fallback-simulation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ShipmentsController_fallbackToSimulation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/carbon/factors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Công thức, hệ số phát thải (có phiên bản, kèm nguồn) và bảng bao bì đang dùng */
+        get: operations["CarbonController_factors"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reports/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** UC-14: tổng đơn, doanh thu, tổng CO2e, CO2e tiết kiệm, % giao xanh, điểm đã phát (7–90 ngày) */
+        get: operations["ReportsController_overview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -115,15 +1611,32 @@ export interface components {
              * @example Nguyễn Văn A
              */
             fullName: string;
-            /** @example nguyenvana@example.com */
-            email: string;
+            /**
+             * @description YYYY-MM-DD, không lớn hơn ngày hiện tại
+             * @example 2000-01-31
+             */
+            dateOfBirth: string;
             /**
              * @description 0xxxxxxxxx hoặc +84xxxxxxxxx
              * @example 0912345678
              */
             phone: string;
+            /** @example 24 Nguyễn Hữu Cảnh, P. Thạnh Mỹ Tây, TP. Hồ Chí Minh */
+            address: string;
+            /** @example nguyenvana@example.com */
+            email: string;
+            /**
+             * @description Mã của người đã mời đăng ký
+             * @example 8CAB941E2F01
+             */
+            referralCode?: string;
             /** @example GreenShop@2026 */
             password: string;
+            /**
+             * @description Phải trùng khớp chính xác với password
+             * @example GreenShop@2026
+             */
+            confirmPassword: string;
         };
         AuthUserDto: {
             /** Format: uuid */
@@ -161,7 +1674,7 @@ export interface components {
             access_token: string;
             /** @example Bearer */
             token_type: string;
-            /** @example 7d */
+            /** @example 30m */
             expires_in: string;
             user: components["schemas"]["AuthUserDto"];
         };
@@ -169,6 +1682,393 @@ export interface components {
             /** @example true */
             loggedOut: boolean;
         };
+        UpdateProfileDto: {
+            /** @example Nguyễn Văn An */
+            fullName: string;
+        };
+        ChangePasswordDto: {
+            currentPassword: string;
+            /** @example GreenShop@2027 */
+            newPassword: string;
+            /** @description Phải trùng khớp chính xác với newPassword */
+            confirmPassword: string;
+        };
+        AssignRoleDto: {
+            /**
+             * @example SELLER
+             * @enum {string}
+             */
+            role: "CUSTOMER" | "SELLER" | "STAFF" | "ADMIN";
+        };
+        UpdateUserStatusDto: {
+            /** @enum {string} */
+            status: "ACTIVE" | "LOCKED";
+            reason: string;
+        };
+        CreateAddressDto: {
+            recipientName: string;
+            /** @example 0901234567 */
+            phone: string;
+            /** @example TP Hồ Chí Minh */
+            province: string;
+            ward: string;
+            addressLine: string;
+            /** @description Đặt làm địa chỉ mặc định khi thanh toán. */
+            isDefault?: boolean;
+        };
+        UpdateAddressDto: {
+            recipientName?: string;
+            /** @example 0901234567 */
+            phone?: string;
+            /** @example TP Hồ Chí Minh */
+            province?: string;
+            ward?: string;
+            addressLine?: string;
+            /** @description Đặt làm địa chỉ mặc định khi thanh toán. */
+            isDefault?: boolean;
+        };
+        OwnShopResponseDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            slug: string;
+            description: string | null;
+            logoUrl: string | null;
+            brandColor: string | null;
+            /** Format: date-time */
+            verifiedAt: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** @enum {string} */
+            status: "PENDING" | "ACTIVE" | "SUSPENDED" | "REJECTED";
+            rating: number;
+            shippingFee: string;
+            /** @description Tỉnh/thành gửi hàng (ước lượng CO2e) */
+            province: string | null;
+            /** Format: uuid */
+            ownerId: string;
+            reviewNote: string | null;
+            rejectionReason: string | null;
+            /**
+             * @example {
+             *       "total": 3,
+             *       "ACTIVE": 2,
+             *       "DRAFT": 1
+             *     }
+             */
+            productCounts: {
+                [key: string]: number;
+            };
+        };
+        ShopResponseDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            slug: string;
+            description: string | null;
+            logoUrl: string | null;
+            brandColor: string | null;
+            /** Format: date-time */
+            verifiedAt: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** @enum {string} */
+            status: "PENDING" | "ACTIVE" | "SUSPENDED" | "REJECTED";
+            rating: number;
+            shippingFee: string;
+            /** @description Tỉnh/thành gửi hàng (ước lượng CO2e) */
+            province: string | null;
+        };
+        CreateShopDto: {
+            /** @example Mộc Living */
+            name: string;
+            description?: string;
+            /**
+             * @description Tỉnh/thành nơi gửi hàng, dùng ước lượng quãng đường khi tính CO2e của đơn.
+             * @example TP Hồ Chí Minh
+             */
+            province?: string;
+        };
+        ShopOwnerResponseDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            slug: string;
+            description: string | null;
+            logoUrl: string | null;
+            brandColor: string | null;
+            /** Format: date-time */
+            verifiedAt: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** @enum {string} */
+            status: "PENDING" | "ACTIVE" | "SUSPENDED" | "REJECTED";
+            rating: number;
+            shippingFee: string;
+            /** @description Tỉnh/thành gửi hàng (ước lượng CO2e) */
+            province: string | null;
+            /** Format: uuid */
+            ownerId: string;
+            reviewNote: string | null;
+            rejectionReason: string | null;
+        };
+        UpdateShopDto: {
+            /** @example Mộc Living */
+            name: string;
+            description?: string;
+            /**
+             * @description Tỉnh/thành nơi gửi hàng, dùng ước lượng quãng đường khi tính CO2e của đơn.
+             * @example TP Hồ Chí Minh
+             */
+            province?: string;
+        };
+        ReviewShopDto: {
+            /** @enum {string} */
+            status: "ACTIVE" | "REJECTED";
+            /** @description Tên cửa hàng tại thời điểm mở hồ sơ */
+            expectedName: string;
+            /** @description Giới thiệu cửa hàng tại thời điểm mở hồ sơ */
+            expectedDescription: string | null;
+            /** @description Bắt buộc khi từ chối */
+            note?: string;
+        };
+        CreateCategoryDto: {
+            /** @example Nhà bếp xanh */
+            name: string;
+            /**
+             * @description Bỏ trống → tự sinh từ tên
+             * @example nha-bep-xanh
+             */
+            slug?: string;
+            /**
+             * Format: uuid
+             * @description Danh mục cha (phải là danh mục gốc)
+             */
+            parentId?: string;
+        };
+        UpdateCategoryDto: {
+            name?: string;
+            slug?: string;
+            /**
+             * Format: uuid
+             * @description null → chuyển thành danh mục gốc
+             */
+            parentId?: Record<string, never> | null;
+            /** @enum {string} */
+            status?: "ACTIVE" | "INACTIVE";
+        };
+        CreateCertificationTypeDto: {
+            /** @example FSC – Hội đồng Quản lý Rừng */
+            name: string;
+            /** @example Forest Stewardship Council */
+            issuer: string;
+            /**
+             * @description Mã tiêu chuẩn hiển thị trên nhãn xanh
+             * @example FSC
+             */
+            standardCode?: string;
+            description?: string;
+        };
+        UpdateCertificationTypeDto: {
+            /** @example FSC – Hội đồng Quản lý Rừng */
+            name?: string;
+            /** @example Forest Stewardship Council */
+            issuer?: string;
+            /**
+             * @description Mã tiêu chuẩn hiển thị trên nhãn xanh
+             * @example FSC
+             */
+            standardCode?: string;
+            description?: string;
+            /** @description false → ngưng sử dụng (Seller không khai báo mới được) */
+            isActive?: boolean;
+        };
+        ScoringRuleDto: {
+            /**
+             * @example BINARY_EVIDENCE
+             * @enum {string}
+             */
+            type: "BINARY_EVIDENCE";
+        };
+        GreenCriterionInputDto: {
+            /**
+             * @description Mã ổn định giữa các phiên bản (A-Z, 0-9, _)
+             * @example RECYCLED_MATERIAL
+             */
+            code: string;
+            /** @example Nguyên liệu tái chế */
+            name: string;
+            description?: string;
+            /**
+             * @description 0 < weight <= 100, tối đa 2 chữ số thập phân
+             * @example 30
+             */
+            weight: number;
+            /** @default false */
+            isRequired: boolean;
+            /**
+             * @default {
+             *       "type": "BINARY_EVIDENCE"
+             *     }
+             */
+            scoringRule: components["schemas"]["ScoringRuleDto"];
+        };
+        PublishGreenCriteriaDto: {
+            criteria: components["schemas"]["GreenCriterionInputDto"][];
+        };
+        ReviewGreenItemDto: {
+            /** @enum {string} */
+            decision: "APPROVED" | "REJECTED";
+            /** @description Bắt buộc khi REJECTED */
+            reviewNote?: string;
+        };
+        ReviewGreenEvidenceDto: {
+            /** @enum {string} */
+            decision: "APPROVED" | "REJECTED";
+            /** @description Bắt buộc khi REJECTED */
+            reviewNote?: string;
+            /** @example 85 */
+            score?: number;
+        };
+        ReviewGreenClaimDto: {
+            /** @enum {string} */
+            decision: "APPROVED" | "REJECTED" | "NEEDS_INFO";
+            /** @description Bắt buộc khi REJECTED hoặc NEEDS_INFO */
+            reviewNote?: string;
+        };
+        SuspendProductDto: {
+            /** @example Ảnh sản phẩm dùng nhãn FSC chưa được duyệt. */
+            reason: string;
+        };
+        RestoreProductDto: {
+            note?: string;
+        };
+        CreateProductDto: {
+            /** @example Bình nước thủy tinh tái chế 500ml */
+            name: string;
+            description: string;
+            /**
+             * @description Giá bán (VND, số nguyên)
+             * @example 189000
+             */
+            price: number;
+            /** @example 50 */
+            stock: number;
+            /** @example 450 */
+            weightGrams?: number | null;
+            /** Format: uuid */
+            categoryId?: Record<string, never> | null;
+            /**
+             * @description Ảnh đầu tiên là ảnh chính
+             * @example [
+             *       "/shopping/bottle.png"
+             *     ]
+             */
+            images: string[];
+        };
+        UpdateProductDto: {
+            /** @example Bình nước thủy tinh tái chế 500ml */
+            name?: string;
+            description?: string;
+            /**
+             * @description Giá bán (VND, số nguyên)
+             * @example 189000
+             */
+            price?: number;
+            /** @example 50 */
+            stock?: number;
+            /** @example 450 */
+            weightGrams?: number | null;
+            /** Format: uuid */
+            categoryId?: Record<string, never> | null;
+            /**
+             * @description Ảnh đầu tiên là ảnh chính
+             * @example [
+             *       "/shopping/bottle.png"
+             *     ]
+             */
+            images?: string[];
+        };
+        ProductVisibilityDto: {
+            /** @description true → ACTIVE (đang bán), false → HIDDEN (ẩn) */
+            visible: boolean;
+        };
+        RejectShopDto: {
+            reason: string;
+        };
+        AddCartItemDto: Record<string, never>;
+        UpdateCartItemDto: Record<string, never>;
+        ShippingSelectionDto: {
+            /** Format: uuid */
+            shopId: string;
+            /**
+             * @description GREEN là giao bằng xe điện mô phỏng.
+             * @enum {string}
+             */
+            method: "STANDARD" | "GREEN";
+        };
+        PackagingSelectionDto: {
+            /** Format: uuid */
+            shopId: string;
+            /**
+             * Format: uuid
+             * @description packaging_option_id (GET /packaging-options).
+             */
+            packagingOptionId: string;
+        };
+        QuoteDto: {
+            /** @description Chọn phương thức theo cửa hàng. Cửa hàng không được chọn dùng STANDARD. */
+            shippingSelections?: components["schemas"]["ShippingSelectionDto"][];
+            /** @description Chọn bao bì theo cửa hàng (Eco-Packaging). Cửa hàng không được chọn dùng bao bì mặc định. */
+            packagingSelections?: components["schemas"]["PackagingSelectionDto"][];
+            /** @description Tỉnh/thành người nhận, chỉ dùng ước lượng quãng đường khi báo giá CO2e. */
+            province?: string;
+        };
+        CheckoutDto: {
+            /** @description Chọn phương thức theo cửa hàng. Cửa hàng không được chọn dùng STANDARD. */
+            shippingSelections?: components["schemas"]["ShippingSelectionDto"][];
+            /** @description Chọn bao bì theo cửa hàng (Eco-Packaging). Cửa hàng không được chọn dùng bao bì mặc định. */
+            packagingSelections?: components["schemas"]["PackagingSelectionDto"][];
+            /** @description Tỉnh/thành người nhận, chỉ dùng ước lượng quãng đường khi báo giá CO2e. */
+            province?: string;
+        };
+        CancelOrderDto: {
+            /** @example Đặt nhầm số lượng */
+            reason: string;
+        };
+        MockPaymentResultDto: Record<string, never>;
+        CompleteRefundDto: {
+            /** @example Đã hoàn qua VNPAY Sandbox, mã GD 14123456 */
+            note?: string;
+        };
+        CreatePointRuleDto: {
+            /**
+             * @description Số tiền hàng thực trả (₫) cho 1 điểm gốc.
+             * @example 10000
+             */
+            vndPerPoint: number;
+            /**
+             * @description Hệ số nhân (%) khi giao GREEN, 100 = không thưởng.
+             * @example 150
+             */
+            greenMultiplierPct: number;
+            /**
+             * @description Điểm thưởng cố định khi chọn bao bì xanh.
+             * @example 5
+             */
+            ecoPackagingBonus: number;
+        };
+        CreatePromotionDto: {
+            /** @description Green Score công khai tối thiểu của ít nhất một sản phẩm trong đơn. Gửi null để bỏ điều kiện. */
+            minGreenScore?: number | null;
+        };
+        UpdateShipmentStatusDto: {
+            /** @description Cập nhật ngoại lệ (MANUAL) của ADMIN/STAFF, bắt buộc kèm lý do trong note. */
+            override?: boolean;
+            /** @description Lý do bắt buộc khi hủy đơn con hoặc cập nhật ngoại lệ. */
+            note?: string;
+        };
+        FallbackToSimulationDto: Record<string, never>;
     };
     responses: never;
     parameters: never;
@@ -217,7 +2117,7 @@ export interface operations {
                     "application/json": components["schemas"]["AuthUserDto"];
                 };
             };
-            /** @description Dữ liệu không hợp lệ */
+            /** @description Dữ liệu không hợp lệ hoặc có trường không được phép */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -309,7 +2209,7 @@ export interface operations {
                     "application/json": components["schemas"]["LogoutResponseDto"];
                 };
             };
-            /** @description Chưa đăng nhập hoặc token hết hạn */
+            /** @description Chưa đăng nhập, token hết hạn hoặc đã bị thu hồi */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -374,6 +2274,2350 @@ export interface operations {
             };
             /** @description Không đủ quyền */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    UsersController_greenCoins: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    UsersController_referrals: {
+        parameters: {
+            query?: {
+                page?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    UsersController_updateProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateProfileDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthUserDto"];
+                };
+            };
+        };
+    };
+    UsersController_changePassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangePasswordDto"];
+            };
+        };
+        responses: {
+            /** @description Mật khẩu hiện tại sai / mật khẩu mới không đạt chính sách */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    UsersController_assignRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignRoleDto"];
+            };
+        };
+        responses: {
+            /** @description Vai trò đã được cập nhật (hoặc không đổi) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Vai trò không hợp lệ / tự đổi vai trò của chính mình */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Chưa đăng nhập */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Không phải ADMIN */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Không tìm thấy tài khoản */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    UsersController_updateStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateUserStatusDto"];
+            };
+        };
+        responses: {
+            /** @description Trạng thái đã được cập nhật hoặc giữ nguyên */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Dữ liệu không hợp lệ hoặc tự khóa tài khoản */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Chưa đăng nhập */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Không có quyền ADMIN */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Không tìm thấy tài khoản */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Trạng thái hiện tại không hỗ trợ khóa hoặc mở khóa */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AddressesController_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AddressesController_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAddressDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AddressesController_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AddressesController_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateAddressDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AddressesController_setDefault: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ProductsController_list: {
+        parameters: {
+            query?: {
+                /** @description Tìm theo tên sản phẩm hoặc tên cửa hàng */
+                search?: string;
+                /** @description Danh mục (gồm cả danh mục con) */
+                categoryId?: string;
+                /** @description Một hoặc nhiều slug danh mục ngăn cách bằng dấu phẩy (OR), vd. nha-bep-xanh,do-gia-dung; gồm cả danh mục con */
+                categorySlug?: string;
+                shopId?: string;
+                /** @description Một hoặc nhiều slug cửa hàng ngăn cách bằng dấu phẩy (OR), vd. moc-living,tre-viet */
+                shopSlug?: string;
+                /** @description true: chỉ sản phẩm có ít nhất một chứng nhận APPROVED còn hạn (expires_at > hiện tại) */
+                hasGreenCert?: boolean;
+                sortBy?: "newest" | "favorite_desc" | "price_asc" | "price_desc";
+                page?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ProductsController_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ProductsController_toggleFavorite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ShopsController_publicList: {
+        parameters: {
+            query?: {
+                page?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ShopsController_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateShopDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopOwnerResponseDto"];
+                };
+            };
+        };
+    };
+    ShopsController_mine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnShopResponseDto"][];
+                };
+            };
+        };
+    };
+    ShopsController_pending: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopResponseDto"][];
+                };
+            };
+        };
+    };
+    ShopsController_publicDetail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                shopId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopResponseDto"];
+                };
+            };
+        };
+    };
+    ShopsController_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                shopId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateShopDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopOwnerResponseDto"];
+                };
+            };
+        };
+    };
+    ShopsController_review: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                shopId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewShopDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopOwnerResponseDto"];
+                };
+            };
+        };
+    };
+    CategoriesController_tree: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    CategoriesController_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateCategoryDto"];
+            };
+        };
+        responses: {
+            /** @description Tên trùng trong cùng cấp hoặc slug đã tồn tại */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    CategoriesController_manage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    CategoriesController_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Danh mục đang được tham chiếu */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    CategoriesController_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateCategoryDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    CertificationsController_listActive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    CertificationsController_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateCertificationTypeDto"];
+            };
+        };
+        responses: {
+            /** @description Tên hoặc mã tiêu chuẩn đã tồn tại */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    CertificationsController_listManaged: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    CertificationsController_download: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    CertificationsController_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Đang được sản phẩm tham chiếu — chỉ có thể ngưng sử dụng */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    CertificationsController_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateCertificationTypeDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    GreenCriteriaController_active: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    GreenCriteriaController_publish: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublishGreenCriteriaDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    GreenCriteriaController_versions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    GreenModerationController_queue: {
+        parameters: {
+            query?: {
+                page?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    GreenModerationController_listProducts: {
+        parameters: {
+            query?: {
+                page?: number;
+                limit?: number;
+                status?: "DRAFT" | "PENDING_REVIEW" | "ACTIVE" | "HIDDEN" | "SUSPENDED";
+                /** @description Tìm theo tên sản phẩm hoặc tên shop */
+                search?: string;
+                shopId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    GreenModerationController_dossier: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    GreenModerationController_reviewCertification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewGreenItemDto"];
+            };
+        };
+        responses: {
+            /** @description Hồ sơ đã được xử lý hoặc sản phẩm chưa gửi duyệt */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    GreenModerationController_reviewEvidence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewGreenEvidenceDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    GreenModerationController_reviewClaim: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewGreenClaimDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    GreenModerationController_complete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    GreenModerationController_suspend: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SuspendProductDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    GreenModerationController_restore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RestoreProductDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    GreenModerationController_expirySweep: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    SellerProductsController_list: {
+        parameters: {
+            query?: {
+                page?: number;
+                limit?: number;
+                status?: "DRAFT" | "PENDING_REVIEW" | "ACTIVE" | "HIDDEN" | "SUSPENDED";
+                /** @description Tìm theo tên sản phẩm hoặc tên shop */
+                search?: string;
+            };
+            header?: never;
+            path: {
+                shopId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    SellerProductsController_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                shopId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateProductDto"];
+            };
+        };
+        responses: {
+            /** @description Không phải chủ shop */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    SellerProductsController_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    SellerProductsController_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    SellerProductsController_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateProductDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    SellerProductsController_visibility: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProductVisibilityDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    SellerProductsController_submit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    SellerProductsController_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    SellerGreenDossierController_alerts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    SellerGreenDossierController_submitCertification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    certificationId: string;
+                    certificateNumber: string;
+                    /** Format: date */
+                    issuedAt: string;
+                    /** Format: date */
+                    expiresAt: string;
+                    documentUrl?: string;
+                    /**
+                     * Format: binary
+                     * @description Một tệp PDF tối đa 5 MiB
+                     */
+                    document?: string;
+                } & (unknown | unknown);
+                "multipart/form-data": {
+                    /** Format: uuid */
+                    certificationId: string;
+                    certificateNumber: string;
+                    /** Format: date */
+                    issuedAt: string;
+                    /** Format: date */
+                    expiresAt: string;
+                    documentUrl?: string;
+                    /**
+                     * Format: binary
+                     * @description Một tệp PDF tối đa 5 MiB
+                     */
+                    document?: string;
+                } & (unknown | unknown);
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    SellerGreenDossierController_withdrawCertification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    SellerGreenDossierController_submitEvidence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    criterionId: string;
+                    documentUrl?: string;
+                    /**
+                     * Format: binary
+                     * @description Một tệp PDF/JPEG/PNG/WebP tối đa 5 MiB
+                     */
+                    document?: string;
+                    description?: string;
+                    source?: string;
+                    /**
+                     * Format: date
+                     * @description Ngày bất kỳ; tương lai thì tính điểm công bố từ ngày đó
+                     */
+                    validFrom: string;
+                    /** Format: date */
+                    validTo: string;
+                } & (unknown | unknown);
+                "multipart/form-data": {
+                    /** Format: uuid */
+                    criterionId: string;
+                    documentUrl?: string;
+                    /**
+                     * Format: binary
+                     * @description Một tệp PDF/JPEG/PNG/WebP tối đa 5 MiB
+                     */
+                    document?: string;
+                    description?: string;
+                    source?: string;
+                    /**
+                     * Format: date
+                     * @description Ngày bất kỳ; tương lai thì tính điểm công bố từ ngày đó
+                     */
+                    validFrom: string;
+                    /** Format: date */
+                    validTo: string;
+                } & (unknown | unknown);
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    SellerGreenDossierController_withdrawEvidence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    SellerGreenDossierController_submitClaim: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    claimType: "RECYCLED" | "ORGANIC" | "LOW_CARBON";
+                    claimTitle: string;
+                    claimContent: string;
+                    /** @description Không gửi cùng tệp `document` */
+                    evidenceUrl?: string;
+                    /**
+                     * Format: binary
+                     * @description Một tệp PDF/JPEG/PNG/WebP tối đa 5 MiB
+                     */
+                    document?: string;
+                };
+                "multipart/form-data": {
+                    /** @enum {string} */
+                    claimType: "RECYCLED" | "ORGANIC" | "LOW_CARBON";
+                    claimTitle: string;
+                    claimContent: string;
+                    /** @description Không gửi cùng tệp `document` */
+                    evidenceUrl?: string;
+                    /**
+                     * Format: binary
+                     * @description Một tệp PDF/JPEG/PNG/WebP tối đa 5 MiB
+                     */
+                    document?: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    SellerGreenDossierController_updateClaim: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    claimType?: "RECYCLED" | "ORGANIC" | "LOW_CARBON";
+                    claimTitle?: string;
+                    claimContent?: string;
+                    /** @description Không gửi cùng tệp `document` */
+                    evidenceUrl?: string;
+                    /**
+                     * Format: binary
+                     * @description Một tệp PDF/JPEG/PNG/WebP tối đa 5 MiB
+                     */
+                    document?: string;
+                };
+                "multipart/form-data": {
+                    /** @enum {string} */
+                    claimType?: "RECYCLED" | "ORGANIC" | "LOW_CARBON";
+                    claimTitle?: string;
+                    claimContent?: string;
+                    /** @description Không gửi cùng tệp `document` */
+                    evidenceUrl?: string;
+                    /**
+                     * Format: binary
+                     * @description Một tệp PDF/JPEG/PNG/WebP tối đa 5 MiB
+                     */
+                    document?: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    SellerGreenDossierController_withdrawClaim: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    GreenDocumentsController_evidence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    GreenDocumentsController_claim: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ProductImageFilesController_upload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description Một ảnh JPEG/PNG/WebP tối đa 5 MiB
+                     */
+                    image: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ProductImageFilesController_read: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ShopApprovalController_list: {
+        parameters: {
+            query?: {
+                page?: number;
+                limit?: number;
+                status?: "PENDING" | "ACTIVE" | "SUSPENDED" | "REJECTED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ShopApprovalController_approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                shopId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Hồ sơ đã xử lý hoặc chủ shop chưa có vai trò Người bán */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ShopApprovalController_reject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                shopId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RejectShopDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    CartController_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    CartController_add: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddCartItemDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    CartController_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    CartController_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateCartItemDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    CheckoutController_addresses: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    CheckoutController_quote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuoteDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    CheckoutController_place: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckoutDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    OrdersController_list: {
+        parameters: {
+            query: {
+                page: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    OrdersController_manage: {
+        parameters: {
+            query?: {
+                page?: number;
+                limit?: number;
+                /** @description Mã GS-XXXXXXXX, UUID hoặc số điện thoại nhận hàng */
+                search?: string;
+                /** @description Tên shop tại thời điểm đặt hàng */
+                shop?: string;
+                status?: "AWAITING_PAYMENT" | "PROCESSING" | "SHIPPING" | "DELIVERY_ISSUE" | "COMPLETED" | "CANCELLED";
+                paymentStatus?: "PENDING" | "SUCCEEDED" | "FAILED" | "EXPIRED" | "CANCELLED" | "PENDING_MANUAL_RECONCILIATION";
+                /** @description Từ ngày (giờ Việt Nam) */
+                from?: string;
+                /** @description Đến hết ngày (giờ Việt Nam) */
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    OrdersController_managedDetail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    OrdersController_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    OrdersController_cancelOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CancelOrderDto"];
+            };
+        };
+        responses: {
+            /** @description Đã hủy toàn bộ đơn hàng */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Không tìm thấy đơn hàng của khách */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Đơn hàng không còn đủ điều kiện hủy toàn bộ */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    OrdersController_cancel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                subOrderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CancelOrderDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    PackagingController_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    PaymentsController_manage: {
+        parameters: {
+            query: {
+                page: number;
+                status: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    PaymentsController_reconcileCod: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    PaymentsController_vnpayUrl: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    PaymentsController_mockResult: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MockPaymentResultDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    RefundsController_list: {
+        parameters: {
+            query: {
+                page: number;
+                status: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    RefundsController_complete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompleteRefundDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    GreenPointsController_history: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+                type?: "EARN" | "SPEND" | "REFUND" | "REVOKE" | "ADJUST";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    GreenPointsController_activeRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    GreenPointsController_ruleHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    GreenPointsController_publishRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePointRuleDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    GreenPointsController_summary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    PromotionsController_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    PromotionsController_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePromotionDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    PromotionsController_forAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    PromotionsController_manage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    PromotionsController_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePromotionDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ShipmentsController_list: {
+        parameters: {
+            query: {
+                page: number;
+                status: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ShipmentsController_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                subOrderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateShipmentStatusDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ShipmentsController_dispatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                subOrderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ShipmentsController_fallbackToSimulation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                subOrderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FallbackToSimulationDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    CarbonController_factors: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ReportsController_overview: {
+        parameters: {
+            query: {
+                days: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
