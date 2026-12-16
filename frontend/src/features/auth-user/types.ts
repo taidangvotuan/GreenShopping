@@ -9,6 +9,8 @@ export interface AuthUser {
   fullName: string;
   email: string;
   phone: string | null;
+  /** GS-14: ngày sinh khai lúc đăng ký (YYYY-MM-DD); tài khoản không có ngày sinh → null. */
+  dateOfBirth: string | null;
   status: UserStatus;
   roles: RoleName[];
   permissions: string[];

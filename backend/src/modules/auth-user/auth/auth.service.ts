@@ -148,6 +148,8 @@ export class AuthService {
             email,
             phone,
             passwordHash,
+            // GS-14: ngày sinh lưu ở hồ sơ (DATE, đã kiểm YYYY-MM-DD có thật ở DTO), không còn ở nhật ký
+            dateOfBirth: new Date(`${dto.dateOfBirth}T00:00:00.000Z`),
             status: USER_STATUS.ACTIVE,
             roles: { create: { roleId: role.id } },
             greenPointAccount: { create: { balance: 0n } },
@@ -176,13 +178,10 @@ export class AuthService {
             action: AUDIT_ACTION.REGISTER,
             entityType: 'User',
             entityId: created.id,
-            // FIXME(schema): bảng `user` chưa có cột date_of_birth → tạm lưu ngày sinh trong audit log.
-            // Cần migration bổ sung cột `user.date_of_birth DATE` rồi chuyển sang lưu ở bảng user.
             newValue: {
               email,
               phone,
               fullName: dto.fullName,
-              dateOfBirth: dto.dateOfBirth,
               roles: [roleName],
             },
             note: this.formatMeta(meta),
@@ -412,6 +411,7 @@ export class AuthService {
       fullName: user.fullName,
       email: user.email,
       phone: user.phone,
+      dateOfBirth: user.dateOfBirth ? user.dateOfBirth.toISOString().slice(0, 10) : null,
       status: user.status,
       roles,
       permissions,

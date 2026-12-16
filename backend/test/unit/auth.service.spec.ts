@@ -113,6 +113,20 @@ describe('AuthService.register', () => {
     expect(user.roles).toEqual(['CUSTOMER']);
   });
 
+  it('GS-14: ngày sinh lưu vào hồ sơ user, không ghi vào nhật ký REGISTER', async () => {
+    const { service, prisma, tx } = setup();
+    prisma.user.findFirst.mockResolvedValue(null);
+    prisma.role.findUnique.mockResolvedValue({ id: 'role-customer', name: 'CUSTOMER' });
+    tx.user.create.mockImplementation(({ data }: { data: { passwordHash: string } }) =>
+      Promise.resolve(userRow(data.passwordHash)),
+    );
+
+    await service.register(registerDto, {});
+
+    expect(tx.user.create.mock.calls[0][0].data.dateOfBirth).toEqual(new Date('2000-01-31T00:00:00.000Z'));
+    expect(tx.auditLog.create.mock.calls[0][0].data.newValue).not.toHaveProperty('dateOfBirth');
+  });
+
   it('báo lỗi cấu hình (500) khi CSDL chưa có role CUSTOMER — không rơi về role khác', async () => {
     const { service, prisma, tx } = setup();
     prisma.user.findFirst.mockResolvedValue(null);

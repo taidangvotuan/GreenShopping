@@ -1660,6 +1660,12 @@ export interface components {
             fullName: string;
             email: string;
             phone: string | null;
+            /**
+             * Format: date
+             * @description GS-14: ngày sinh khai lúc đăng ký, chỉ trả cho chính chủ; tài khoản không có ngày sinh → null.
+             * @example 2000-01-31
+             */
+            dateOfBirth: string | null;
             /** @enum {string} */
             status: "ACTIVE" | "INACTIVE" | "LOCKED" | "PENDING";
             /**

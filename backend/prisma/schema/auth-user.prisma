@@ -16,6 +16,8 @@ model User {
   passwordHash String    @map("password_hash") @db.VarChar(255)
   // DL-01: SĐT là định danh đăng nhập → UNIQUE (MySQL cho phép nhiều NULL). Lưu dạng chuẩn hóa 0xxxxxxxxx.
   phone        String?   @unique @db.VarChar(20)
+  // GS-14: ngày sinh khai lúc đăng ký (chỉ trả cho chính chủ); tài khoản cũ chép từ nhật ký REGISTER
+  dateOfBirth  DateTime? @map("date_of_birth") @db.Date
   status       String    @default("ACTIVE") @db.VarChar(30)
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamp(0)
   updatedAt    DateTime? @updatedAt @map("updated_at") @db.Timestamp(0)

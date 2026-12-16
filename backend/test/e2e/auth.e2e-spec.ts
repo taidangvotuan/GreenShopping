@@ -7,6 +7,8 @@
  * không phụ thuộc dữ liệu seed tài khoản mẫu.
  */
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
@@ -376,6 +378,21 @@ describe('Auth & RBAC (e2e)', () => {
       expect(res.body.data.email).toBe(customer.email);
     });
 
+    it('GS-14: ngày sinh khai lúc đăng ký lưu ở hồ sơ, trả cho chính chủ; nhật ký REGISTER không còn ngày sinh', async () => {
+      const auth = { Authorization: `Bearer ${customerToken}` };
+      const me = await request(app.getHttpServer()).get('/api/auth/me').set(auth).expect(200);
+      expect(me.body.data.dateOfBirth).toBe(customer.dateOfBirth);
+      const renamed = await request(app.getHttpServer()).patch('/api/users/me').set(auth).send({ fullName: 'Nguyễn Văn E2E' }).expect(200);
+      expect(renamed.body.data.dateOfBirth).toBe(customer.dateOfBirth);
+
+      const [stored] = await prisma.$queryRaw<{ id: string; dob: string | null }[]>`
+        SELECT user_id AS id, DATE_FORMAT(date_of_birth, '%Y-%m-%d') AS dob FROM user WHERE email = ${customer.email}`;
+      expect(stored.dob).toBe(customer.dateOfBirth);
+      const audit = await prisma.auditLog.findFirstOrThrow({ where: { entityId: stored.id, action: 'REGISTER' } });
+      expect(audit.newValue).not.toHaveProperty('dateOfBirth');
+      expect(JSON.stringify(audit)).not.toContain(customer.dateOfBirth);
+    });
+
     it('Green Coins chỉ đọc số dư của khách hàng đang đăng nhập', async () => {
       const otherCustomer = await createUserDirect('CUSTOMER');
       const otherToken = (await login(otherCustomer.email, STRONG_PASSWORD).expect(200)).body.data.access_token;
@@ -719,6 +736,60 @@ describe('Auth & RBAC (e2e)', () => {
 
     it('401 — logout khi chưa đăng nhập', async () => {
       await request(app.getHttpServer()).post('/api/auth/logout').expect(401);
+    });
+  });
+
+  // ------------------------------------------------------------------
+  describe('GS-14: migration chuyển ngày sinh từ nhật ký REGISTER sang hồ sơ', () => {
+    it('chép ngày sinh sang user.date_of_birth rồi xóa khỏi audit; tài khoản không có ngày sinh giữ NULL; chạy lại không đổi', async () => {
+      const legacy = await createUserDirect('CUSTOMER');
+      const withoutDob = await createUserDirect('CUSTOMER');
+      const register = (user: { id: string; email: string }, extra: Record<string, string>) =>
+        prisma.auditLog.create({
+          data: {
+            actorUserId: user.id,
+            action: 'REGISTER',
+            entityType: 'User',
+            entityId: user.id,
+            newValue: { email: user.email, ...extra, roles: ['CUSTOMER'] },
+          },
+        });
+      await register(legacy, { dateOfBirth: '1999-12-31' });
+      await register(withoutDob, {});
+
+      const sql = readFileSync(
+        join(__dirname, '../../prisma/migrations/20261216090000_user_date_of_birth/migration.sql'),
+        'utf8',
+      );
+      // Cột đã có trên DB test (migrate deploy); chỉ chạy lại phần dữ liệu, hai lần.
+      const statements = sql
+        .replace(/^--.*$/gm, '')
+        .split(';')
+        .map((part) => part.trim())
+        .filter((part) => part && !/^ALTER TABLE/i.test(part));
+      expect(statements).toHaveLength(2);
+      // Giả lập dữ liệu trước migration: tài khoản cũ chưa có ngày sinh trong hồ sơ
+      await prisma.$executeRaw`UPDATE user SET date_of_birth = NULL WHERE user_id IN (${legacy.id}, ${withoutDob.id})`;
+      for (let run = 0; run < 2; run++) {
+        for (const statement of statements) await prisma.$executeRawUnsafe(statement);
+      }
+
+      const dob = async (id: string) =>
+        (
+          await prisma.$queryRaw<{ dob: string | null }[]>`
+            SELECT DATE_FORMAT(date_of_birth, '%Y-%m-%d') AS dob FROM user WHERE user_id = ${id}`
+        )[0].dob;
+      expect(await dob(legacy.id)).toBe('1999-12-31');
+      expect(await dob(withoutDob.id)).toBeNull();
+      const audits = await prisma.auditLog.findMany({
+        where: { entityId: { in: [legacy.id, withoutDob.id] }, action: 'REGISTER' },
+      });
+      expect(audits.map((audit) => audit.newValue)).toEqual(
+        expect.arrayContaining([
+          { email: legacy.email, roles: ['CUSTOMER'] },
+          { email: withoutDob.email, roles: ['CUSTOMER'] },
+        ]),
+      );
     });
   });
 });
