@@ -29,14 +29,18 @@ export const paymentLabels: Record<PaymentStatus, string> = {
   PENDING_MANUAL_RECONCILIATION: 'Chờ đối soát',
 };
 
-type PaymentState = Pick<PaymentSummary, 'method' | 'status' | 'codReconciledAt'>;
+type PaymentState = Pick<PaymentSummary, 'method' | 'status' | 'codReconciledAt'> &
+  Partial<Pick<PaymentSummary, 'amount'>>;
+
+/** COD-01: số còn phải thu của giao dịch (giảm khi hủy đơn con) đúng hơn tổng ban đầu của đơn. */
+const dueAmount = (payment: PaymentState, amount: number | string) => Number(payment.amount ?? amount);
 
 export function paymentDisplayStatus(payment: PaymentState, amount: number | string): PaymentStatus {
   // Older COD orders could be marked SUCCEEDED solely on delivery.
   if (
     payment.method === 'COD' &&
     payment.status === 'SUCCEEDED' &&
-    Number(amount) > 0 &&
+    dueAmount(payment, amount) > 0 &&
     !payment.codReconciledAt
   ) {
     return 'PENDING_MANUAL_RECONCILIATION';
@@ -47,7 +51,9 @@ export function paymentDisplayStatus(payment: PaymentState, amount: number | str
 export function paymentStatusLabel(payment: PaymentState, amount: number | string) {
   const status = paymentDisplayStatus(payment, amount);
   if (payment.method === 'COD') {
-    if (status === 'SUCCEEDED') return Number(amount) === 0 ? 'Không cần thu COD' : 'Đã đối soát COD';
+    if (status === 'SUCCEEDED') {
+      return dueAmount(payment, amount) === 0 ? 'Không cần thu COD' : 'Đã đối soát COD';
+    }
     if (status === 'PENDING') return 'Thu tiền khi nhận hàng';
   }
   return paymentLabels[status];

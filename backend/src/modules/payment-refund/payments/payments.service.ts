@@ -9,6 +9,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import {
   Prisma,
+  type LateVnpayResolution,
   type Payment,
   type PaymentStatus,
 } from '../../../generated/prisma/client';
@@ -22,6 +23,8 @@ import {
 } from './vnpay-sandbox.adapter';
 
 export const PAYMENT_WINDOW_MS = 15 * 60_000;
+/** GS-06: người đã ghi nhận xử lý ca VNPAY xác nhận muộn, trả kèm giao dịch cho màn quản trị. */
+const lateResolverInclude = { lateResolvedBy: { select: { id: true, fullName: true } } } as const;
 export const VNPAY_NOTIFICATION_GRACE_MS = 5 * 60_000;
 export type MockPaymentOutcome = 'SUCCEEDED' | 'FAILED' | 'CANCELLED';
 type OnlinePaymentOutcome = MockPaymentOutcome | 'EXPIRED';
@@ -346,6 +349,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
             },
           },
           events: { select: { id: true, status: true, createdAt: true }, orderBy: { id: 'asc' } },
+          ...lateResolverInclude,
         },
       }),
       this.db.payment.count({ where }),
@@ -418,6 +422,66 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
           },
         });
         return reconciled;
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+    );
+  }
+
+  /**
+   * GS-06: Admin ghi nhận đã xử lý ca VNPAY báo thành công sau khi đơn đã hết hạn / bị hủy (đã hoàn kho, hoàn
+   * điểm). Chỉ lưu kết quả, ghi chú, người và thời điểm; payment và đơn giữ nguyên trạng thái, không tự giao lại.
+   * Gọi lại với cùng kết quả → trả bản ghi cũ, không ghi nhật ký lần hai; đổi kết quả sau khi đã đóng → 409.
+   */
+  resolveLateVnpay(
+    orderId: string,
+    actorUserId: string,
+    input: { result: LateVnpayResolution; note: string },
+  ) {
+    return this.db.$transaction(
+      async (db) => {
+        // Khóa đơn tổng như đối soát COD: hai Admin bấm cùng lúc thì người sau thấy kết quả của người trước.
+        await db.$queryRaw`SELECT master_order_id FROM master_order WHERE master_order_id = ${orderId} FOR UPDATE`;
+        const payment = await db.payment.findUnique({ where: { masterOrderId: orderId } });
+        if (!payment || payment.method !== 'VNPAY') {
+          throw new NotFoundException('Không tìm thấy giao dịch VNPAY của đơn hàng.');
+        }
+        if (!payment.vnpayTransactionNo || payment.status === 'SUCCEEDED') {
+          throw new ConflictException('Giao dịch này không có xác nhận VNPAY đến muộn cần xử lý.');
+        }
+        if (payment.lateResolution) {
+          if (payment.lateResolution !== input.result) {
+            throw new ConflictException('Ca VNPAY xác nhận muộn này đã được ghi nhận với kết quả khác.');
+          }
+          return db.payment.findUniqueOrThrow({ where: { id: payment.id }, include: lateResolverInclude });
+        }
+
+        const resolved = await db.payment.update({
+          where: { id: payment.id },
+          data: {
+            lateResolution: input.result,
+            lateResolutionNote: input.note,
+            lateResolvedById: actorUserId,
+            lateResolvedAt: new Date(),
+          },
+          include: lateResolverInclude,
+        });
+        await db.auditLog.create({
+          data: {
+            actorUserId,
+            action: 'VNPAY_LATE_RESOLVED',
+            entityType: 'PAYMENT',
+            entityId: payment.id,
+            oldValue: { status: payment.status, lateResolution: null },
+            newValue: {
+              status: payment.status,
+              lateResolution: input.result,
+              vnpayTransactionNo: payment.vnpayTransactionNo,
+              amount: payment.amount.toString(),
+            },
+            note: input.note,
+          },
+        });
+        return resolved;
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
     );

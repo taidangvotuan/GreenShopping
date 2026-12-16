@@ -15,12 +15,17 @@ import {
   Req,
   Res,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiExcludeEndpoint, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiExcludeEndpoint, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { Public } from '../../../common/decorators/public.decorator';
 import { Roles } from '../../../common/decorators/roles.decorator';
 import { PaymentStatus } from '../../../generated/prisma/client';
+import {
+  LateVnpayPaymentPageResponseDto,
+  LateVnpayPaymentResponseDto,
+  ResolveLateVnpayDto,
+} from './dto/late-vnpay-resolution.dto';
 import { MockPaymentResultDto } from './dto/payment-callback.dto';
 import { MOCK_PAYMENT_DISABLED_MESSAGE, PaymentsService } from './payments.service';
 
@@ -32,6 +37,7 @@ export class PaymentsController {
 
   @Roles('ADMIN')
   @Get('manage')
+  @ApiOkResponse({ type: LateVnpayPaymentPageResponseDto })
   manage(
     @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number,
     @Query('status', new ParseEnumPipe(PaymentStatus, { optional: true })) status?: PaymentStatus,
@@ -47,6 +53,19 @@ export class PaymentsController {
     @Param('orderId', ParseUUIDPipe) orderId: string,
   ) {
     return this.service.reconcileCod(orderId, adminId);
+  }
+
+  /** GS-06: ghi nhận đã xử lý ca VNPAY báo thành công sau khi đơn hết hạn / bị hủy. */
+  @Roles('ADMIN')
+  @Post(':orderId/late-vnpay-resolution')
+  @HttpCode(200)
+  @ApiOkResponse({ type: LateVnpayPaymentResponseDto })
+  resolveLateVnpay(
+    @CurrentUser('userId') adminId: string,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+    @Body() input: ResolveLateVnpayDto,
+  ) {
+    return this.service.resolveLateVnpay(orderId, adminId, input);
   }
 
   @Roles('CUSTOMER')

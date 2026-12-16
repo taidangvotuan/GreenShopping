@@ -6,6 +6,14 @@ export class AuthUserDto {
   @ApiProperty() fullName: string;
   @ApiProperty() email: string;
   @ApiProperty({ nullable: true, type: String }) phone: string | null;
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    format: 'date',
+    example: '2000-01-31',
+    description: 'GS-14: ngày sinh khai lúc đăng ký, chỉ trả cho chính chủ; tài khoản không có ngày sinh → null.',
+  })
+  dateOfBirth: string | null;
   @ApiProperty({ enum: ['ACTIVE', 'INACTIVE', 'LOCKED', 'PENDING'] }) status: string;
   @ApiProperty({ type: [String], example: ['CUSTOMER'] }) roles: string[];
   @ApiProperty({ type: [String], example: ['product:read'] }) permissions: string[];

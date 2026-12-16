@@ -166,6 +166,8 @@ export interface CheckoutInput extends QuoteInput {
 export interface PaymentSummary {
   method: PaymentMethod;
   status: PaymentStatus;
+  /** Số tiền hiện hành. COD: số còn phải thu, đã trừ đơn con bị hủy; tổng ban đầu là grandTotal của đơn (GS-02). */
+  amount: string;
   expiresAt: string | null;
   resolvedAt: string | null;
   codReconciledAt: string | null;
@@ -197,6 +199,8 @@ export interface ShipmentTracking {
   provider: ShipmentProvider | null;
   dispatchStatus: DispatchStatus | null;
   dispatchStartedAt: string | null;
+  /** GS-07: mốc tiến độ mới nhất của hãng (Ahamove), kể cả tin không đổi trạng thái nội bộ. */
+  providerStatusAt: string | null;
   createdAt: string;
 }
 
@@ -243,6 +247,8 @@ export interface SubOrder extends Totals {
   shippingMethod: ShippingMethod;
   /** UC-12: số lần giao thất bại (tối đa 2). */
   attemptCount: number;
+  /** Bao bì đã chọn lúc đặt; checkout thử lại dùng để khôi phục lựa chọn (GS-05). */
+  packagingOptionId: string | null;
   packagingOption: PackagingSummary | null;
   carbonMetric: (CarbonEstimate & { createdAt: string }) | null;
   refund: RefundSummary | null;
@@ -306,7 +312,17 @@ export interface ManagedRefund extends RefundSummary {
   processedBy: { fullName: string; email: string } | null;
 }
 
-export interface ManagedPayment extends PaymentSummary {
+/** GS-06: kết quả Admin ghi nhận cho ca VNPAY báo thành công sau khi đơn đã hết hạn / bị hủy. */
+export type LateVnpayResolution = 'REFUNDED' | 'NOT_CHARGED';
+
+export interface LateVnpayResolutionInfo {
+  lateResolution: LateVnpayResolution | null;
+  lateResolutionNote: string | null;
+  lateResolvedAt: string | null;
+  lateResolvedBy: { id: string; fullName: string } | null;
+}
+
+export interface ManagedPayment extends PaymentSummary, LateVnpayResolutionInfo {
   id: string;
   amount: string;
   createdAt: string;

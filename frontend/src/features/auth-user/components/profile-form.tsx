@@ -7,6 +7,7 @@ import { ErrorMessage } from '../../../shared/components/feedback/error-message'
 import { Button } from '../../../shared/components/ui/button';
 import { Input } from '../../../shared/components/ui/input';
 import { ShopIcon } from '../../../shared/components/ui/shop-icon';
+import { formatDateOnly } from '../../../shared/utils/date.util';
 import { currentUserQueryKey, useCurrentUser } from '../hooks/use-current-user';
 import { userApi } from '../services/user-api';
 import type { AuthUser } from '../types';
@@ -118,6 +119,14 @@ function ProfileForm({ user }: { user: AuthUser }) {
         <Input
           label="Số điện thoại"
           value={user.phone ?? ''}
+          placeholder="Chưa cập nhật"
+          readOnly
+          className="bg-gray-50"
+        />
+        {/* GS-14: ngày sinh khai lúc đăng ký, chỉ chính chủ xem được */}
+        <Input
+          label="Ngày sinh"
+          value={user.dateOfBirth ? formatDateOnly(user.dateOfBirth) : ''}
           placeholder="Chưa cập nhật"
           readOnly
           className="bg-gray-50"

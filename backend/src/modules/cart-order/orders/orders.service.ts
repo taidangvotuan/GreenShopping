@@ -7,8 +7,9 @@ import { trackingSelect } from '../../shipment-carbon/shipments/shipments.servic
 import { escapeLike } from '../../shop-product/products/product-search.service';
 import type { OrderFilterDto } from './dto/order-filter.dto';
 
+// GS-02: amount là số hiện hành (COD đã trừ các đơn con bị hủy); grandTotal của đơn vẫn là tổng ban đầu.
 const paymentSummary = {
-  method: true, status: true, expiresAt: true, resolvedAt: true, codReconciledAt: true,
+  method: true, status: true, amount: true, expiresAt: true, resolvedAt: true, codReconciledAt: true,
 } as const;
 const subOrderDetail = {
   shipment: { select: trackingSelect },

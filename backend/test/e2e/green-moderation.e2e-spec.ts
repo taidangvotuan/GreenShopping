@@ -739,6 +739,78 @@ describe('Kiểm duyệt xanh & quản lý danh mục — luồng khép kín (e2
     });
   });
 
+  // ------------------------------------------------------------------ GS-11
+  describe('GS-11 — hai Staff duyệt đồng thời hai hồ sơ cuối của cùng sản phẩm', () => {
+    /** Số yêu cầu đang chờ khóa dòng product (SELECT … FOR UPDATE còn chạy), không tính phiên đang hỏi. */
+    async function productLockWaiters() {
+      const [row] = await db.$queryRaw<{ waiting: bigint | number }[]>`
+        SELECT COUNT(*) AS waiting FROM information_schema.PROCESSLIST
+        WHERE ID <> CONNECTION_ID() AND INFO LIKE '%FROM product WHERE product_id%FOR UPDATE%'`;
+      return Number(row.waiting);
+    }
+
+    it('cả hai cùng đọc hồ sơ trước khi có khóa: sau commit còn 0 hồ sơ chờ, sản phẩm ACTIVE, đúng một GreenEvaluation', async () => {
+      const created = await api('post', `/seller/shops/${shopId}/products`, seller)
+        .send({
+          name: `Bình giữ nhiệt duyệt song song ${run}`,
+          description: 'Sản phẩm cho ca duyệt đồng thời.',
+          price: 150000,
+          stock: 5,
+          categoryId: childCategoryId,
+          images: ['/shopping/lunchbox.png'],
+        })
+        .expect(201);
+      const racedId = created.body.data.id as string;
+      const evidenceId = (
+        await api('post', `/seller/products/${racedId}/evidences`, seller)
+          .send({ criterionId: criterion.MATERIAL, documentUrl: 'https://example.com/race.pdf', validFrom: vnDate(0), validTo: dateOnly(200) })
+          .expect(201)
+      ).body.data.id as string;
+      const claimId = (
+        await api('post', `/seller/products/${racedId}/claims`, seller)
+          .send({
+            claimType: 'RECYCLED',
+            claimTitle: 'Vỏ bình thép tái chế',
+            claimContent: 'Vỏ bình làm từ thép không gỉ tái chế sau tiêu dùng.',
+          })
+          .expect(201)
+      ).body.data.id as string;
+      await api('post', `/seller/products/${racedId}/submit`, seller).expect(200);
+      const secondStaff = (await fixtureUser('STAFF')).token;
+
+      // Một phiên khác giữ khóa sản phẩm: hai yêu cầu duyệt cùng đọc hồ sơ (mở snapshot) rồi cùng chờ khóa. Nhả khóa
+      // khi thấy đủ hai yêu cầu đang chờ → thứ tự xấu nhất được ép, không phụ thuộc may rủi.
+      let reviews: Promise<request.Response>[] = [];
+      await db.$transaction(
+        async (tx) => {
+          await tx.$queryRaw`SELECT product_id FROM product WHERE product_id = ${racedId} FOR UPDATE`;
+          reviews = [
+            api('patch', `/green-moderation/evidences/${evidenceId}`, staff).send({ decision: 'APPROVED' }).then((res) => res),
+            api('patch', `/green-moderation/claims/${claimId}`, secondStaff).send({ decision: 'APPROVED' }).then((res) => res),
+          ];
+          const deadline = Date.now() + 10_000;
+          while ((await productLockWaiters()) < 2) {
+            if (Date.now() > deadline) throw new Error('Hai yêu cầu duyệt chưa cùng chờ khóa sản phẩm');
+            await new Promise((resolve) => setTimeout(resolve, 50));
+          }
+        },
+        { timeout: 20_000 },
+      );
+      const responses = await Promise.all(reviews);
+      expect(responses.map((res) => res.status)).toEqual([200, 200]);
+      const rounds = responses.map((res) => res.body.data.round as { completed: boolean; remaining: number });
+      expect(rounds.filter((round) => round.completed)).toHaveLength(1);
+
+      const pending = await Promise.all([
+        db.productGreenEvidence.count({ where: { productId: racedId, verificationStatus: 'PENDING' } }),
+        db.greenClaim.count({ where: { productId: racedId, status: 'PENDING' } }),
+      ]);
+      expect(pending).toEqual([0, 0]);
+      expect((await db.product.findUniqueOrThrow({ where: { id: racedId } })).status).toBe('ACTIVE');
+      expect(await db.greenEvaluation.count({ where: { productId: racedId } })).toBe(1);
+    });
+  });
+
   // ------------------------------------------------------------------ Ảnh sản phẩm tải lên từ máy
   describe('UC-11 — ảnh sản phẩm tải lên từ máy (công khai)', () => {
     const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64, 7)]);

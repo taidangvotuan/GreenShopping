@@ -6,6 +6,7 @@ import { useState, type ReactNode } from 'react';
 import { ErrorMessage } from '../../../shared/components/feedback/error-message';
 import { Button } from '../../../shared/components/ui/button';
 import { Textarea } from '../../../shared/components/ui/textarea';
+import { greenPointKey } from '../../green-coins/services/green-point-api';
 import { promotionsKey } from '../../promotion/services/promotion-api';
 import { quoteKey } from '../services/checkout-api';
 import { orderApi, ordersKey } from '../services/order-api';
@@ -80,7 +81,7 @@ function OrderCancelAction({
         cache.invalidateQueries({ queryKey: ordersKey }),
         cache.invalidateQueries({ queryKey: quoteKey }),
         cache.invalidateQueries({ queryKey: promotionsKey }),
-        cache.invalidateQueries({ queryKey: ['green-coins'] }),
+        cache.invalidateQueries({ queryKey: greenPointKey }),
         cache.invalidateQueries({ queryKey: ['products'] }),
       ]),
   });

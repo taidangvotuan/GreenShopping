@@ -1,4 +1,6 @@
 import { createHmac, randomInt, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { jest } from '@jest/globals';
 import { InternalServerErrorException, type INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -267,6 +269,77 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
       expect((await db.product.findUniqueOrThrow({ where: { id: primaryProduct } })).stock).toBe(stock);
       expect((await api('get', '/cart', otherCustomer).expect(200)).body.data)
         .toEqual([expect.objectContaining({ productId: primaryProduct })]);
+    });
+
+    describe('GS-06: Admin ghi nhận đã xử lý ca VNPAY xác nhận muộn', () => {
+      const resolveLate = (orderId: string, token: string, body: object) =>
+        api('post', `/payments/${orderId}/late-vnpay-resolution`, token).send(body);
+
+      // Đơn VNPAY bị hủy / hết hạn giữ lại giỏ: dọn để mỗi lần đặt chỉ có đúng một sản phẩm.
+      beforeEach(async () => {
+        const items = (await api('get', '/cart', otherCustomer).expect(200)).body.data as { id: string }[];
+        for (const item of items) await api('delete', `/cart/items/${item.id}`, otherCustomer).expect(200);
+      });
+
+      it('sự kiện sandbox đến sau khi đơn hết hạn → Admin xác nhận, mở lại trang thấy đã xử lý; gửi lại sự kiện không mở lại vụ việc', async () => {
+        const reviewer = await createUser('ADMIN');
+        const orderId = await placeVnpay();
+        // Đơn đã quá hạn thanh toán, kể cả thời gian chờ thông báo của VNPAY.
+        await db.payment.update({
+          where: { masterOrderId: orderId },
+          data: { expiresAt: new Date(Date.now() - 24 * 60 * 60 * 1000) },
+        });
+        const late = signedCallback(orderId);
+        expect((await api('get', ipn).query(late).expect(200)).body.RspCode).toBe('02');
+        const listed = async () => {
+          const { body } = await api('get', '/payments/manage?status=EXPIRED', reviewer.token).expect(200);
+          return body.data.items.find((payment: { masterOrderId: string }) => payment.masterOrderId === orderId);
+        };
+        expect(await listed()).toMatchObject({
+          status: 'EXPIRED',
+          vnpayTransactionNo: late.vnp_TransactionNo,
+          lateResolution: null,
+          lateResolvedBy: null,
+        });
+
+        const refunded = { result: 'REFUNDED', note: '  Đã hoàn tiền tại cổng VNPAY, mã HT-001  ' };
+        await resolveLate(orderId, staff, refunded).expect(403);
+        await resolveLate(orderId, otherCustomer, refunded).expect(403);
+        await resolveLate(orderId, reviewer.token, { result: 'REFUNDED' }).expect(400);
+        await resolveLate(orderId, reviewer.token, { result: 'REFUNDED', note: '   ' }).expect(400);
+        await resolveLate(orderId, reviewer.token, { result: 'PAID_AGAIN', note: 'Thử' }).expect(400);
+        const saved = (await resolveLate(orderId, reviewer.token, refunded).expect(200)).body.data;
+        const closed = {
+          status: 'EXPIRED',
+          lateResolution: 'REFUNDED',
+          lateResolutionNote: 'Đã hoàn tiền tại cổng VNPAY, mã HT-001',
+          lateResolvedAt: expect.any(String),
+          lateResolvedBy: { id: reviewer.id, fullName: 'E2E ADMIN' },
+        };
+        expect(saved).toMatchObject(closed);
+
+        // Mở lại trang: vụ việc đã đóng; đơn vẫn hết hạn, không tự giao lại.
+        expect(await listed()).toMatchObject(closed);
+        expect((await api('get', `/orders/${orderId}`, otherCustomer).expect(200)).body.data)
+          .toMatchObject({ status: 'CANCELLED', payment: { status: 'EXPIRED' } });
+
+        // VNPAY gửi lại đúng sự kiện đó: vụ việc không mở lại, không ghi nhật ký lần hai.
+        expect((await api('get', ipn).query(late).expect(200)).body.RspCode).toBe('02');
+        expect(await listed()).toMatchObject(closed);
+        // Bấm lại cùng kết quả → trả bản ghi cũ; đổi kết quả sau khi đã đóng → 409.
+        expect((await resolveLate(orderId, reviewer.token, refunded).expect(200)).body.data).toMatchObject(closed);
+        await resolveLate(orderId, reviewer.token, { result: 'NOT_CHARGED', note: 'Đổi ý' }).expect(409);
+        const audits = (action: string) => db.auditLog.count({ where: { action, entityId: saved.id } });
+        expect(await audits('VNPAY_LATE_SUCCESS')).toBe(1);
+        expect(await audits('VNPAY_LATE_RESOLVED')).toBe(1);
+      });
+
+      it('chỉ ca VNPAY xác nhận muộn mới ghi nhận được: thanh toán thành công bình thường → 409, đơn không tồn tại → 404', async () => {
+        const orderId = await placeVnpay();
+        expect((await api('get', ipn).query(signedCallback(orderId)).expect(200)).body.RspCode).toBe('00');
+        await resolveLate(orderId, admin, { result: 'NOT_CHARGED', note: 'Thử' }).expect(409);
+        await resolveLate(randomUUID(), admin, { result: 'NOT_CHARGED', note: 'Thử' }).expect(404);
+      });
     });
   });
 
@@ -1200,6 +1273,10 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
       await db.orderStatusEvent.updateMany({
         where: { subOrderId }, data: { createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000) },
       });
+      // GS-07: im lặng 2 giờ nghĩa là mốc của hãng (pickup_time) cũng đã cũ 2 giờ.
+      await db.shipment.update({
+        where: { subOrderId }, data: { providerStatusAt: new Date(Date.now() - 2 * 60 * 60 * 1000) },
+      });
       const moved = await fallback('Tài xế không cập nhật').expect(200);
       expect(moved.body.data).toMatchObject({
         status: 'IN_TRANSIT',
@@ -1256,6 +1333,50 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
         status: 'COMPLETED',
         payment: { status: 'PENDING_MANUAL_RECONCILIATION' },
       });
+    });
+
+    it('GS-07: READY 10:00, Ahamove ACCEPTED 10:55 → 11:00 chưa được chuyển giao mô phỏng, tin trùng/cũ không dời mốc', async () => {
+      const { buyer, orderId, subOrderId } = await placeOrder();
+      const carrierId = `AHG${run.replace(/-/g, '').toUpperCase()}`;
+      adapter.createOrder.mockResolvedValueOnce({
+        orderId: carrierId, trackingNumber: subOrderId, trackingUrl: null,
+      });
+      await api('patch', `/shipments/${subOrderId}/status`, seller)
+        .send({ expectedStatus: 'PROCESSING', status: 'READY' })
+        .expect(200);
+      // "Bây giờ" là 11:00: người bán xác nhận READY lúc 10:00 (60 phút trước), Ahamove nhận đơn lúc 10:55.
+      const now = Date.now();
+      const minutesAgo = (minutes: number) => new Date(now - minutes * 60_000);
+      const seconds = (date: Date) => Math.floor(date.getTime() / 1000);
+      await db.orderStatusEvent.updateMany({ where: { subOrderId }, data: { createdAt: minutesAgo(60) } });
+      await db.shipment.update({ where: { subOrderId }, data: { createdAt: minutesAgo(60) } });
+      const historyBefore = await db.orderStatusEvent.count({ where: { subOrderId } });
+
+      const accepted = { _id: carrierId, status: 'ACCEPTED', accept_time: seconds(minutesAgo(5)) };
+      await sendCallback(accepted).expect(200);
+      await sendCallback(accepted).expect(200);
+      await sendCallback({ _id: carrierId, status: 'ASSIGNING', create_time: seconds(minutesAgo(59)) }).expect(200);
+
+      const fallback = () =>
+        api('post', `/shipments/${subOrderId}/fallback-simulation`, staff).send({ note: 'Ahamove im lặng' });
+      await fallback().expect(409);
+      // Mốc của hãng là lần ACCEPTED (tin trùng và tin cũ không dời mốc); trạng thái và nhật ký nội bộ giữ nguyên.
+      const acceptedAt = new Date(seconds(minutesAgo(5)) * 1000);
+      expect(await db.shipment.findUniqueOrThrow({ where: { subOrderId } })).toMatchObject({
+        provider: 'AHAMOVE_STAGING', providerStatusAt: acceptedAt,
+      });
+      expect(await db.orderStatusEvent.count({ where: { subOrderId } })).toBe(historyBefore);
+      // API trả mốc này cho giao diện.
+      const detail = (await api('get', `/orders/${orderId}`, buyer.token).expect(200)).body.data;
+      expect(detail.subOrders[0]).toMatchObject({
+        status: 'READY',
+        shipment: { provider: 'AHAMOVE_STAGING', providerStatusAt: acceptedAt.toISOString() },
+      });
+
+      // Hãng im lặng đủ 1 giờ kể từ ACCEPTED (tương đương 11:55) → được chuyển.
+      await db.shipment.update({ where: { subOrderId }, data: { providerStatusAt: minutesAgo(60) } });
+      const moved = await fallback().expect(200);
+      expect(moved.body.data).toMatchObject({ status: 'READY', shipment: { provider: 'SIMULATION' } });
     });
   });
 
@@ -1737,6 +1858,314 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
         status: 'COMPLETED',
       });
       expect(await db.auditLog.count({ where: { action: 'REFUND_COMPLETED', entityId: refund.id } })).toBe(1);
+    });
+  });
+
+  describe('GS-01: Seller sửa sản phẩm đang bán không làm tồn kho tăng lại', () => {
+    let productId: string;
+    const edit = (body: Record<string, unknown>) => api('patch', `/seller/products/${productId}`, seller).send(body);
+    const state = () =>
+      db.product.findUniqueOrThrow({ where: { id: productId }, select: { stock: true, description: true } });
+    const updates = () => db.auditLog.count({ where: { entityId: productId, action: 'PRODUCT_UPDATE' } });
+
+    beforeAll(async () => {
+      // Seller mở form khi tồn 10, rồi khách đặt 2 (COD) nên kho còn 8.
+      productId = (
+        await db.product.create({
+          data: { name: 'Sản phẩm GS-01', shopId: shopIds[0], price: 100_000, stock: 10, description: 'Mô tả cũ', status: 'ACTIVE' },
+        })
+      ).id;
+      const buyer = await createUser('CUSTOMER');
+      await api('post', '/cart/items', buyer.token).send({ productId, quantity: 2 }).expect(201);
+      await api('post', '/checkout', buyer.token)
+        .send({ paymentMethod: 'COD', requestId: randomUUID(), expectedTotal: 220_000, address })
+        .expect(201);
+      expect(await state()).toEqual({ stock: 8, description: 'Mô tả cũ' });
+    });
+
+    it('form chỉ gửi mô tả đã sửa → mô tả đổi, tồn giữ 8', async () => {
+      await edit({ description: 'Mô tả mới' }).expect(200);
+      expect(await state()).toEqual({ stock: 8, description: 'Mô tả mới' });
+      expect(await updates()).toBe(1);
+    });
+
+    it('sửa tồn theo số lúc mở form (10) sau khi đã bán → 409 nêu tồn hiện tại, không ghi trường nào', async () => {
+      const res = await edit({ description: 'Không được lưu', stock: 12, expectedStock: 10 }).expect(409);
+      expect(res.body.message).toContain('hiện còn 8');
+      expect(await state()).toEqual({ stock: 8, description: 'Mô tả mới' });
+      expect(await updates()).toBe(1);
+    });
+
+    it('hai lần sửa tồn đồng thời cùng expectedStock → một lần lưu, lần sau nhận 409', async () => {
+      const results = await Promise.all([edit({ stock: 20, expectedStock: 8 }), edit({ stock: 30, expectedStock: 8 })]);
+      expect(results.map(({ status }) => status).sort((a, b) => a - b)).toEqual([200, 409]);
+      const saved = results.find(({ status }) => status === 200)!.body.data.stock as number;
+      expect([20, 30]).toContain(saved);
+      expect((await state()).stock).toBe(saved);
+      expect(await updates()).toBe(2);
+    });
+  });
+
+  /** Shop ACTIVE của Seller E2E kèm một sản phẩm đang bán; afterAll dọn theo shopIds. */
+  async function shopWithProduct(name: string, price: number, shippingFee: number) {
+    const shop = await db.shop.create({
+      data: { name, slug: `e2e-checkout-${run}-${name.toLowerCase()}`, status: 'ACTIVE', ownerId: sellerId, shippingFee },
+    });
+    shopIds.push(shop.id);
+    const product = await db.product.create({
+      data: { name: `Sản phẩm ${name}`, shopId: shop.id, price, stock: 10, description: 'E2E', status: 'ACTIVE' },
+    });
+    return product.id;
+  }
+
+  /** Khách mới đặt COD mỗi sản phẩm một cái (mỗi sản phẩm thuộc một shop → một đơn con). */
+  async function placeCodOrder(productIds: string[], expectedTotal: number) {
+    const buyer = await createUser('CUSTOMER');
+    for (const productId of productIds) {
+      await api('post', '/cart/items', buyer.token).send({ productId, quantity: 1 }).expect(201);
+    }
+    const { body } = await api('post', '/checkout', buyer.token)
+      .send({ paymentMethod: 'COD', requestId: randomUUID(), expectedTotal, address })
+      .expect(201);
+    return { id: body.data.id as string, buyer };
+  }
+
+  describe('GS-02: đơn COD hủy một shop trả số còn phải thu cho khách và quản trị', () => {
+    let order: Awaited<ReturnType<typeof placeCodOrder>>;
+    const collectible = (payment: { amount?: string } | null) => Number(payment?.amount);
+
+    beforeAll(async () => {
+      // 80.000 + 20.000 phí giao = 100.000 ₫ và 50.000 + 10.000 = 60.000 ₫ → tổng ban đầu 160.000 ₫.
+      const kept = await shopWithProduct('GS02-Giu', 80_000, 20_000);
+      const dropped = await shopWithProduct('GS02-Huy', 50_000, 10_000);
+      order = await placeCodOrder([kept, dropped], 160_000);
+      const target = await db.subOrder.findFirstOrThrow({
+        where: { masterOrderId: order.id, items: { some: { productId: dropped } } },
+      });
+      expect(Number(target.grandTotal)).toBe(60_000);
+      await api('post', `/orders/${order.id}/sub-orders/${target.id}/cancel`, order.buyer.token)
+        .send({ reason: 'Không cần món của shop thứ hai' })
+        .expect(200);
+    });
+
+    it('khách: chi tiết và danh sách giữ tổng ban đầu 160.000 ₫ và trả số còn thu 100.000 ₫', async () => {
+      const detail = (await api('get', `/orders/${order.id}`, order.buyer.token).expect(200)).body.data;
+      expect(Number(detail.grandTotal)).toBe(160_000);
+      expect(detail.payment).toMatchObject({ method: 'COD', status: 'PENDING' });
+      expect(collectible(detail.payment)).toBe(100_000);
+
+      const { items } = (await api('get', '/orders', order.buyer.token).expect(200)).body.data;
+      expect(items).toHaveLength(1);
+      expect(Number(items[0].grandTotal)).toBe(160_000);
+      expect(collectible(items[0].payment)).toBe(100_000);
+    });
+
+    it('quản trị: tra cứu và chi tiết trả cùng số còn thu 100.000 ₫', async () => {
+      for (const token of [admin, staff]) {
+        const { items } = (await api('get', '/orders/manage', token).query({ search: order.id }).expect(200)).body.data;
+        expect(items).toHaveLength(1);
+        expect(Number(items[0].grandTotal)).toBe(160_000);
+        expect(collectible(items[0].payment)).toBe(100_000);
+
+        const detail = (await api('get', `/orders/manage/${order.id}`, token).expect(200)).body.data;
+        expect(Number(detail.grandTotal)).toBe(160_000);
+        expect(collectible(detail.payment)).toBe(100_000);
+      }
+    });
+  });
+
+  describe('GS-03: hủy hết đơn con COD có đơn con 0 ₫, theo cả hai thứ tự', () => {
+    let paidProduct: string;
+    let freeProduct: string;
+
+    beforeAll(async () => {
+      // Shop có phí: 30.000 + 10.000 phí giao = 40.000 ₫. Shop còn lại: giá 0, phí giao 0 → đơn con 0 ₫.
+      paidProduct = await shopWithProduct('GS03-Co-phi', 30_000, 10_000);
+      freeProduct = await shopWithProduct('GS03-Mien-phi', 0, 0);
+    });
+
+    it.each([
+      ['đơn con có phí trước, đơn con 0 ₫ sau', true],
+      ['đơn con 0 ₫ trước, đơn con có phí sau', false],
+    ] as const)('%s → payment CANCELLED, còn thu 0, lịch sử ghi đúng một lần', async (_, paidFirst) => {
+      const { id, buyer } = await placeCodOrder([paidProduct, freeProduct], 40_000);
+      const children = await db.subOrder.findMany({
+        where: { masterOrderId: id },
+        select: { id: true, grandTotal: true, items: { select: { productId: true } } },
+      });
+      const paid = children.find(({ items }) => items[0].productId === paidProduct)!;
+      const free = children.find(({ items }) => items[0].productId === freeProduct)!;
+      expect([Number(paid.grandTotal), Number(free.grandTotal)]).toEqual([40_000, 0]);
+
+      for (const child of paidFirst ? [paid, free] : [free, paid]) {
+        await api('post', `/orders/${id}/sub-orders/${child.id}/cancel`, buyer.token)
+          .send({ reason: 'Kiểm tra hủy đơn con GS-03' })
+          .expect(200);
+      }
+
+      const order = await db.masterOrder.findUniqueOrThrow({
+        where: { id },
+        include: {
+          payment: { include: { events: { orderBy: { id: 'asc' } } } },
+          subOrders: { include: { history: { where: { status: 'CANCELLED' } } } },
+        },
+      });
+      expect(order.status).toBe('CANCELLED');
+      expect(order.payment).toMatchObject({ method: 'COD', status: 'CANCELLED', resolvedAt: expect.any(Date) });
+      expect(order.payment?.amount.toString()).toBe('0');
+      expect(order.payment?.events.map(({ status }) => status)).toEqual(['PENDING', 'CANCELLED']);
+      expect(order.subOrders.map(({ history }) => history.length)).toEqual([1, 1]);
+      // Khách mở lại đơn: hết số phải thu (trường amount từ GS-02).
+      const detail = (await api('get', `/orders/${id}`, buyer.token).expect(200)).body.data;
+      expect(detail).toMatchObject({ status: 'CANCELLED', payment: { status: 'CANCELLED', amount: '0' } });
+    });
+  });
+
+  describe('GS-05: thanh toán lại đọc địa chỉ và bao bì của đơn trước qua API tài khoản', () => {
+    it('MOCK thất bại → API đơn của khách trả địa chỉ B nhập tay và bao bì đã chọn; báo giá lại khớp CO2e và tổng', async () => {
+      const buyer = await createUser('CUSTOMER');
+      // Sổ địa chỉ chỉ có A; lần đặt đầu dùng địa chỉ B nhập tay, giao xanh và túi tái sử dụng.
+      await api('post', '/addresses', buyer.token).send(address).expect(201);
+      const addressB = {
+        recipientName: 'Người nhận B',
+        phone: '0912345678',
+        province: 'Hà Nội',
+        ward: 'Phường Láng',
+        addressLine: '12 Chùa Láng',
+      };
+      const item = (await api('post', '/cart/items', buyer.token).send({ productId: primaryProduct, quantity: 1 }).expect(201))
+        .body.data.id as string;
+      const reusable = await db.packagingOption.findUniqueOrThrow({ where: { code: 'REUSABLE_BAG' } });
+      const choices = {
+        cartItemIds: [item],
+        province: addressB.province,
+        shippingSelections: [{ shopId: shopIds[0], method: 'GREEN' }],
+        packagingSelections: [{ shopId: shopIds[0], packagingOptionId: reusable.id }],
+      };
+      const first = (await api('post', '/checkout/quote', buyer.token).send(choices).expect(201)).body.data;
+      const id = (
+        await api('post', '/checkout', buyer.token)
+          .send({ ...choices, paymentMethod: 'MOCK', requestId: randomUUID(), expectedTotal: first.grandTotal, address: addressB })
+          .expect(201)
+      ).body.data.id as string;
+      await api('post', `/payments/${id}/mock-result`, buyer.token).send({ outcome: 'FAILED' }).expect(201);
+
+      // Link thử lại chỉ mang mã đơn; checkout đọc đơn bằng API của chính khách (người khác → 404).
+      await api('get', `/orders/${id}`, otherCustomer).expect(404);
+      const previous = (await api('get', `/orders/${id}`, buyer.token).expect(200)).body.data;
+      expect(previous).toMatchObject({ status: 'CANCELLED', payment: { status: 'FAILED' }, ...addressB });
+      const [subOrder] = previous.subOrders;
+      expect(subOrder).toMatchObject({ shopId: shopIds[0], shippingMethod: 'GREEN', packagingOptionId: reusable.id });
+      expect(subOrder.items[0].sourceCartItemId).toBe(item);
+
+      const again = (
+        await api('post', '/checkout/quote', buyer.token)
+          .send({
+            cartItemIds: [subOrder.items[0].sourceCartItemId],
+            province: previous.province,
+            shippingSelections: [{ shopId: subOrder.shopId, method: subOrder.shippingMethod }],
+            packagingSelections: [{ shopId: subOrder.shopId, packagingOptionId: subOrder.packagingOptionId }],
+          })
+          .expect(201)
+      ).body.data;
+      expect(again.grandTotal).toBe(first.grandTotal);
+      expect(again.carbon).toEqual(first.carbon);
+      expect(again.shops[0].carbon).toMatchObject({ shippingMethod: 'GREEN', packagingCode: 'REUSABLE_BAG' });
+    });
+  });
+
+  describe('COD-01: đơn COD chỉ còn đơn con 0 ₫ giao xong không kẹt ở "Chờ đối soát"', () => {
+    it('hủy đơn con có phí, giao đơn con 0 ₫ → payment SUCCEEDED (không cần thu), không vào hàng đối soát', async () => {
+      // 30.000 + 10.000 phí giao = 40.000 ₫ ở một shop; shop còn lại giá 0, phí giao 0.
+      const paidProduct = await shopWithProduct('COD01-Co-phi', 30_000, 10_000);
+      const freeProduct = await shopWithProduct('COD01-Mien-phi', 0, 0);
+      const { id, buyer } = await placeCodOrder([paidProduct, freeProduct], 40_000);
+      const children = await db.subOrder.findMany({
+        where: { masterOrderId: id },
+        select: { id: true, items: { select: { productId: true } } },
+      });
+      const paid = children.find(({ items }) => items[0].productId === paidProduct)!;
+      const free = children.find(({ items }) => items[0].productId === freeProduct)!;
+      await api('post', `/orders/${id}/sub-orders/${paid.id}/cancel`, buyer.token)
+        .send({ reason: 'Chỉ giữ món miễn phí' })
+        .expect(200);
+
+      const move = (token: string, expectedStatus: string, status: string) =>
+        api('patch', `/shipments/${free.id}/status`, token).send({ expectedStatus, status }).expect(200);
+      await move(seller, 'PROCESSING', 'READY');
+      await move(staff, 'READY', 'IN_TRANSIT');
+      await move(staff, 'IN_TRANSIT', 'OUT_FOR_DELIVERY');
+      await move(staff, 'OUT_FOR_DELIVERY', 'DELIVERED');
+
+      const detail = (await api('get', `/orders/${id}`, buyer.token).expect(200)).body.data;
+      expect(detail.status).toBe('COMPLETED');
+      expect(Number(detail.grandTotal)).toBe(40_000);
+      // Không còn tiền để thu → giống đơn 0 ₫ lúc đặt: SUCCEEDED ngay, không phải chờ đối soát.
+      expect(detail.payment).toMatchObject({
+        method: 'COD',
+        status: 'SUCCEEDED',
+        amount: '0',
+        resolvedAt: expect.any(String),
+        codReconciledAt: null,
+      });
+      const events = await db.paymentEvent.findMany({
+        where: { payment: { masterOrderId: id } },
+        orderBy: { id: 'asc' },
+      });
+      expect(events.map(({ status }) => status)).toEqual(['PENDING', 'SUCCEEDED']);
+
+      const listed = async (status: 'PENDING_MANUAL_RECONCILIATION' | 'SUCCEEDED') =>
+        ((await api('get', `/payments/manage?status=${status}`, admin).expect(200)).body.data.items as {
+          masterOrderId: string;
+        }[]).some((payment) => payment.masterOrderId === id);
+      expect(await listed('PENDING_MANUAL_RECONCILIATION')).toBe(false);
+      expect(await listed('SUCCEEDED')).toBe(true);
+      // Không có tiền thu hộ nên cũng không có gì để đối soát.
+      await api('post', `/payments/${id}/reconcile-cod`, admin).expect(409);
+    });
+
+    it('migration dữ liệu: payment đã kẹt (COD, còn thu 0 ₫, chờ đối soát) → SUCCEEDED; đơn còn tiền thu giữ nguyên', async () => {
+      const product = await shopWithProduct('COD01-Du-lieu-cu', 30_000, 10_000);
+      // Dữ liệu tạo trước bản sửa: đơn hoàn tất, payment kẹt ở chờ đối soát với số còn thu 0 ₫.
+      const stuck = await placeCodOrder([product], 40_000);
+      // Đối chứng: đơn hoàn tất còn 40.000 ₫ thu hộ, đang chờ đối soát đúng nghĩa.
+      const awaiting = await placeCodOrder([product], 40_000);
+      for (const [order, amount] of [[stuck, 0], [awaiting, 40_000]] as const) {
+        await db.masterOrder.update({ where: { id: order.id }, data: { status: 'COMPLETED' } });
+        await db.payment.update({
+          where: { masterOrderId: order.id },
+          data: { status: 'PENDING_MANUAL_RECONCILIATION', amount },
+        });
+      }
+
+      const sql = readFileSync(
+        join(__dirname, '../../prisma/migrations/20261215090000_cod_zero_amount_settlement/migration.sql'),
+        'utf8',
+      );
+      const statements = sql.replace(/^--.*$/gm, '').split(';').map((part) => part.trim()).filter(Boolean);
+      // Chạy hai lần: lần sau không được thêm gì (chỉ chọn dòng còn ở trạng thái kẹt).
+      for (let run = 0; run < 2; run++) {
+        for (const statement of statements) await db.$executeRawUnsafe(statement);
+      }
+
+      const payment = (orderId: string) =>
+        db.payment.findUniqueOrThrow({
+          where: { masterOrderId: orderId },
+          include: { events: { orderBy: { id: 'asc' } } },
+        });
+      const settled = await payment(stuck.id);
+      expect(settled).toMatchObject({ status: 'SUCCEEDED', resolvedAt: expect.any(Date), codReconciledAt: null });
+      expect(settled.events.map(({ status }) => status)).toEqual(['PENDING', 'SUCCEEDED']);
+      const untouched = await payment(awaiting.id);
+      expect(untouched).toMatchObject({
+        status: 'PENDING_MANUAL_RECONCILIATION',
+        resolvedAt: null,
+        codReconciledAt: null,
+      });
+      expect(untouched.events.map(({ status }) => status)).toEqual(['PENDING']);
+      // Khách mở lại đơn: hết kẹt, không còn tiền phải thu.
+      const detail = (await api('get', `/orders/${stuck.id}`, stuck.buyer.token).expect(200)).body.data;
+      expect(detail.payment).toMatchObject({ status: 'SUCCEEDED', amount: '0', codReconciledAt: null });
     });
   });
 });

@@ -1,5 +1,7 @@
 import { apiRequest } from '../../../shared/lib/api-client';
 import type {
+  LateVnpayResolution,
+  LateVnpayResolutionInfo,
   ManagedPayment,
   MockOutcome,
   PageResult,
@@ -18,4 +20,11 @@ export const paymentApi = {
     ),
   reconcileCod: (orderId: string) =>
     apiRequest<PaymentSummary>('post', `/payments/${orderId}/reconcile-cod`),
+  /** GS-06: chỉ Admin; gửi lại cùng kết quả trả bản ghi cũ, khác kết quả → 409. */
+  resolveLateVnpay: (orderId: string, input: { result: LateVnpayResolution; note: string }) =>
+    apiRequest<PaymentSummary & LateVnpayResolutionInfo>(
+      'post',
+      `/payments/${orderId}/late-vnpay-resolution`,
+      input,
+    ),
 };

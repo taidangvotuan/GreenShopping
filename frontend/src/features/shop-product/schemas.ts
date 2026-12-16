@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { todayInVietnam } from '../auth-user/schemas';
 
 /**
  * Schema form của Phase 1 — KHỚP với DTO backend (class-validator) trong backend/src/modules/shop-product/**.
@@ -21,7 +22,6 @@ const optionalUrl = z
 /** Giá trị ISO do DateInput trả về; ô trống hoặc gõ chưa đúng dd/mm/yyyy → báo lỗi định dạng. */
 const dateField = (label: string) =>
   z.string().regex(DATE_REGEX, `Nhập ${label} theo dạng dd/mm/yyyy`);
-const todayIso = () => new Date().toISOString().slice(0, 10);
 
 /** '' → undefined trước khi gửi API (trường tùy chọn). */
 export const blankToUndefined = <T extends Record<string, unknown>>(values: T): T =>
@@ -197,7 +197,7 @@ export const certificationSubmitSchema = z
     message: 'Chọn một tệp PDF hoặc nhập một URL tài liệu.',
   })
   .refine((value) => value.expiresAt > value.issuedAt, { path: ['expiresAt'], message: 'Ngày hết hạn phải sau ngày cấp' })
-  .refine((value) => value.expiresAt > todayIso(), { path: ['expiresAt'], message: 'Chứng nhận đã hết hạn' });
+  .refine((value) => value.expiresAt > todayInVietnam(), { path: ['expiresAt'], message: 'Chứng nhận đã hết hạn' });
 export type CertificationSubmitInput = z.input<typeof certificationSubmitSchema>;
 
 /** Tệp minh chứng: PDF hoặc ảnh JPEG/PNG/WebP, tối đa 5 MiB (backend kiểm lại theo chữ ký tệp). */
@@ -223,7 +223,7 @@ export const evidenceSubmitSchema = z
   })
   .refine((value) => Boolean(value.documentUrl) !== Boolean(value.document), { path: ['documentUrl'], message: ONE_DOCUMENT })
   .refine((value) => value.validTo > value.validFrom, { path: ['validTo'], message: 'Ngày hết hiệu lực phải sau ngày bắt đầu' })
-  .refine((value) => value.validTo > todayIso(), { path: ['validTo'], message: 'Minh chứng đã hết hiệu lực' });
+  .refine((value) => value.validTo > todayInVietnam(), { path: ['validTo'], message: 'Minh chứng đã hết hiệu lực' });
 export type EvidenceSubmitInput = z.input<typeof evidenceSubmitSchema>;
 
 export const claimSubmitSchema = z

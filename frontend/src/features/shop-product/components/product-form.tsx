@@ -1,6 +1,8 @@
 'use client';
 
 import { zodResolver } from '@hookform/resolvers/zod';
+import { isAxiosError } from 'axios';
+import { useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { ErrorMessage } from '../../../shared/components/feedback/error-message';
 import { Button } from '../../../shared/components/ui/button';
@@ -8,8 +10,10 @@ import { Input } from '../../../shared/components/ui/input';
 import { Select } from '../../../shared/components/ui/select';
 import { Textarea } from '../../../shared/components/ui/textarea';
 import { useCategoryTree } from '../hooks/use-categories';
+import { imageUploadBlock, NO_IMAGE_UPLOADS } from '../image-uploads';
+import { productUpdatePayload, type ProductSnapshot } from '../product-changes';
 import { productSchema, type ProductFormInput, type ProductFormValues } from '../schemas';
-import type { ProductInput } from '../types';
+import type { ProductUpdateInput } from '../types';
 import { ProductImageUploader } from './product-image-uploader';
 
 export interface ProductFormDefaults {
@@ -33,21 +37,34 @@ export function ProductForm({
   error,
   disabled,
   onSubmit,
+  onStockConflict,
 }: {
   defaults?: ProductFormDefaults;
   submitLabel: string;
   isPending?: boolean;
   error?: unknown;
   disabled?: boolean;
-  /** Trả Promise (mutateAsync) → form tự đặt lại trạng thái "chưa sửa" khi lưu thành công. */
-  onSubmit: (input: ProductInput) => Promise<unknown> | void;
+  /**
+   * Tạo mới: gửi toàn bộ giá trị. Sửa (có `defaults`): chỉ gửi trường đã đổi (GS-01).
+   * Trả Promise (mutateAsync) → form tự đặt lại trạng thái "chưa sửa" khi lưu thành công; khi sửa, ô Tồn kho
+   * lấy số tồn sản phẩm server trả về.
+   */
+  onSubmit: (input: ProductUpdateInput) => Promise<{ stock?: number }> | void;
+  /** GS-01: tồn kho đã đổi từ lúc mở form (409) → tải lại sản phẩm, trả số tồn hiện tại để đặt lại ô Tồn kho. */
+  onStockConflict?: () => Promise<number | undefined>;
 }) {
   const categories = useCategoryTree();
+  // Mốc so sánh khi sửa: giá trị lúc mở form, cập nhật sau mỗi lần lưu thành công.
+  const opened = useRef<ProductSnapshot | null>(defaults ?? null);
+  // GS-10: ảnh đang tải hoặc lỗi chưa xử lý → khóa Lưu, kể cả khi nhấn Enter trong một ô nhập
+  const [imageUploads, setImageUploads] = useState(NO_IMAGE_UPLOADS);
+  const imageBlock = imageUploadBlock(imageUploads);
   const {
     register,
     control,
     handleSubmit,
     reset,
+    resetField,
     setValue,
     formState: { errors, isDirty },
   } = useForm<ProductFormInput, unknown, ProductFormValues>({
@@ -64,7 +81,8 @@ export function ProductForm({
   });
 
   const submit = (values: ProductFormValues) => {
-    const result = onSubmit({
+    if (imageBlock) return;
+    const next: ProductSnapshot = {
       name: values.name,
       description: values.description,
       price: values.price,
@@ -72,9 +90,35 @@ export function ProductForm({
       weightGrams: values.weightGrams,
       categoryId: values.categoryId || null,
       images: values.images.map((item) => item.url.trim()),
-    });
-    // Lỗi đã hiển thị qua `error` của mutation → chỉ cần đặt lại form khi thành công
-    if (result instanceof Promise) result.then(() => reset(values), () => undefined);
+    };
+    const input = opened.current ? productUpdatePayload(opened.current, next) : next;
+    if (opened.current && !Object.keys(input).length) {
+      reset(values);
+      return;
+    }
+    const result = onSubmit(input);
+    if (!(result instanceof Promise)) return;
+    result.then(
+      (saved) => {
+        if (opened.current) {
+          // Số tồn server trả về đã trừ lượt bán trong lúc form còn mở → làm mốc mới và hiện ở ô Tồn kho.
+          const stock = saved.stock ?? next.stock;
+          opened.current = { ...next, stock };
+          reset({ ...values, stock });
+          return;
+        }
+        reset(values);
+      },
+      async (error: unknown) => {
+        // Lỗi đã hiển thị qua `error` của mutation. Riêng xung đột tồn kho: đưa ô Tồn kho về số hiện tại.
+        if (!opened.current || input.stock === undefined || !onStockConflict) return;
+        if (!isAxiosError(error) || error.response?.status !== 409) return;
+        const stock = await onStockConflict();
+        if (stock === undefined) return;
+        opened.current = { ...opened.current, stock };
+        resetField('stock', { defaultValue: stock });
+      },
+    );
   };
 
   return (
@@ -135,11 +179,17 @@ export function ProductForm({
           setValue={setValue}
           errors={errors}
           disabled={disabled}
+          onUploadStateChange={setImageUploads}
         />
       </fieldset>
       <ErrorMessage error={error} />
+      {!disabled && imageBlock && (
+        <p role="status" className="text-sm font-medium text-amber-800">
+          {imageBlock}
+        </p>
+      )}
       {!disabled && (
-        <Button type="submit" isLoading={isPending} disabled={!!defaults && !isDirty}>
+        <Button type="submit" isLoading={isPending} disabled={(!!defaults && !isDirty) || !!imageBlock}>
           {submitLabel}
         </Button>
       )}

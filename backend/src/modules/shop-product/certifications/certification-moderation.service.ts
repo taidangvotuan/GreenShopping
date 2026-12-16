@@ -196,7 +196,7 @@ export class CertificationModerationService {
       });
       const round = await this.finishRoundIfDone(tx, productId, actor, now);
       return { item: toEvidenceItem(updated, now) as EvidenceItem, round };
-    });
+    }, { isolationLevel: 'ReadCommitted' });
   }
 
   reviewClaim(actor: AuthenticatedUser, id: string, dto: ReviewGreenClaimDto, now = new Date()) {
@@ -226,7 +226,7 @@ export class CertificationModerationService {
       });
       const round = await this.finishRoundIfDone(tx, productId, actor, now);
       return { item: updated as ClaimItem, round };
-    });
+    }, { isolationLevel: 'ReadCommitted' });
   }
 
   /**
@@ -241,9 +241,14 @@ export class CertificationModerationService {
         throw new ConflictException(`Còn ${remaining} hồ sơ xanh chưa được duyệt`);
       }
       return this.finishRound(tx, productId, actor, now);
-    });
+    }, { isolationLevel: 'ReadCommitted' });
   }
 
+  /**
+   * GS-11: mọi nhánh duyệt chạy ReadCommitted và đếm hồ sơ chờ SAU khi giữ khóa sản phẩm. Với REPEATABLE READ,
+   * snapshot mở từ lần đọc đầu (trước khi chờ khóa) nên bên duyệt sau vẫn thấy hồ sơ bên kia đang chờ và không ai
+   * hoàn tất lượt duyệt.
+   */
   private async finishRoundIfDone(
     tx: Prisma.TransactionClient,
     productId: string,

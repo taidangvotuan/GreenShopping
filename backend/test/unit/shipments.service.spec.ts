@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import type { EventEmitter2 } from '@nestjs/event-emitter';
 import type { AuthenticatedUser } from '../../src/common/interfaces/authenticated-request.interface';
+import { Prisma } from '../../src/generated/prisma/client';
 import type { AhamoveDispatchService } from '../../src/modules/shipment-carbon/shipments/ahamove-dispatch.service';
 import {
   AHAMOVE_FALLBACK_AFTER_MS,
@@ -51,7 +52,8 @@ function setup(options: {
     },
     masterOrder: {
       update: jest.fn().mockResolvedValue({
-        payment: options.masterPayment ?? { id: 'payment-1', ...options.payment },
+        // Payment thật luôn có amount (COD: số còn phải thu); COD-01 đọc nó khi đơn hoàn tất.
+        payment: options.masterPayment ?? { id: 'payment-1', amount: new Prisma.Decimal(150_000), ...options.payment },
       }),
     },
     payment: { update: jest.fn() },
@@ -198,7 +200,13 @@ describe('ShipmentsService.update — server tự xác định nguồn mốc gia
 describe('ShipmentsService.fallbackToSimulation — lối thoát cho vận đơn Ahamove bị kẹt', () => {
   function setupFallback(order: {
     status: string;
-    shipment: { provider: string; dispatchStatus: string; trackingCode: string | null; createdAt: Date } | null;
+    shipment: {
+      provider: string;
+      dispatchStatus: string;
+      trackingCode: string | null;
+      createdAt: Date;
+      providerStatusAt?: Date | null;
+    } | null;
     lastEventAgeMs?: number;
   }) {
     const db = {
@@ -296,6 +304,39 @@ describe('ShipmentsService.fallbackToSimulation — lối thoát cho vận đơn
       ConflictException,
     );
     expect(db.subOrder.update).not.toHaveBeenCalled();
+  });
+
+  describe('GS-07: READY lúc 10:00 (người bán), Ahamove ACCEPTED lúc 10:55 (trạng thái nội bộ vẫn READY)', () => {
+    const vn = (time: string) => new Date(`2026-12-15T${time}+07:00`);
+    afterEach(() => jest.useRealTimers());
+
+    function acceptedAt(now: string) {
+      jest.useFakeTimers({ now: vn(now) });
+      return setupFallback({
+        status: 'READY',
+        shipment: {
+          ...ahamove('CREATED', 0, 'AHA900'),
+          createdAt: vn('10:00:00'),
+          providerStatusAt: vn('10:55:00'),
+        },
+        // Mốc lịch sử gần nhất: READY của người bán lúc 10:00.
+        lastEventAgeMs: vn(now).getTime() - vn('10:00:00').getTime(),
+      });
+    }
+
+    it.each(['11:00:00', '11:54:59'])('%s → còn khóa (409), chưa ghi gì', async (now) => {
+      const { service, db } = acceptedAt(now);
+      await expect(service.fallbackToSimulation(admin, SUB_ORDER_ID, 'Thử')).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+      expect(db.subOrder.update).not.toHaveBeenCalled();
+    });
+
+    it('11:55:00 → được chuyển sang giao mô phỏng', async () => {
+      const { service, db } = acceptedAt('11:55:00');
+      await service.fallbackToSimulation(admin, SUB_ORDER_ID, 'Ahamove im lặng 1 giờ');
+      expect(db.subOrder.update.mock.calls[0][0].data.shipment.update).toMatchObject({ provider: 'SIMULATION' });
+    });
   });
 
   it('Ahamove báo giao thất bại → chuyển ngay, không cần chờ 1 giờ', async () => {

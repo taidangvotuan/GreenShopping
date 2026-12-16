@@ -119,3 +119,37 @@ export function buildLoginUrl(redirectPath?: string): string {
   const safe = sanitizeRedirect(redirectPath);
   return safe && safe !== '/' ? `${LOGIN_PATH}?redirect=${encodeURIComponent(safe)}` : LOGIN_PATH;
 }
+
+/**
+ * GS-15: đường dẫn trang đăng nhập / đăng ký mang theo đích nội bộ đã kiểm tra (sanitizeRedirect), để khách đi
+ * đăng ký rồi đăng nhập vẫn quay về đúng trang (kể cả query, vd. lựa chọn sản phẩm ở checkout). Đích không hợp lệ
+ * hoặc là trang chủ thì bỏ.
+ */
+export function withRedirect(path: string, redirect?: string | null, params: Record<string, string> = {}): string {
+  const query = new URLSearchParams(params);
+  const safe = sanitizeRedirect(redirect);
+  if (safe && safe !== '/') query.set('redirect', safe);
+  const text = query.toString();
+  return text ? `${path}?${text}` : path;
+}
+
+/**
+ * Quyết định của middleware (Edge) theo phiên đọc từ cookie: đường dẫn cần chuyển tới, hoặc null để cho qua.
+ * GS-12: chỉ chặn khi chưa đăng nhập. Vai trò trong token có thể đã cũ (Admin cấp / thu hồi sau khi đăng nhập,
+ * API đọc vai trò từ CSDL ở mỗi yêu cầu), nên điều hướng theo vai trò do RoleGuard làm với /auth/me hiện hành.
+ */
+export function edgeRedirect(
+  pathname: string,
+  search: string,
+  session: { roles: string[] } | null,
+  redirectParam: string | null,
+): string | null {
+  // 1) Trang đăng nhập/đăng ký: đã đăng nhập thì chuyển đi
+  if (AUTH_PAGES.includes(pathname)) {
+    return session ? getPostLoginRedirect(session.roles, redirectParam) : null;
+  }
+  const rule = findProtectedRoute(pathname);
+  if (!rule) return null; // route công khai (/, /products/**, ...)
+  // 2) Route cần đăng nhập
+  return session ? null : buildLoginUrl(`${pathname}${search}`);
+}

@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { ErrorMessage } from '../../../shared/components/feedback/error-message';
 import { Button } from '../../../shared/components/ui/button';
 import { ShopIcon } from '../../../shared/components/ui/shop-icon';
+import { retryCheckoutHref } from '../../cart-order/checkout-retry';
 import {
   dateTime,
   money,
@@ -22,12 +23,10 @@ import {
   paymentStatusLabel,
   StatusBadge,
 } from '../../cart-order/components/order-status-timeline';
-import { cartKey } from '../../cart-order/services/cart-api';
-import { quoteKey } from '../../cart-order/services/checkout-api';
+import { refreshAfterPaymentResolved } from '../../cart-order/order-cache';
 import { orderApi, ordersKey } from '../../cart-order/services/order-api';
 import { shippingMethodLabels } from '../../cart-order/shipping-methods';
 import type { MasterOrder, MockOutcome } from '../../cart-order/types';
-import { promotionsKey } from '../../promotion/services/promotion-api';
 import { paymentApi } from '../services/payment-api';
 
 export function PaymentResult({
@@ -60,26 +59,17 @@ export function PaymentResult({
             status: payment.status === 'SUCCEEDED' ? 'PROCESSING' : 'CANCELLED',
           },
       );
-      await Promise.all([
-        cache.invalidateQueries({ queryKey: ordersKey }),
-        cache.invalidateQueries({ queryKey: cartKey }),
-        cache.invalidateQueries({ queryKey: quoteKey }),
-        cache.invalidateQueries({ queryKey: promotionsKey }),
-        cache.invalidateQueries({ queryKey: ['products'] }),
-      ]);
+      await refreshAfterPaymentResolved(cache);
     },
   });
-  const vnpayResolved = order.data?.payment.method === 'VNPAY' && order.data.payment.status !== 'PENDING';
+  // GS-16: VNPAY và cả MOCK hết hạn (đếm ngược hoặc máy quét phía server) đều kết thúc ở đây
+  // mà không qua `resolve` — đơn bị hủy thì Điểm xanh đã hoàn, ví phải tải lại.
+  const onlineResolved =
+    !!order.data && order.data.payment.method !== 'COD' && order.data.payment.status !== 'PENDING';
   useEffect(() => {
-    if (!vnpayResolved) return;
-    void Promise.all([
-      cache.invalidateQueries({ queryKey: ordersKey }),
-      cache.invalidateQueries({ queryKey: cartKey }),
-      cache.invalidateQueries({ queryKey: quoteKey }),
-      cache.invalidateQueries({ queryKey: promotionsKey }),
-      cache.invalidateQueries({ queryKey: ['products'] }),
-    ]);
-  }, [cache, vnpayResolved]);
+    if (!onlineResolved) return;
+    void refreshAfterPaymentResolved(cache);
+  }, [cache, onlineResolved]);
 
   if (order.isPending) return <p role="status">Đang kiểm tra thanh toán…</p>;
   if (!order.data) return <ErrorMessage error={order.error} />;
@@ -93,21 +83,7 @@ export function PaymentResult({
   const completed =
     payment.status === 'SUCCEEDED' ||
     (cod && (payment.status === 'PENDING' || payment.status === 'PENDING_MANUAL_RECONCILIATION'));
-  const items = data.subOrders.flatMap((shop) => shop.items);
-  const retry = new URLSearchParams();
-  for (const item of items) {
-    if (item.sourceCartItemId) retry.append('item', item.sourceCartItemId);
-  }
-  if (!retry.has('item') && items.length === 1) {
-    retry.set('product', items[0].productId);
-    retry.set('quantity', String(items[0].quantity));
-  }
-  if (data.voucherCode) retry.set('voucher', data.voucherCode);
-  if (data.pointsUsed) retry.set('points', String(data.pointsUsed));
-  for (const subOrder of data.subOrders) {
-    if (subOrder.shippingMethod === 'GREEN') retry.append('greenShop', subOrder.shopId);
-  }
-  const retryHref = retry.has('item') || retry.has('product') ? `/checkout?${retry}` : '/cart';
+  const retryHref = retryCheckoutHref(data);
 
   return (
     <div className="space-y-5">

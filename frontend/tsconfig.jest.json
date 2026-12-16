@@ -1,0 +1,9 @@
+{
+  // ts-jest biên dịch sang CommonJS để jest (CJS) nạp được. Kiểm tra kiểu vẫn do `npm run typecheck` đảm nhận.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "isolatedModules": true
+  }
+}

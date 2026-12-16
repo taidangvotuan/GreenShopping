@@ -34,6 +34,8 @@ export const trackingSelect = {
   provider: true,
   dispatchStatus: true,
   dispatchStartedAt: true,
+  // GS-07: mốc tiến độ mới nhất của hãng; giao diện dùng để khóa / mở nút chuyển giao mô phỏng.
+  providerStatusAt: true,
   createdAt: true,
 } as const;
 
@@ -305,7 +307,14 @@ export class ShipmentsService {
           select: {
             status: true,
             shipment: {
-              select: { id: true, provider: true, dispatchStatus: true, trackingCode: true, createdAt: true },
+              select: {
+                id: true,
+                provider: true,
+                dispatchStatus: true,
+                trackingCode: true,
+                createdAt: true,
+                providerStatusAt: true,
+              },
             },
             history: { orderBy: { id: 'desc' }, take: 1, select: { createdAt: true } },
           },
@@ -319,12 +328,16 @@ export class ShipmentsService {
             'Chỉ chuyển được vận đơn Ahamove đang chờ lấy hàng, đang vận chuyển, đang giao hoặc giao thất bại.',
           );
         }
-        // Mốc trạng thái gần nhất (webhook Ahamove hoặc lúc người bán xác nhận READY).
-        const lastProgressAt = order.history[0]?.createdAt ?? shipment.createdAt;
+        // Mốc tiến độ gần nhất: nhật ký nội bộ (webhook Ahamove đổi trạng thái hoặc lúc người bán xác nhận
+        // READY) hoặc tin mới nhất của hãng, kể cả tin không đổi trạng thái nội bộ như ACCEPTED khi đang READY (GS-07).
+        const lastProgressAt = Math.max(
+          (order.history[0]?.createdAt ?? shipment.createdAt).getTime(),
+          shipment.providerStatusAt?.getTime() ?? 0,
+        );
         const stuck =
           order.status === 'DELIVERY_FAILED' ||
           shipment.dispatchStatus === 'FAILED' ||
-          lastProgressAt.getTime() + AHAMOVE_FALLBACK_AFTER_MS <= Date.now();
+          lastProgressAt + AHAMOVE_FALLBACK_AFTER_MS <= Date.now();
         if (!stuck) {
           throw new ConflictException(
             'Vận đơn Ahamove chưa lỗi và vừa có cập nhật trong 1 giờ qua nên chưa thể chuyển sang giao mô phỏng.',
@@ -405,7 +418,18 @@ export class ShipmentsService {
       } else if (shipment.trackingCode !== event.orderId) return;
 
       if (event.occurredAt && shipment.providerStatusAt && event.occurredAt < shipment.providerStatusAt) return;
-      if (!ahamoveTransitions[shipment.subOrder.status]?.includes(event.status)) return;
+      if (!ahamoveTransitions[shipment.subOrder.status]?.includes(event.status)) {
+        // GS-07: tin mới của hãng giữ nguyên trạng thái nội bộ (vd. đang READY, Ahamove báo ACCEPTED) vẫn là
+        // tiến độ → ghi mốc để không chuyển sang giao mô phỏng quá sớm. Tin trùng hoặc cũ (mốc không mới hơn) bỏ qua.
+        if (
+          event.status === shipment.subOrder.status &&
+          event.occurredAt &&
+          (!shipment.providerStatusAt || event.occurredAt > shipment.providerStatusAt)
+        ) {
+          await db.shipment.update({ where: { id }, data: { providerStatusAt: event.occurredAt } });
+        }
+        return;
+      }
 
       await db.subOrder.update({
         where: { id: subOrder.id },

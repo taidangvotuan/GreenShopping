@@ -157,6 +157,12 @@ export class SellerProductsService {
       if (current.status === 'PENDING_REVIEW') {
         throw new ConflictException('Sản phẩm đang chờ duyệt nên chưa thể chỉnh sửa');
       }
+      // GS-01: `current` đọc sau khi khóa dòng (lockOwned) nên là tồn mới nhất và giữ nguyên tới khi commit.
+      if (dto.stock !== undefined && dto.expectedStock !== undefined && dto.expectedStock !== current.stock) {
+        throw new ConflictException(
+          `Tồn kho đã thay đổi trong lúc bạn chỉnh sửa (hiện còn ${current.stock}). Hãy kiểm tra lại số tồn rồi lưu.`,
+        );
+      }
       if (dto.categoryId) await this.assertCategory(dto.categoryId, tx);
 
       const before = {

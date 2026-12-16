@@ -3,7 +3,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Check } from 'lucide-react';
 import { useEffect } from 'react';
-import { useForm, useWatch } from 'react-hook-form';
+import { Controller, useForm, useWatch } from 'react-hook-form';
 import { Button } from '../../../shared/components/ui/button';
 import { DateInput } from '../../../shared/components/ui/date-input';
 import { Input } from '../../../shared/components/ui/input';
@@ -70,8 +70,8 @@ function PasswordStrength({ password }: { password: string }) {
   );
 }
 
-export function RegisterForm({ referralCode = '' }: { referralCode?: string }) {
-  const registerMutation = useRegister();
+export function RegisterForm({ referralCode = '', redirect }: { referralCode?: string; redirect?: string }) {
+  const registerMutation = useRegister(redirect);
 
   const {
     register,

@@ -313,6 +313,11 @@ export interface ProductInput {
   images?: string[];
 }
 
+/** PATCH /seller/products/:id — chỉ trường đã sửa; sửa stock thì kèm số tồn lúc mở form (GS-01). */
+export interface ProductUpdateInput extends ProductInput {
+  expectedStock?: number;
+}
+
 export interface CertificationRecord {
   id: string;
   productId: string;

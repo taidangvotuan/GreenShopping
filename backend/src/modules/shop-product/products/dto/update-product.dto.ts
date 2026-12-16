@@ -1,10 +1,10 @@
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
-import { Transform } from 'class-transformer';
-import { IsBoolean, IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import { IsBoolean, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { PaginationQueryDto } from '../../../../common/utils/pagination.util';
 import type { ProductStatus } from '../../../../generated/prisma/client';
 import { trimValue } from '../../../auth-user/auth/auth.constants';
-import { CreateProductDto } from './create-product.dto';
+import { CreateProductDto, MAX_STOCK } from './create-product.dto';
 
 export const PRODUCT_STATUSES = [
   'DRAFT',
@@ -17,8 +17,22 @@ export const PRODUCT_STATUSES = [
 /**
  * PATCH /seller/products/:productId — mọi trường đều không bắt buộc; `images` (nếu gửi) THAY THẾ toàn bộ ảnh.
  * categoryId = null → bỏ phân loại. Không có trường status: trạng thái đổi qua visibility/submit/kiểm duyệt.
+ * GS-01: form chỉ gửi trường đã sửa; khi sửa `stock` thì gửi kèm `expectedStock` để không ghi đè lượt bán mới.
  */
-export class UpdateProductDto extends PartialType(CreateProductDto) {}
+export class UpdateProductDto extends PartialType(CreateProductDto) {
+  @ApiPropertyOptional({
+    example: 50,
+    description:
+      'Số tồn kho lúc mở form, gửi kèm stock. Khác tồn hiện tại → 409, không lưu trường nào. ' +
+      'Không gửi thì stock ghi đè như trước (tương thích client cũ).',
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt({ message: 'expectedStock là số nguyên' })
+  @Min(0)
+  @Max(MAX_STOCK)
+  expectedStock?: number;
+}
 
 /** PATCH /seller/products/:productId/visibility — ACTIVE ⇄ HIDDEN (FR-12). */
 export class ProductVisibilityDto {

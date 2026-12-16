@@ -97,10 +97,11 @@ npm run start -w frontend            # phục vụ bản build ở cổng 3000
 
 | Lệnh | Tác dụng |
 |---|---|
-| `npm run typecheck -w frontend` | Kiểm tra kiểu TypeScript cho frontend |
+| `npm run typecheck -w frontend` | Sinh lại kiểu route theo cây trang hiện tại (`next typegen`) rồi kiểm tra kiểu TypeScript cho frontend, bỏ qua kiểu của phiên `next dev` cũ |
 | `npm run lint -w backend` | Lint backend (oxlint) |
 | `npm test` / `npm run test:all` | Unit + E2E backend; phần E2E tự bật MySQL test và `migrate deploy` trước khi chạy (**cần Docker**) |
 | `npm run test:unit` | Chỉ unit test backend (không cần MySQL) |
+| `npm test -w frontend` | Unit test logic thuần của frontend (`frontend/test/unit`, Jest + ts-jest có sẵn ở gốc, môi trường node) |
 | `npm run test:e2e:db` | Chỉ E2E: bật MySQL test → `migrate deploy` → chạy E2E |
 | `npm run test:e2e -w backend` | Chỉ chạy E2E (**MySQL test phải đang chạy**: `npm run db:test:up`) |
 | `npm run test:e2e -w backend -- auth` | Chỉ chạy E2E luồng đăng ký / đăng nhập |

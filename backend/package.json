@@ -25,7 +25,7 @@
     "db:test:up": "docker compose -f ../docker-compose.test.yml up -d --wait",
     "db:test:down": "docker compose -f ../docker-compose.test.yml down",
     "db:test:migrate": "node --env-file=.env.test scripts/assert-test-database.mjs && node --env-file=.env.test scripts/prisma-cli.mjs migrate deploy",
-    "db:seed": "tsc -p tsconfig.seed.json && node dist/seed/prisma/seed.js"
+    "db:seed": "node scripts/prisma-cli.mjs generate && tsc -p tsconfig.seed.json && node dist/seed/prisma/seed.js"
   },
   "dependencies": {
     "@nestjs/common": "^12.0.1",

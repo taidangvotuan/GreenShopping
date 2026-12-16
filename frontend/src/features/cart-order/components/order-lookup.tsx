@@ -11,7 +11,7 @@ import { Input } from '../../../shared/components/ui/input';
 import { Pagination } from '../../../shared/components/ui/pagination';
 import { managedOrderApi, managedOrdersKey } from '../services/order-api';
 import type { ManagedOrder, ManagedOrderParams } from '../types';
-import { dateTime, money, panel } from './checkout-summary';
+import { dateTime, OrderAmount, panel } from './checkout-summary';
 import {
   orderCode,
   orderLabels,
@@ -239,7 +239,7 @@ function OrderRow({ order }: { order: ManagedOrder }) {
       </td>
       <td className="font-semibold tabular-nums lg:p-3">
         <p className="text-xs font-normal text-gray-600 lg:hidden">Tổng tiền</p>
-        {money(order.grandTotal)}
+        <OrderAmount order={order} />
       </td>
       <td className="lg:p-3">
         <p className="mb-1 text-xs text-gray-600 lg:hidden">Trạng thái đơn</p>
