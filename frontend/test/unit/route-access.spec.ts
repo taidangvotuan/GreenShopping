@@ -1,3 +1,4 @@
+import { AxiosError, type AxiosResponse } from 'axios';
 import { roleGuardDecision } from '../../src/features/auth-user/role-guard-decision';
 import { edgeRedirect } from '../../src/shared/lib/route-permissions';
 
@@ -42,5 +43,30 @@ describe('RoleGuard quyết định theo /auth/me hiện hành (GS-12)', () => {
   it('chưa đọc cookie → đang kiểm tra; không có phiên → đăng nhập', () => {
     expect(roleGuardDecision({ ...base, hasSession: null, user: null, fresh: false })).toBe('checking');
     expect(roleGuardDecision({ ...base, hasSession: false, user: null, fresh: false })).toBe('login');
+  });
+});
+
+/**
+ * GS-13: /auth/me trả 503 khi mở khu Seller / Admin. RoleGuard từng chuyển về đăng nhập, còn middleware thấy cookie
+ * hợp lệ nên đưa người dùng quay lại → lặp. Chỉ 401 (phiên hết) mới về đăng nhập; lỗi mạng / 5xx hiện thông báo
+ * kèm nút thử lại tại chỗ.
+ */
+describe('RoleGuard phân biệt hết phiên với lỗi mạng / máy chủ (GS-13)', () => {
+  const base = { hasSession: true, user: null, fresh: true, allow: ['ADMIN', 'STAFF'] as const };
+  const httpError = (status: number) =>
+    new AxiosError('Request failed', 'ERR_BAD_RESPONSE', undefined, undefined, { status } as AxiosResponse);
+
+  it('503 hoặc mất mạng → báo lỗi và cho thử lại, không chuyển trang', () => {
+    expect(roleGuardDecision({ ...base, error: httpError(503) })).toBe('error');
+    expect(roleGuardDecision({ ...base, error: new AxiosError('Network Error', 'ERR_NETWORK') })).toBe('error');
+  });
+
+  it('401 → về đăng nhập', () => {
+    expect(roleGuardDecision({ ...base, error: httpError(401) })).toBe('login');
+  });
+
+  it('đọc lại lỗi 503 nhưng dữ liệu đệm vẫn đủ quyền → giữ trang; thiếu quyền thì báo lỗi thay vì đẩy đi', () => {
+    expect(roleGuardDecision({ ...base, user: staff, error: httpError(503) })).toBe('allow');
+    expect(roleGuardDecision({ ...base, user: customer, error: httpError(503) })).toBe('error');
   });
 });

@@ -2,6 +2,8 @@
 
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
+import { Button } from '../../../shared/components/ui/button';
+import { getApiErrorMessage } from '../../../shared/lib/api-client';
 import {
   buildLoginUrl,
   findProtectedRoute,
@@ -27,7 +29,7 @@ interface RoleGuardProps {
 export function RoleGuard({ allow = [], children, fallback = null }: RoleGuardProps) {
   const router = useRouter();
   const pathname = usePathname();
-  const { user, hasToken, error, refetch } = useCurrentUser();
+  const { user, hasToken, error, refetch, isFetching } = useCurrentUser();
   const [verifiedPath, setVerifiedPath] = useState<string | null>(null);
 
   useEffect(() => {
@@ -54,6 +56,17 @@ export function RoleGuard({ allow = [], children, fallback = null }: RoleGuardPr
     else if (decision === 'home' && user) router.replace(getHomeForRoles(user.roles));
   }, [decision, user, router, pathname]);
 
+  if (decision === 'error') {
+    // GS-13: lỗi mạng / máy chủ khi đọc tài khoản → thử lại tại chỗ, không chuyển về đăng nhập
+    return (
+      <div role="alert" className="flex min-h-[40vh] flex-col items-center justify-center gap-3 text-sm text-gray-700">
+        <p>{getApiErrorMessage(error, 'Không kiểm tra được quyền truy cập. Vui lòng thử lại')}</p>
+        <Button variant="outline" size="sm" isLoading={isFetching} onClick={() => void refetch()}>
+          Thử lại
+        </Button>
+      </div>
+    );
+  }
   if (decision !== 'allow') {
     return (
       fallback ?? (
