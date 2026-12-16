@@ -1,55 +1,30 @@
 import { decodeJwt } from 'jose';
 import { NextResponse, type NextRequest } from 'next/server';
-import {
-  AUTH_PAGES,
-  buildLoginUrl,
-  findProtectedRoute,
-  getHomeForRoles,
-  getPostLoginRedirect,
-  hasAnyRole,
-} from './shared/lib/route-permissions';
+import { edgeRedirect } from './shared/lib/route-permissions';
 import { ACCESS_TOKEN_COOKIE, ROLES_COOKIE } from './shared/lib/token-storage';
 
 /**
  * Bảo vệ route ở tầng Edge trước khi render:
  *  - Guest vào route cần đăng nhập → /login?redirect=<path>
  *  - Đã đăng nhập vào /login, /register → trang chủ theo role
- *  - Sai role (CUSTOMER → /seller, /admin; SELLER → /admin) → trang chủ theo role
+ *  - Sai role KHÔNG xét ở đây (GS-12): RoleGuard quyết định bằng /auth/me hiện hành vì role trong token có thể cũ
  *
  * Middleware KHÔNG có JWT secret nên chỉ GIẢI MÃ (không xác minh chữ ký) để lấy roles/exp.
  * Cookie có thể bị sửa tay → đây chỉ là lớp UX; backend mới là nơi kiểm quyền thật (401/403).
  */
 export function middleware(request: NextRequest) {
-  const { pathname, search } = request.nextUrl;
+  const { pathname, search, searchParams } = request.nextUrl;
   const session = readSession(request);
+  const target = edgeRedirect(pathname, search, session, searchParams.get('redirect'));
+  if (!target) return NextResponse.next();
 
-  // 1) Trang đăng nhập/đăng ký: đã đăng nhập thì chuyển đi
-  if (AUTH_PAGES.includes(pathname)) {
-    if (!session) return NextResponse.next();
-    const target = getPostLoginRedirect(session.roles, request.nextUrl.searchParams.get('redirect'));
-    return NextResponse.redirect(new URL(target, request.url));
+  const res = NextResponse.redirect(new URL(target, request.url));
+  // Route cần đăng nhập mà token hết hạn/hỏng → dọn cookie
+  if (!session && request.cookies.has(ACCESS_TOKEN_COOKIE)) {
+    res.cookies.delete(ACCESS_TOKEN_COOKIE);
+    res.cookies.delete(ROLES_COOKIE);
   }
-
-  const rule = findProtectedRoute(pathname);
-  if (!rule) return NextResponse.next(); // route công khai (/, /products/**, ...)
-
-  // 2) Route cần đăng nhập
-  if (!session) {
-    const res = NextResponse.redirect(new URL(buildLoginUrl(`${pathname}${search}`), request.url));
-    // Token hết hạn/hỏng → dọn cookie
-    if (request.cookies.has(ACCESS_TOKEN_COOKIE)) {
-      res.cookies.delete(ACCESS_TOKEN_COOKIE);
-      res.cookies.delete(ROLES_COOKIE);
-    }
-    return res;
-  }
-
-  // 3) RBAC theo role
-  if (!hasAnyRole(session.roles, rule.roles)) {
-    return NextResponse.redirect(new URL(getHomeForRoles(session.roles), request.url));
-  }
-
-  return NextResponse.next();
+  return res;
 }
 
 function readSession(request: NextRequest): { roles: string[] } | null {

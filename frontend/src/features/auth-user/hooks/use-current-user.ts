@@ -25,6 +25,7 @@ export function useCurrentUser() {
 
   return {
     ...query,
+    hasToken,
     user: query.data ?? null,
     isAuthenticated: hasToken === true && !!query.data,
     // Đang xác định trạng thái: chưa đọc cookie, hoặc có token nhưng chưa có dữ liệu
