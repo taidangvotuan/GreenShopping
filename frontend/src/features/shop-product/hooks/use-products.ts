@@ -2,10 +2,11 @@
 
 import {
   keepPreviousData,
+  mutationOptions,
   useMutation,
   useQuery,
   useQueryClient,
-  type QueryKey,
+  type QueryClient,
 } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { getApiErrorMessage } from '../../../shared/lib/api-client';
@@ -53,7 +54,6 @@ export function useProductDetail(id: string) {
 
 type FavoriteTarget = Pick<Product, 'id' | 'isFavorited' | 'favoriteCount'>;
 type FavoriteState = Pick<Product, 'isFavorited' | 'favoriteCount'>;
-type Snapshot = [QueryKey, unknown][];
 
 const listHas = (data: unknown, id: string) =>
   (data as ProductListResponse | undefined)?.items.some((item) => item.id === id) ?? false;
@@ -63,11 +63,14 @@ const detailIs = (data: unknown, id: string) => (data as ProductDetail | undefin
  * Thả tim / bỏ tim với Optimistic UI:
  *  1. đổi ngay trạng thái tim + số lượt thích ở MỌI danh sách/chi tiết đang lưu có sản phẩm này;
  *  2. gọi POST /products/:id/favorite;
- *  3. lỗi → khôi phục ảnh chụp trước đó + toast; thành công → ghi giá trị thật từ server.
+ *  3. lỗi → trả riêng sản phẩm này về trạng thái lúc bấm + toast; thành công → ghi giá trị thật từ server.
  */
 export function useToggleFavorite() {
-  const queryClient = useQueryClient();
+  return useMutation(favoriteToggleOptions(useQueryClient()));
+}
 
+/** Cấu hình mutation của useToggleFavorite, tách khỏi hook để kiểm thử với QueryClient thật. */
+export function favoriteToggleOptions(queryClient: QueryClient) {
   const apply = (id: string, state: FavoriteState) => {
     queryClient.setQueriesData<ProductListResponse>({ queryKey: productKeys.lists() }, (old) =>
       old && listHas(old, id)
@@ -79,7 +82,7 @@ export function useToggleFavorite() {
     );
   };
 
-  return useMutation({
+  return mutationOptions({
     mutationFn: (product: FavoriteTarget) => productApi.toggleFavorite(product.id),
     onMutate: async (product) => {
       // Chỉ hủy các lượt tải đang chứa sản phẩm này (không hủy trang mới chưa có dữ liệu)
@@ -93,18 +96,28 @@ export function useToggleFavorite() {
           predicate: (query) => detailIs(query.state.data, product.id),
         }),
       ]);
-      const snapshot: Snapshot = [
-        ...queryClient.getQueriesData({ queryKey: productKeys.lists() }),
-        ...queryClient.getQueriesData({ queryKey: productKeys.details() }),
-      ];
       apply(product.id, {
         isFavorited: !product.isFavorited,
         favoriteCount: Math.max(0, product.favoriteCount + (product.isFavorited ? -1 : 1)),
       });
-      return { snapshot };
     },
-    onError: (error, _product, context) => {
-      for (const [key, data] of context?.snapshot ?? []) queryClient.setQueryData(key, data);
+    onError: (error, product) => {
+      // GS-17: chỉ hoàn tác sản phẩm này, theo id. Không chép đè cả danh sách/chi tiết bằng ảnh chụp lúc bấm:
+      // mỗi nút tim có mutation riêng, trong lúc chờ khách có thể đã thả tim sản phẩm khác và lượt đó đã lưu.
+      apply(product.id, { isFavorited: product.isFavorited, favoriteCount: product.favoriteCount });
+      // Yêu cầu lỗi vẫn có thể đã ghi ở máy chủ (vd. hết thời gian chờ): đánh dấu cũ nơi có sản phẩm này để lần
+      // mở sau đọc lại. Không tải lại ngay: thẻ có thể nhảy chỗ (như onSuccess), và nếu mạng vẫn chưa thông thì
+      // lượt tải lại lỗi sẽ thay cả trang chi tiết bằng thông báo lỗi (product-detail.tsx).
+      void queryClient.invalidateQueries({
+        queryKey: productKeys.lists(),
+        predicate: (query) => listHas(query.state.data, product.id),
+        refetchType: 'none',
+      });
+      void queryClient.invalidateQueries({
+        queryKey: productKeys.details(),
+        predicate: (query) => detailIs(query.state.data, product.id),
+        refetchType: 'none',
+      });
       toast.error(getApiErrorMessage(error, 'Chưa cập nhật được mục yêu thích, vui lòng thử lại.'));
     },
     onSuccess: (result) => {
