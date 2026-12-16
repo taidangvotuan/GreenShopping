@@ -7,6 +7,7 @@ import {
 import type { AuthenticatedUser } from '../../../common/interfaces/authenticated-request.interface';
 import type { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { todayInVietnam } from '../../auth-user/auth/auth.constants';
 import {
   GreenEvaluationService,
   lockProduct,
@@ -328,7 +329,8 @@ export class GreenDossierService {
     const expiresAt = parseDateOnly(dto.expiresAt)!;
     // Ngày cấp tự do (chủ dự án 12/12/2026); chỉ ràng buộc ngày hết hạn
     if (expiresAt <= issuedAt) throw new BadRequestException('Ngày hết hạn phải sau ngày cấp');
-    if (expiresAt.getTime() <= now.getTime()) {
+    // GS-09: so ngày lịch theo giờ Việt Nam; hết hạn hôm nay là đã hết hạn suốt cả ngày, không chỉ từ 07:00.
+    if (dto.expiresAt <= todayInVietnam(now)) {
       throw new BadRequestException('Chứng nhận đã hết hạn, không thể khai báo');
     }
 
@@ -436,7 +438,7 @@ export class GreenDossierService {
     // Ngày bắt đầu hiệu lực tự do (chủ dự án 12/12/2026). Ngày ở tương lai: điểm dự kiến tính ngay, điểm công bố
     // tính từ ngày đó (tác vụ định kỳ tự tính lại).
     if (validTo <= validFrom) throw new BadRequestException('Ngày hết hiệu lực phải sau ngày bắt đầu');
-    if (validTo.getTime() <= now.getTime()) {
+    if (dto.validTo <= todayInVietnam(now)) {
       throw new BadRequestException('Minh chứng đã hết hiệu lực, không thể khai báo');
     }
 
