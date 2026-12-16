@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { getApiErrorMessage } from '../../../shared/lib/api-client';
-import { getPostLoginRedirect, LOGIN_PATH } from '../../../shared/lib/route-permissions';
+import { getPostLoginRedirect, LOGIN_PATH, withRedirect } from '../../../shared/lib/route-permissions';
 import { tokenStorage } from '../../../shared/lib/token-storage';
 import { authApi } from '../services/auth-api';
 import type { LoginPayload, RegisterPayload } from '../types';
@@ -27,15 +27,15 @@ export function useLogin(redirect?: string | null) {
   });
 }
 
-/** Đăng ký → chuyển sang trang đăng nhập. */
-export function useRegister() {
+/** Đăng ký → chuyển sang trang đăng nhập, giữ trang cần quay lại (GS-15). */
+export function useRegister(redirect?: string | null) {
   const router = useRouter();
 
   return useMutation({
     mutationFn: (payload: RegisterPayload) => authApi.register(payload),
     onSuccess: (user) => {
       toast.success('Đăng ký thành công! Vui lòng đăng nhập để tiếp tục.');
-      router.replace(`${LOGIN_PATH}?registered=${encodeURIComponent(user.email)}`);
+      router.replace(withRedirect(LOGIN_PATH, redirect, { registered: user.email }));
     },
   });
 }

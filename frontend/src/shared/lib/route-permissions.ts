@@ -121,6 +121,19 @@ export function buildLoginUrl(redirectPath?: string): string {
 }
 
 /**
+ * GS-15: đường dẫn trang đăng nhập / đăng ký mang theo đích nội bộ đã kiểm tra (sanitizeRedirect), để khách đi
+ * đăng ký rồi đăng nhập vẫn quay về đúng trang (kể cả query, vd. lựa chọn sản phẩm ở checkout). Đích không hợp lệ
+ * hoặc là trang chủ thì bỏ.
+ */
+export function withRedirect(path: string, redirect?: string | null, params: Record<string, string> = {}): string {
+  const query = new URLSearchParams(params);
+  const safe = sanitizeRedirect(redirect);
+  if (safe && safe !== '/') query.set('redirect', safe);
+  const text = query.toString();
+  return text ? `${path}?${text}` : path;
+}
+
+/**
  * Quyết định của middleware (Edge) theo phiên đọc từ cookie: đường dẫn cần chuyển tới, hoặc null để cho qua.
  * GS-12: chỉ chặn khi chưa đăng nhập. Vai trò trong token có thể đã cũ (Admin cấp / thu hồi sau khi đăng nhập,
  * API đọc vai trò từ CSDL ở mỗi yêu cầu), nên điều hướng theo vai trò do RoleGuard làm với /auth/me hiện hành.

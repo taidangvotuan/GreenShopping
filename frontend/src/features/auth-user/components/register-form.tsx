@@ -70,8 +70,8 @@ function PasswordStrength({ password }: { password: string }) {
   );
 }
 
-export function RegisterForm({ referralCode = '' }: { referralCode?: string }) {
-  const registerMutation = useRegister();
+export function RegisterForm({ referralCode = '', redirect }: { referralCode?: string; redirect?: string }) {
+  const registerMutation = useRegister(redirect);
 
   const {
     register,
