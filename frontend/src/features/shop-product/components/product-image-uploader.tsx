@@ -1,7 +1,7 @@
 'use client';
 
 import { ArrowDown, ArrowUp, ImagePlus, Link2, Trash2, Upload } from 'lucide-react';
-import { useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import {
   useFieldArray,
   useWatch,
@@ -13,6 +13,7 @@ import {
 import { Button } from '../../../shared/components/ui/button';
 import { Input } from '../../../shared/components/ui/input';
 import { getApiErrorMessage } from '../../../shared/lib/api-client';
+import { freeImageRows, type ImageUploadState } from '../image-uploads';
 import {
   isUploadedImageUrl,
   PRODUCT_IMAGE_ACCEPT,
@@ -24,11 +25,15 @@ import { sellerProductApi } from '../services/seller-product-api';
 
 const MAX_IMAGES = 8;
 type ImageSource = 'URL' | 'FILE';
+/** Ảnh trong lượt "chọn nhiều ảnh" bị lỗi; giữ tệp hợp lệ để thử lại (GS-10). */
+type BulkFailure = { key: number; name: string; message: string; file?: File };
 
 /**
  * Danh sách ảnh sản phẩm theo thứ tự hiển thị (ProductImage.sort_order = vị trí, ảnh đầu là ảnh chính).
  * Mỗi ảnh chọn một nguồn: nhập link URL (http(s) hoặc "/shopping/...") hoặc tải ảnh từ máy. Ảnh từ máy được tải
  * lên ngay khi chọn (POST /seller/product-images) và form chỉ giữ đường dẫn `/api/product-images/<id>` trả về.
+ * GS-10: số ảnh đang tải và ảnh lỗi chưa xử lý được báo lên form cha qua `onUploadStateChange` để khóa nút Lưu;
+ * ảnh lỗi có nút thử lại hoặc bỏ.
  */
 export function ProductImageUploader({
   control,
@@ -36,12 +41,14 @@ export function ProductImageUploader({
   setValue,
   errors,
   disabled,
+  onUploadStateChange,
 }: {
   control: Control<ProductFormInput, unknown, ProductFormValues>;
   register: UseFormRegister<ProductFormInput>;
   setValue: UseFormSetValue<ProductFormInput>;
   errors: FieldErrors<ProductFormInput>;
   disabled?: boolean;
+  onUploadStateChange?: (state: ImageUploadState) => void;
 }) {
   const { fields, append, remove, move } = useFieldArray({ control, name: 'images' });
   const images = useWatch({ control, name: 'images' }) ?? [];
@@ -49,13 +56,31 @@ export function ProductImageUploader({
   const [sources, setSources] = useState<Record<string, ImageSource>>({});
   const [uploading, setUploading] = useState<Record<string, boolean>>({});
   const [uploadErrors, setUploadErrors] = useState<Record<string, string>>({});
+  // Tệp hợp lệ tải lỗi theo field.id, để "Thử lại" gửi lại đúng tệp đó
+  const [retryFiles, setRetryFiles] = useState<Record<string, File>>({});
   const bulkInput = useRef<HTMLInputElement>(null);
-  const [bulkBusy, setBulkBusy] = useState(false);
+  const bulkKey = useRef(0);
+  const [bulkPending, setBulkPending] = useState(0);
+  const [bulkFailures, setBulkFailures] = useState<BulkFailure[]>([]);
   const [bulkError, setBulkError] = useState<string | null>(null);
+  const bulkBusy = bulkPending > 0;
   const listError = errors.images?.message ?? errors.images?.root?.message;
   // Đang tải ảnh → khóa đổi thứ tự / xóa dòng để ảnh trả về không rơi nhầm vị trí
   const anyBusy = bulkBusy || Object.keys(uploading).length > 0;
-  const room = images.filter((image) => image.url.trim() === '').length + MAX_IMAGES - fields.length;
+  const freeRows = () =>
+    freeImageRows(
+      images.map((image) => image.url),
+      fields.map((field) => field.id),
+      new Set(Object.keys(uploading)),
+    );
+  const room = freeRows().length + MAX_IMAGES - fields.length;
+
+  // Chỉ đếm dòng còn trên form: dòng đã xóa không giữ khóa nút Lưu
+  const uploadingCount = fields.filter((field) => uploading[field.id]).length + bulkPending;
+  const failedCount = fields.filter((field) => uploadErrors[field.id]).length + bulkFailures.length;
+  useEffect(() => {
+    onUploadStateChange?.({ uploading: uploadingCount, failed: failedCount });
+  }, [uploadingCount, failedCount, onUploadStateChange]);
 
   const sourceOf = (id: string, index: number): ImageSource =>
     sources[id] ?? (isUploadedImageUrl(images[index]?.url ?? '') ? 'FILE' : 'URL');
@@ -64,65 +89,89 @@ export function ProductImageUploader({
     setValue(`images.${index}.url`, url, { shouldDirty: true, shouldValidate: true });
   }
 
+  /** Bỏ lỗi tải của một dòng có chủ đích: dòng giữ ảnh đang có (hoặc vẫn trống). */
+  function clearFailure(id: string) {
+    setUploadErrors(({ [id]: _removed, ...rest }) => rest);
+    setRetryFiles(({ [id]: _removed, ...rest }) => rest);
+  }
+
   function changeSource(id: string, index: number, source: ImageSource) {
     if (sourceOf(id, index) === source) return;
     setSources((current) => ({ ...current, [id]: source }));
-    setUploadErrors(({ [id]: _removed, ...rest }) => rest);
+    clearFailure(id);
     setValue(`images.${index}.url`, '', { shouldDirty: true });
+  }
+
+  function removeRow(id: string, index: number) {
+    clearFailure(id);
+    remove(index);
   }
 
   async function uploadInto(id: string, index: number, file: File) {
     const invalid = productImageFileError(file);
     if (invalid) {
+      setRetryFiles(({ [id]: _removed, ...rest }) => rest);
       setUploadErrors((current) => ({ ...current, [id]: invalid }));
       return;
     }
     setUploading((current) => ({ ...current, [id]: true }));
-    setUploadErrors(({ [id]: _removed, ...rest }) => rest);
+    clearFailure(id);
     try {
       const uploaded = await sellerProductApi.uploadImage(file);
       setUrl(index, uploaded.url);
     } catch (error) {
+      setRetryFiles((current) => ({ ...current, [id]: file }));
       setUploadErrors((current) => ({ ...current, [id]: getApiErrorMessage(error, 'Không tải được ảnh, vui lòng thử lại') }));
     } finally {
       setUploading(({ [id]: _removed, ...rest }) => rest);
     }
   }
 
-  /** Chọn nhiều ảnh cùng lúc: điền vào các dòng trống trước, sau đó thêm dòng mới (tối đa 8 ảnh). */
+  /** Tải lần lượt từng tệp: điền vào các dòng trống trước (trừ dòng đang tải riêng), sau đó thêm dòng mới. */
+  async function uploadFiles(files: File[]) {
+    const emptyRows = freeRows();
+    const fail = (file: File, message: string, retryable: boolean) =>
+      setBulkFailures((current) => [
+        ...current,
+        { key: ++bulkKey.current, name: file.name, message, file: retryable ? file : undefined },
+      ]);
+    setBulkPending((count) => count + files.length);
+    for (const file of files) {
+      try {
+        const invalid = productImageFileError(file);
+        if (invalid) {
+          fail(file, invalid, false);
+          continue;
+        }
+        const { url } = await sellerProductApi.uploadImage(file);
+        const target = emptyRows.shift();
+        if (target === undefined) {
+          append({ url });
+        } else {
+          setSources((current) => ({ ...current, [fields[target].id]: 'FILE' }));
+          setUrl(target, url);
+        }
+      } catch (error) {
+        fail(file, getApiErrorMessage(error, 'không tải được'), true);
+      } finally {
+        setBulkPending((count) => count - 1);
+      }
+    }
+  }
+
+  /** Chọn nhiều ảnh cùng lúc (tối đa 8 ảnh trên form). */
   async function uploadMany(event: ChangeEvent<HTMLInputElement>) {
     const files = Array.from(event.currentTarget.files ?? []);
     event.currentTarget.value = '';
     if (!files.length) return;
-    setBulkError(null);
-    const emptyRows = images.flatMap((image, index) => (image.url.trim() === '' ? [index] : []));
-    const accepted = files.slice(0, room);
-    const problems: string[] = files.length > room ? [`Chỉ thêm được ${room} ảnh (tối đa ${MAX_IMAGES})`] : [];
-    setBulkBusy(true);
-    try {
-      for (const file of accepted) {
-        const invalid = productImageFileError(file);
-        if (invalid) {
-          problems.push(`${file.name}: ${invalid}`);
-          continue;
-        }
-        try {
-          const { url } = await sellerProductApi.uploadImage(file);
-          const target = emptyRows.shift();
-          if (target === undefined) {
-            append({ url });
-          } else {
-            setSources((current) => ({ ...current, [fields[target].id]: 'FILE' }));
-            setUrl(target, url);
-          }
-        } catch (error) {
-          problems.push(`${file.name}: ${getApiErrorMessage(error, 'không tải được')}`);
-        }
-      }
-    } finally {
-      setBulkBusy(false);
-      setBulkError(problems.length ? problems.join('; ') : null);
-    }
+    setBulkError(files.length > room ? `Chỉ thêm được ${room} ảnh (tối đa ${MAX_IMAGES})` : null);
+    await uploadFiles(files.slice(0, room));
+  }
+
+  function retryBulk(failure: BulkFailure) {
+    if (!failure.file || room <= 0) return;
+    setBulkFailures((current) => current.filter((item) => item.key !== failure.key));
+    void uploadFiles([failure.file]);
   }
 
   return (
@@ -159,6 +208,7 @@ export function ProductImageUploader({
                       name={`image-source-${field.id}`}
                       value={option}
                       checked={source === option}
+                      disabled={busy}
                       onChange={() => changeSource(field.id, index, option)}
                       className="accent-primary-800"
                     />
@@ -177,7 +227,7 @@ export function ProductImageUploader({
                 <div className="space-y-1">
                   <label
                     className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-800 hover:bg-gray-50 ${
-                      busy || disabled ? 'pointer-events-none opacity-60' : ''
+                      busy || bulkBusy || disabled ? 'pointer-events-none opacity-60' : ''
                     }`}
                   >
                     <Upload className="size-4" aria-hidden />
@@ -186,7 +236,7 @@ export function ProductImageUploader({
                       type="file"
                       accept={PRODUCT_IMAGE_ACCEPT}
                       className="sr-only"
-                      disabled={busy || disabled}
+                      disabled={busy || bulkBusy || disabled}
                       aria-label={`Tệp ảnh ${index + 1}`}
                       onChange={(event) => {
                         const file = event.currentTarget.files?.[0];
@@ -200,6 +250,24 @@ export function ProductImageUploader({
                     <p role="alert" className="text-xs font-medium text-red-700">
                       {rowError}
                     </p>
+                  )}
+                  {uploadErrors[field.id] && (
+                    <div className="flex flex-wrap gap-2">
+                      {retryFiles[field.id] && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={bulkBusy}
+                          onClick={() => void uploadInto(field.id, index, retryFiles[field.id])}
+                        >
+                          Thử lại
+                        </Button>
+                      )}
+                      <Button type="button" variant="ghost" size="sm" onClick={() => clearFailure(field.id)}>
+                        {url ? 'Giữ ảnh hiện tại' : 'Bỏ ảnh lỗi'}
+                      </Button>
+                    </div>
                   )}
                 </div>
               )}
@@ -218,7 +286,7 @@ export function ProductImageUploader({
               >
                 <ArrowDown className="size-4" aria-hidden />
               </Button>
-              <Button type="button" variant="ghost" size="sm" aria-label="Xóa ảnh" disabled={anyBusy || fields.length === 1} onClick={() => remove(index)}>
+              <Button type="button" variant="ghost" size="sm" aria-label="Xóa ảnh" disabled={anyBusy || fields.length === 1} onClick={() => removeRow(field.id, index)}>
                 <Trash2 className="size-4" aria-hidden />
               </Button>
             </div>
@@ -261,6 +329,36 @@ export function ProductImageUploader({
         <p role="alert" className="text-xs font-medium text-red-700">
           {bulkError}
         </p>
+      )}
+      {bulkFailures.length > 0 && (
+        <ul className="space-y-2" aria-label="Ảnh tải lỗi">
+          {bulkFailures.map((failure) => (
+            <li key={failure.key} className="flex flex-wrap items-center gap-2 text-xs">
+              <span role="alert" className="font-medium text-red-700">
+                {failure.name}: {failure.message}
+              </span>
+              {failure.file && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={bulkBusy || room <= 0}
+                  onClick={() => retryBulk(failure)}
+                >
+                  Thử lại
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setBulkFailures((current) => current.filter((item) => item.key !== failure.key))}
+              >
+                Bỏ ảnh này
+              </Button>
+            </li>
+          ))}
+        </ul>
       )}
     </fieldset>
   );

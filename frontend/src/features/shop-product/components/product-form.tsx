@@ -2,7 +2,7 @@
 
 import { zodResolver } from '@hookform/resolvers/zod';
 import { isAxiosError } from 'axios';
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { ErrorMessage } from '../../../shared/components/feedback/error-message';
 import { Button } from '../../../shared/components/ui/button';
@@ -10,6 +10,7 @@ import { Input } from '../../../shared/components/ui/input';
 import { Select } from '../../../shared/components/ui/select';
 import { Textarea } from '../../../shared/components/ui/textarea';
 import { useCategoryTree } from '../hooks/use-categories';
+import { imageUploadBlock, NO_IMAGE_UPLOADS } from '../image-uploads';
 import { productUpdatePayload, type ProductSnapshot } from '../product-changes';
 import { productSchema, type ProductFormInput, type ProductFormValues } from '../schemas';
 import type { ProductUpdateInput } from '../types';
@@ -55,6 +56,9 @@ export function ProductForm({
   const categories = useCategoryTree();
   // Mốc so sánh khi sửa: giá trị lúc mở form, cập nhật sau mỗi lần lưu thành công.
   const opened = useRef<ProductSnapshot | null>(defaults ?? null);
+  // GS-10: ảnh đang tải hoặc lỗi chưa xử lý → khóa Lưu, kể cả khi nhấn Enter trong một ô nhập
+  const [imageUploads, setImageUploads] = useState(NO_IMAGE_UPLOADS);
+  const imageBlock = imageUploadBlock(imageUploads);
   const {
     register,
     control,
@@ -77,6 +81,7 @@ export function ProductForm({
   });
 
   const submit = (values: ProductFormValues) => {
+    if (imageBlock) return;
     const next: ProductSnapshot = {
       name: values.name,
       description: values.description,
@@ -174,11 +179,17 @@ export function ProductForm({
           setValue={setValue}
           errors={errors}
           disabled={disabled}
+          onUploadStateChange={setImageUploads}
         />
       </fieldset>
       <ErrorMessage error={error} />
+      {!disabled && imageBlock && (
+        <p role="status" className="text-sm font-medium text-amber-800">
+          {imageBlock}
+        </p>
+      )}
       {!disabled && (
-        <Button type="submit" isLoading={isPending} disabled={!!defaults && !isDirty}>
+        <Button type="submit" isLoading={isPending} disabled={(!!defaults && !isDirty) || !!imageBlock}>
           {submitLabel}
         </Button>
       )}
