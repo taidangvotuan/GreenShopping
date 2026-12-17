@@ -43,7 +43,8 @@ export function FavoriteButton({
       toast.info('Chỉ tài khoản Khách hàng mới có thể thả tim sản phẩm.');
       return;
     }
-    toggle.mutate(product);
+    const { id, isFavorited, favoriteCount } = product;
+    toggle.mutate({ id, isFavorited, favoriteCount, viewer: user.userId });
   }
 
   return (

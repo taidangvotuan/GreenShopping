@@ -57,7 +57,7 @@ function setup() {
       ...favoriteToggleOptions(cache),
       mutationFn: () => reply.promise,
     });
-    const settled = button.mutate(product).catch(() => undefined);
+    const settled = button.mutate({ ...product, viewer }).catch(() => undefined);
     return { reply, settled };
   }
 
@@ -113,6 +113,51 @@ describe('thả tim nhiều sản phẩm liên tiếp (GS-17)', () => {
     expect(heart(detailKey('A'), 'A')).toEqual({ isFavorited: false, favoriteCount: 5 });
     expect(heart(homeKey, 'B')).toEqual({ isFavorited: false, favoriteCount: 12 });
     expect(heart(detailKey('B'), 'B')).toEqual({ isFavorited: false, favoriteCount: 12 });
+    expect(cache.getQueryState(detailKey('A'))?.isInvalidated).toBe(true);
+    expect(cache.getQueryState(detailKey('B'))?.isInvalidated).toBe(true);
+    cache.clear();
+  });
+
+  it('A lỗi muộn giữ nguyên cờ tải lại của danh sách chỉ có B đã lưu', async () => {
+    const { cache, click, heart } = setup();
+    const popularKey = productKeys.list(viewer, { sortBy: 'favorite_desc', page: 2 });
+    cache.setQueryData(popularKey, { items: [B] } as ProductListResponse);
+    const a = click(A);
+    await tick();
+    const b = click(B);
+    await tick();
+    b.reply.resolve({ productId: 'B', isFavorited: true, favoriteCount: 14 });
+    await b.settled;
+    expect(cache.getQueryState(popularKey)?.isInvalidated).toBe(true);
+    const detailB = cache.getQueryState(detailKey('B'));
+
+    a.reply.reject(new Error('Network Error'));
+    await a.settled;
+    expect(heart(popularKey, 'B')).toEqual({ isFavorited: true, favoriteCount: 14 });
+    expect(cache.getQueryState(popularKey)?.isInvalidated).toBe(true);
+    expect(cache.getQueryState(detailKey('B'))).toBe(detailB);
+    cache.clear();
+  });
+
+  it('không ghi tim của khách đã đăng nhập vào danh sách và chi tiết của khách vãng lai', async () => {
+    const { cache, click, heart } = setup();
+    const guestList = productKeys.list('guest', { page: 1 });
+    const guestDetail = productKeys.detail('guest', 'B');
+    cache.setQueryData(guestList, { items: [A, B] } as ProductListResponse);
+    cache.setQueryData(guestDetail, { ...B } as ProductDetail);
+    const a = click(A);
+    const b = click(B);
+    await tick();
+    expect(heart(guestList, 'A')?.isFavorited).toBe(false);
+    expect(heart(guestDetail, 'B')?.isFavorited).toBe(false);
+
+    b.reply.resolve({ productId: 'B', isFavorited: true, favoriteCount: 14 });
+    await b.settled;
+    a.reply.reject(new Error('Network Error'));
+    await a.settled;
+    expect(heart(guestList, 'B')?.isFavorited).toBe(false);
+    expect(heart(guestDetail, 'B')?.isFavorited).toBe(false);
+    expect(cache.getQueryState(guestDetail)?.isInvalidated).toBe(true);
     cache.clear();
   });
 
