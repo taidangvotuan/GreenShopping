@@ -1,5 +1,6 @@
 'use client';
 
+import { ChevronRight } from 'lucide-react';
 import Link from 'next/link';
 import { useCurrentUser } from '../../../../features/auth-user';
 import { getPrimaryRole } from '../../../../shared/lib/route-permissions';
@@ -43,14 +44,15 @@ export default function AdminDashboardPage() {
         </h1>
         {user && <p className="mt-1 text-sm text-gray-600">Xin chào, {user.fullName}</p>}
       </header>
-      <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {shortcuts.map((item) => (
           <li key={item.href}>
             <Link
               href={item.href}
-              className="block rounded-xl border border-gray-200 bg-white p-5 font-semibold text-primary-900 hover:border-primary-900"
+              className="flex h-full items-center justify-between gap-3 rounded-xl border border-gray-200 bg-white p-5 font-semibold text-primary-900 hover:border-primary-700 hover:bg-primary-50"
             >
-              {item.label} →
+              {item.label}
+              <ChevronRight className="size-5 shrink-0" aria-hidden />
             </Link>
           </li>
         ))}

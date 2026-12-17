@@ -34,10 +34,7 @@ export function MainHeader() {
 
   return (
     <header className="border-b border-gray-200 bg-white">
-      <div className="bg-primary-100 px-3 py-1.5 text-center text-xs text-primary-900">
-        Chọn tốt cho bạn. Nhẹ hơn cho hành tinh. • Thông tin xanh minh bạch, mua sắm an tâm.
-      </div>
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-5 gap-y-3 px-4 py-4 sm:px-6">
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-x-5 gap-y-3 px-4 py-4 sm:px-6">
         <Link
           href="/"
           className="flex shrink-0 items-center gap-2 text-xl font-semibold text-primary-900"
@@ -48,7 +45,7 @@ export function MainHeader() {
         <Suspense fallback={<SearchForm />}>
           <HeaderSearch />
         </Suspense>
-        <div className="ml-auto flex items-center gap-4 text-sm">
+        <div className="flex flex-wrap items-center justify-center gap-2 text-sm sm:ml-auto sm:gap-4">
           {user ? (
             <>
               {isCustomer && (
@@ -79,13 +76,13 @@ export function MainHeader() {
             <>
               <Link
                 href="/login"
-                className="inline-flex h-9 items-center rounded-lg border border-primary-900 px-4 font-semibold text-primary-900 hover:bg-primary-50"
+                className="inline-flex min-h-11 items-center rounded-lg border border-primary-900 px-4 font-semibold text-primary-900 hover:bg-primary-50"
               >
                 Đăng nhập
               </Link>
               <Link
                 href="/register"
-                className="inline-flex h-9 items-center rounded-lg bg-primary-900 px-4 font-semibold text-white hover:bg-primary-800"
+                className="inline-flex min-h-11 items-center rounded-lg bg-primary-900 px-4 font-semibold text-white hover:bg-primary-800"
               >
                 Đăng ký
               </Link>
@@ -93,8 +90,8 @@ export function MainHeader() {
           )}
         </div>
       </div>
-      <nav aria-label="Mua sắm" className="border-t border-gray-200">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-8 gap-y-2 px-4 py-3 text-sm sm:px-6">
+      <nav aria-label="Mua sắm" className="border-t border-primary-100 bg-primary-50">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 text-sm sm:gap-x-8 sm:px-6">
           <Link href="/products" className={navLink('/products')}>
             Khám phá
           </Link>
@@ -107,6 +104,14 @@ export function MainHeader() {
           <Link href="/shops" className={navLink('/shops')}>
             Cửa hàng
           </Link>
+          <Link href="/promotions" className={navLink('/promotions')}>
+            Ưu đãi
+          </Link>
+          {isCustomer && (
+            <Link href="/account/green-coins" className={navLink('/account/green-coins')}>
+              Green Coins
+            </Link>
+          )}
           {dashboard !== '/' && (
             <Link href={dashboard} className="text-gray-700 hover:text-primary-900">
               Bảng điều khiển

@@ -23,7 +23,8 @@ import type { Product } from '../types';
 import { ProductCard, ProductCardSkeleton } from './product-card';
 import { ActiveFilterChips, ProductFilter, ProductToolbar } from './product-filter';
 
-const GRID = 'grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3';
+// Dùng chung cho danh mục có cột lọc và trang cửa hàng toàn chiều rộng.
+const GRID = 'grid grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))] gap-4';
 
 export function ProductGrid({ products }: { products: Product[] }) {
   return (
@@ -55,7 +56,7 @@ export function ProductCatalogFallback() {
     <section className="space-y-5" aria-busy="true" aria-label="Đang tải danh sách sản phẩm">
       <div className="h-4 w-40 animate-pulse rounded bg-gray-200" />
       <div className="h-9 w-72 animate-pulse rounded bg-gray-200" />
-      <div className="lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-8">
+      <div className="lg:grid lg:grid-cols-[18rem_minmax(0,1fr)] lg:gap-6">
         <div className="hidden space-y-3 lg:block">
           {[0, 1, 2, 3, 4, 5].map((key) => (
             <div key={key} className="h-5 animate-pulse rounded bg-gray-200" />
@@ -193,7 +194,7 @@ export function ProductCatalog() {
 
       <ActiveFilterChips filters={filters} facets={data?.facets} onChange={update} />
 
-      <div className="lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:items-start lg:gap-8">
+      <div className="lg:grid lg:grid-cols-[18rem_minmax(0,1fr)] lg:items-start lg:gap-6">
         <ProductFilter
           id={panelId}
           open={panelOpen}

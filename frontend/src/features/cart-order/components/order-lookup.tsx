@@ -178,9 +178,9 @@ export function OrderLookup() {
                 {orders.data.meta.total.toLocaleString('vi-VN')} đơn tổng · Trang {orders.data.meta.page}/
                 {orders.data.meta.totalPages}
               </p>
-              <div className="overflow-x-auto lg:rounded-xl lg:border lg:border-gray-200 lg:bg-white">
-                <table className="block w-full text-left text-sm lg:table lg:min-w-[46rem]">
-                  <thead className="sr-only bg-gray-100 lg:not-sr-only">
+              <div className="overflow-x-auto xl:rounded-xl xl:border xl:border-gray-200 xl:bg-white">
+                <table className="block w-full text-left text-sm xl:table xl:min-w-[58rem]">
+                  <thead className="sr-only bg-gray-100 xl:not-sr-only">
                     <tr>
                       {[
                         'Đơn hàng',
@@ -196,7 +196,7 @@ export function OrderLookup() {
                       ))}
                     </tr>
                   </thead>
-                  <tbody className="grid gap-3 lg:table-row-group">
+                  <tbody className="grid gap-3 xl:table-row-group">
                     {orders.data.items.map((order) => (
                       <OrderRow key={order.id} order={order} />
                     ))}
@@ -226,28 +226,28 @@ function OrderRow({ order }: { order: ManagedOrder }) {
   const { payment } = order;
   const code = orderCode(order.id);
   return (
-    <tr className="grid grid-cols-2 gap-3 rounded-xl border border-gray-200 bg-white p-4 align-top lg:table-row lg:border-x-0 lg:border-b-0 lg:hover:bg-gray-50">
-      <td className="lg:p-3">
-        <strong className="text-primary-900">{code}</strong>
+    <tr className="grid gap-3 rounded-xl border border-gray-200 bg-white p-4 align-top min-[400px]:grid-cols-2 xl:table-row xl:border-x-0 xl:border-b-0 xl:hover:bg-gray-50">
+      <td className="xl:p-3">
+        <strong className="whitespace-nowrap text-primary-900">{code}</strong>
         <p className="mt-1 text-xs text-gray-600">{dateTime(order.createdAt)}</p>
         <p className="text-xs text-gray-600">{order.subOrderCount} đơn con</p>
       </td>
-      <td className="break-words lg:max-w-52 lg:p-3">
-        <p className="text-xs text-gray-600 lg:hidden">Người nhận</p>
+      <td className="break-words xl:max-w-52 xl:p-3">
+        <p className="text-xs text-gray-600 xl:hidden">Người nhận</p>
         <p className="font-medium">{order.recipientName}</p>
         <p className="text-gray-600">{order.phone}</p>
       </td>
-      <td className="font-semibold tabular-nums lg:p-3">
-        <p className="text-xs font-normal text-gray-600 lg:hidden">Tổng tiền</p>
+      <td className="font-semibold tabular-nums xl:p-3">
+        <p className="text-xs font-normal text-gray-600 xl:hidden">Tổng tiền</p>
         <OrderAmount order={order} />
       </td>
-      <td className="lg:p-3">
-        <p className="mb-1 text-xs text-gray-600 lg:hidden">Trạng thái đơn</p>
+      <td className="xl:p-3">
+        <p className="mb-1 text-xs text-gray-600 xl:hidden">Trạng thái đơn</p>
         <StatusBadge label={orderLabels[order.status]} tone={orderTone[order.status]} />
         {order.hasStagingShipment && <p className="mt-1 text-xs text-gray-600">Giao thử nghiệm</p>}
       </td>
-      <td className="space-y-1 lg:p-3">
-        <p className="text-xs text-gray-600 lg:hidden">Thanh toán</p>
+      <td className="space-y-1 xl:p-3">
+        <p className="text-xs text-gray-600 xl:hidden">Thanh toán</p>
         {payment ? (
           <>
             <StatusBadge
@@ -264,7 +264,7 @@ function OrderRow({ order }: { order: ManagedOrder }) {
           <span className="text-gray-600">Chưa có dữ liệu</span>
         )}
       </td>
-      <td className="self-center lg:p-3">
+      <td className="self-center xl:p-3">
         <Link
           href={`/admin/orders/${order.id}`}
           className="font-semibold text-primary-900 underline underline-offset-2 hover:text-primary-700"

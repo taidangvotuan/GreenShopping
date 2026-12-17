@@ -43,7 +43,7 @@ export function Summary({
         {rows.map(([label, value]) => (
           <div key={label} className="flex items-center justify-between gap-3">
             <dt className="text-gray-600">{label}</dt>
-            <dd className="tabular-nums">{money(value)}</dd>
+            <dd className="shrink-0 tabular-nums">{money(value)}</dd>
           </div>
         ))}
       </dl>
@@ -58,7 +58,7 @@ export function Summary({
             ).map(([label, value]) => (
               <div key={label} className="flex items-center justify-between gap-3">
                 <dt className="text-gray-600">{label}</dt>
-                <dd className="tabular-nums">{money(value)}</dd>
+                <dd className="shrink-0 tabular-nums">{money(value)}</dd>
               </div>
             ))}
           </dl>
@@ -97,14 +97,14 @@ export function OrderAmount({ order }: { order: Parameters<typeof codAmounts>[0]
 
 export function PurchaseSteps({ step }: { step: number }) {
   return (
-    <ol className="grid grid-cols-3 gap-2 text-sm text-gray-500" aria-label="Tiến trình đặt hàng">
+    <ol className="grid grid-cols-3 gap-2 text-center text-sm text-gray-600" aria-label="Tiến trình đặt hàng">
       {['Giỏ hàng', 'Thanh toán', 'Hoàn tất'].map((name, index) => (
         <li
           key={name}
           aria-current={index === step ? 'step' : undefined}
-          className={step === index ? 'font-semibold text-primary-900' : ''}
+          className={`flex flex-col items-center gap-2 sm:flex-row sm:justify-center ${step === index ? 'font-semibold text-primary-900' : ''}`}
         >
-          <span className="mr-1 inline-grid size-5 place-items-center rounded-full border text-xs">
+          <span className={`inline-grid size-8 shrink-0 place-items-center rounded-full border ${step === index ? 'border-primary-900 bg-primary-900 text-white' : ''}`}>
             {index + 1}
           </span>
           {name}
