@@ -4,7 +4,6 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
-  LabelList,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -13,14 +12,10 @@ import {
 import { formatCo2 } from '../../shipment-carbon/carbon-format';
 import type { DailyPoint } from '../types';
 
-/**
- * CO2e phát thải và CO2e tiết kiệm theo ngày (2 chuỗi cùng đơn vị gram → một trục, cột nhóm).
- * Màu: slot 1–2 bảng phân loại mặc định (#257de0, #f47230), đã chạy validate_palette.js (light): PASS;
- * cam < 3:1 so với nền → có chú giải, nhãn trực tiếp ở ngày cuối và bảng dữ liệu đi kèm.
- */
+/** Hai chuỗi cùng đơn vị gram, kèm chú giải và bảng số liệu theo ngày. */
 const SERIES = [
-  { key: 'co2eGrams', name: 'CO2e phát thải', color: '#257de0' },
-  { key: 'savedGrams', name: 'CO2e tiết kiệm', color: '#f47230' },
+  { key: 'co2eGrams', name: 'Phát thải', color: '#a34a16' },
+  { key: 'savedGrams', name: 'Tiết kiệm', color: '#217849' },
 ] as const;
 
 const INK_SECONDARY = '#666666';
@@ -54,8 +49,8 @@ function ChartTooltip({
         return (
           <p key={series.key} className="flex items-center gap-2">
             <span className="inline-block h-0.5 w-3 rounded" style={{ backgroundColor: series.color }} aria-hidden />
-            <strong className="font-semibold text-gray-900">{formatCo2(Number(entry?.value ?? 0))}</strong>
             <span className="text-gray-600">{series.name}</span>
+            <strong className="font-semibold text-gray-900">{formatCo2(Number(entry?.value ?? 0))}</strong>
           </p>
         );
       })}
@@ -65,7 +60,7 @@ function ChartTooltip({
 
 export function GreenImpactChart({ daily }: { daily: DailyPoint[] }) {
   const max = Math.max(0, ...daily.flatMap((point) => [point.co2eGrams, point.savedGrams]));
-  const lastIndex = daily.length - 1;
+  const lastDay = daily.at(-1);
   const total = daily.reduce((sum, point) => sum + point.co2eGrams, 0);
   const saved = daily.reduce((sum, point) => sum + point.savedGrams, 0);
 
@@ -90,7 +85,7 @@ export function GreenImpactChart({ daily }: { daily: DailyPoint[] }) {
             <XAxis
               dataKey="date"
               tickFormatter={shortDate}
-              tick={{ fill: INK_SECONDARY, fontSize: 12 }}
+              tick={{ fill: INK_SECONDARY, fontSize: 18 }}
               axisLine={{ stroke: AXIS }}
               tickLine={false}
               interval="preserveStartEnd"
@@ -98,11 +93,11 @@ export function GreenImpactChart({ daily }: { daily: DailyPoint[] }) {
             />
             <YAxis
               tickFormatter={tickFormatter(max)}
-              tick={{ fill: INK_SECONDARY, fontSize: 12 }}
+              tick={{ fill: INK_SECONDARY, fontSize: 18 }}
               className="tabular-nums"
               axisLine={false}
               tickLine={false}
-              width={64}
+              width="auto"
               allowDecimals={false}
             />
             <Tooltip content={<ChartTooltip />} cursor={{ fill: '#f3f4f6' }} />
@@ -115,34 +110,7 @@ export function GreenImpactChart({ daily }: { daily: DailyPoint[] }) {
                 radius={[4, 4, 0, 0]}
                 maxBarSize={12}
                 isAnimationActive={false}
-              >
-                {/* Nhãn chọn lọc: chỉ ngày cuối cùng (giá trị trên đầu cột), còn lại xem tooltip/bảng. */}
-                <LabelList
-                  dataKey={series.key}
-                  position="top"
-                  content={(props) => {
-                    const { x, y, width, value, index } = props as {
-                      x?: number;
-                      y?: number;
-                      width?: number;
-                      value?: number;
-                      index?: number;
-                    };
-                    if (index !== lastIndex || !value || x === undefined || y === undefined) return null;
-                    return (
-                      <text
-                        x={x + (width ?? 0) / 2}
-                        y={y - 6}
-                        textAnchor="middle"
-                        fill="#191919"
-                        fontSize={11}
-                      >
-                        {formatCo2(Number(value))}
-                      </text>
-                    );
-                  }}
-                />
-              </Bar>
+              />
             ))}
           </BarChart>
         </ResponsiveContainer>
@@ -150,14 +118,14 @@ export function GreenImpactChart({ daily }: { daily: DailyPoint[] }) {
       <details className="text-sm">
         <summary className="cursor-pointer font-medium text-primary-900">Xem dạng bảng</summary>
         <div className="mt-2 overflow-x-auto">
-          <table className="w-full min-w-[28rem] text-left tabular-nums">
+          <table className="w-full min-w-[36rem] text-left tabular-nums">
             <thead className="text-xs text-gray-600">
               <tr>
                 <th className="py-1 pr-3 font-medium">Ngày</th>
                 <th className="py-1 pr-3 text-right font-medium">Đơn</th>
                 <th className="py-1 pr-3 text-right font-medium">Đơn con giao xanh</th>
-                <th className="py-1 pr-3 text-right font-medium">CO2e phát thải</th>
-                <th className="py-1 text-right font-medium">CO2e tiết kiệm</th>
+                <th className="py-1 pr-3 text-right font-medium">Phát thải (g CO₂e)</th>
+                <th className="py-1 text-right font-medium">Tiết kiệm (g CO₂e)</th>
               </tr>
             </thead>
             <tbody>
@@ -168,14 +136,20 @@ export function GreenImpactChart({ daily }: { daily: DailyPoint[] }) {
                   <td className="py-1 pr-3 text-right">
                     {point.greenSubOrders}/{point.subOrders}
                   </td>
-                  <td className="py-1 pr-3 text-right">{formatCo2(point.co2eGrams)}</td>
-                  <td className="py-1 text-right">{formatCo2(point.savedGrams)}</td>
+                  <td className="py-1 pr-3 text-right">{point.co2eGrams.toLocaleString('vi-VN')}</td>
+                  <td className="py-1 text-right">{point.savedGrams.toLocaleString('vi-VN')}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       </details>
+      {lastDay && (
+        <figcaption className="text-sm text-gray-700">
+          Ngày {shortDate(lastDay.date)} phát thải <strong>{formatCo2(lastDay.co2eGrams)}</strong> và
+          tiết kiệm <strong>{formatCo2(lastDay.savedGrams)}</strong>.
+        </figcaption>
+      )}
     </figure>
   );
 }

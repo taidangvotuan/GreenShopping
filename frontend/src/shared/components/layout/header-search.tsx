@@ -47,7 +47,7 @@ export function SearchForm({
       action={CATALOG_PATH}
       role="search"
       onSubmit={onSubmit}
-      className="order-last flex w-full items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 focus-within:border-primary-900 md:order-0 md:w-auto md:flex-1"
+      className="order-last flex w-full items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 focus-within:border-primary-900 focus-within:ring-2 focus-within:ring-primary-100 lg:order-0 lg:w-auto lg:flex-1"
     >
       <button type="submit" aria-label="Tìm kiếm sản phẩm" className="py-2">
         <ShopIcon name="search" />

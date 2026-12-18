@@ -25,7 +25,7 @@ function RowActions({ product }: { product: SellerProduct }) {
   const canSubmit = product.status === 'DRAFT' || product.status === 'SUSPENDED';
   return (
     <div className="flex flex-wrap gap-2">
-      <Link href={`/seller/products/${product.id}`} className="inline-flex h-8 items-center rounded-lg border border-gray-300 px-3 text-sm font-medium text-primary-900 hover:bg-primary-50">
+      <Link href={`/seller/products/${product.id}`} className="inline-flex min-h-10 items-center rounded-lg border border-gray-300 px-3 text-sm font-medium text-primary-900 hover:bg-primary-50">
         Quản lý
       </Link>
       {canToggle && (
@@ -140,7 +140,7 @@ export function SellerProductList({ initialShopId }: { initialShopId?: string })
       )}
       {!!products.data?.items.length && (
         <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white">
-          <table className="w-full min-w-[56rem] text-left text-sm">
+          <table className="w-full min-w-[62rem] text-left text-sm">
             <thead className="bg-gray-100 text-gray-700">
               <tr>
                 {['Sản phẩm', 'Trạng thái', 'Giá', 'Tồn kho', 'Green Score', 'Hồ sơ chờ duyệt', 'Thao tác'].map((title) => (
@@ -170,7 +170,7 @@ export function SellerProductList({ initialShopId }: { initialShopId?: string })
                         <p className="mt-1 max-w-56 text-xs text-red-800">Lý do: {product.suspendedReason}</p>
                       )}
                     </td>
-                    <td className="p-3 tabular-nums">{formatVnd(product.price)}</td>
+                    <td className="p-3 whitespace-nowrap tabular-nums">{formatVnd(product.price)}</td>
                     <td className="p-3 tabular-nums">{product.stock}</td>
                     <td className="p-3">
                       {product.greenScore !== null

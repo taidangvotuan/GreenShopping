@@ -1,4 +1,8 @@
+'use client';
+
+import { ImageOff } from 'lucide-react';
 import Link from 'next/link';
+import { useState } from 'react';
 import { formatVnd } from '../../../shared/utils/currency.util';
 import type { Product } from '../types';
 import { FavoriteButton } from './favorite-button';
@@ -10,22 +14,26 @@ import { GreenLabels } from './green-label';
  */
 export function ProductCard({ product }: { product: Product }) {
   const href = `/products/${product.id}`;
+  const [failedImage, setFailedImage] = useState<string>();
   return (
     <article className="flex h-full flex-col overflow-hidden rounded-xl border border-gray-200 bg-white transition hover:border-primary-300 hover:shadow-sm">
       <div className="relative">
         {/* Ảnh là lối tắt bằng chuột; trình đọc màn hình dùng liên kết ở tên sản phẩm */}
         <Link href={href} tabIndex={-1} aria-hidden className="block bg-primary-50">
-          {product.imageUrl ? (
+          {product.imageUrl && product.imageUrl !== failedImage ? (
             <img
               src={product.imageUrl}
               alt=""
               width={600}
               height={600}
               loading="lazy"
+              onError={() => setFailedImage(product.imageUrl ?? undefined)}
               className="aspect-square w-full object-cover"
             />
           ) : (
-            <div className="aspect-square w-full" />
+            <div className="grid aspect-square w-full place-items-center text-primary-700">
+              <ImageOff className="size-10" aria-hidden />
+            </div>
           )}
         </Link>
         {/* Nhãn nằm ngoài liên kết aria-hidden để trình đọc màn hình vẫn đọc được chứng nhận */}
@@ -42,13 +50,13 @@ export function ProductCard({ product }: { product: Product }) {
         >
           {product.shop.name}
         </Link>
-        <h2 className="line-clamp-2 min-h-10 text-sm font-semibold leading-5 text-gray-900 sm:text-base sm:leading-6 sm:min-h-12">
+        <h2 className="line-clamp-2 min-h-[3em] text-base font-semibold text-gray-900">
           <Link href={href} className="hover:text-primary-800 focus-visible:underline focus-visible:outline-none">
             {product.name}
           </Link>
         </h2>
-        <div className="mt-auto flex items-center justify-between gap-2 pt-1">
-          <p className="font-bold tabular-nums text-gray-900 sm:text-lg">{formatVnd(product.price)}</p>
+        <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-2">
+          <p className="text-lg font-bold tabular-nums text-primary-900">{formatVnd(product.price)}</p>
           <FavoriteButton product={product} />
         </div>
       </div>

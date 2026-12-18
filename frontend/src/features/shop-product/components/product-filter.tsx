@@ -79,7 +79,7 @@ function CheckboxOption({
           onChange={onToggle}
           className="size-4 shrink-0 accent-primary-800"
         />
-        <span className="truncate">{label}</span>
+        <span>{label}</span>
       </span>
       {count !== undefined && <span className="text-xs tabular-nums text-gray-500">{count}</span>}
     </label>
@@ -211,7 +211,7 @@ export function ProductFilter({
       id={id}
       aria-label="Bộ lọc sản phẩm"
       className={cn(
-        'mb-5 space-y-4 rounded-xl border border-gray-200 bg-white p-4 lg:mb-0 lg:block lg:border-0 lg:bg-transparent lg:p-0',
+        'mb-5 space-y-4 rounded-xl border border-gray-200 bg-white p-4 lg:mb-0 lg:block',
         !open && 'hidden',
       )}
     >
@@ -306,7 +306,7 @@ export function ProductSortSelect({
           const next = SORT_OPTIONS.find((option) => option.value === event.target.value);
           if (next) onChange(next.value);
         }}
-        className="h-9 rounded-lg border border-gray-300 bg-white px-2 text-sm font-semibold text-primary-900 focus:border-primary-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+        className="h-11 min-w-0 rounded-lg border border-gray-300 bg-white px-2 text-sm font-semibold text-primary-900 focus:border-primary-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
       >
         {SORT_OPTIONS.map((option) => (
           <option key={option.value} value={option.value}>
@@ -334,18 +334,18 @@ export function ProductToolbar({
 }) {
   const active = activeFilterCount(filters);
   return (
-    <div className="flex w-full items-center justify-between gap-3 lg:w-auto">
+    <div className="flex w-full flex-wrap items-center justify-between gap-3 lg:w-auto">
       <button
         type="button"
         onClick={onToggle}
         aria-expanded={open}
         aria-controls={panelId}
-        className="inline-flex h-9 items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold text-primary-900 hover:bg-primary-50 lg:hidden"
+        className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold text-primary-900 hover:bg-primary-50 lg:hidden"
       >
         <SlidersHorizontal className="size-4" aria-hidden />
         Bộ lọc{active > 0 ? ` (${active})` : ''}
       </button>
-      <div className="ml-auto">
+      <div className="max-w-full sm:ml-auto">
         <ProductSortSelect value={filters.sort} onChange={(sort) => onChange({ sort })} />
       </div>
     </div>

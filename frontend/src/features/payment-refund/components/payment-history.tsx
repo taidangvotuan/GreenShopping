@@ -81,9 +81,9 @@ export function PaymentManagement() {
       <ErrorMessage error={query.error} />
       {query.data?.items.length === 0 && <p>Chưa có giao dịch phù hợp.</p>}
       {!!query.data?.items.length && (
-        <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white">
-          <table className="w-full min-w-[45rem] text-left text-sm">
-            <thead className="bg-gray-100 text-gray-700">
+        <div className="overflow-x-auto xl:rounded-xl xl:border xl:border-gray-200 xl:bg-white">
+          <table className="block w-full text-left text-sm xl:table xl:min-w-[60rem]">
+            <thead className="sr-only bg-gray-100 text-gray-700 xl:not-sr-only">
               <tr>
                 {['Đơn hàng', 'Phương thức', 'Số tiền', 'Trạng thái', 'Lịch sử', 'Thao tác'].map((title) => (
                   <th key={title} className="p-3" scope="col">
@@ -92,15 +92,19 @@ export function PaymentManagement() {
                 ))}
               </tr>
             </thead>
-            <tbody>
+            <tbody className="grid gap-3 xl:table-row-group">
               {query.data.items.map((payment) => (
-                <tr key={payment.id} className="border-t border-gray-100 align-top">
-                  <td className="p-3">
-                    <strong>{orderCode(payment.masterOrder.id)}</strong>
-                    <p>{payment.masterOrder.recipientName}</p>
+                <tr
+                  key={payment.id}
+                  className="grid gap-3 rounded-xl border border-gray-200 bg-white p-4 align-top sm:grid-cols-2 xl:table-row xl:border-x-0 xl:border-b-0"
+                >
+                  <td className="xl:p-3">
+                    <strong className="whitespace-nowrap text-primary-900">{orderCode(payment.masterOrder.id)}</strong>
+                    <p className="wrap-anywhere">{payment.masterOrder.recipientName}</p>
                     <p className="text-xs text-gray-600">{dateTime(payment.createdAt)}</p>
                   </td>
-                  <td className="p-3">
+                  <td className="wrap-anywhere xl:p-3">
+                    <p className="text-gray-600 xl:hidden">Phương thức</p>
                     {paymentMethodLabels[payment.method]}
                     {payment.vnpayTransactionNo && (
                       <p className="text-xs text-gray-600">Mã VNPAY {payment.vnpayTransactionNo}</p>
@@ -111,8 +115,11 @@ export function PaymentManagement() {
                     {lateVnpayCase(payment) === 'resolved' && <LateVnpayResolutionNote payment={payment} />}
                     {payment.hasStagingShipment && <p className="text-xs text-gray-600">Ahamove Staging</p>}
                   </td>
-                  <td className="p-3 font-medium">{money(payment.amount)}</td>
-                  <td className="p-3">
+                  <td className="xl:p-3">
+                    <p className="text-gray-600 xl:hidden">Số tiền</p>
+                    <strong className="whitespace-nowrap tabular-nums">{money(payment.amount)}</strong>
+                  </td>
+                  <td className="xl:p-3">
                     <StatusBadge
                       label={payment.method === 'COD' && payment.hasStagingShipment
                         ? 'COD thử nghiệm'
@@ -125,7 +132,7 @@ export function PaymentManagement() {
                       <p className="mt-1 text-xs text-gray-600">Quản trị xác nhận · {dateTime(payment.codReconciledAt)}</p>
                     )}
                   </td>
-                  <td className="p-3">
+                  <td className="xl:p-3">
                     <details>
                       <summary className="cursor-pointer text-primary-900">Xem các mốc</summary>
                       <ul className="mt-2 space-y-2 text-xs">
@@ -140,7 +147,7 @@ export function PaymentManagement() {
                       )}
                     </details>
                   </td>
-                  <td className="p-3">
+                  <td className="max-xl:empty:hidden xl:p-3">
                     {payment.method === 'COD' &&
                       !payment.hasStagingShipment &&
                       payment.masterOrder.status === 'COMPLETED' &&

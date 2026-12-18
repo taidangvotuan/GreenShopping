@@ -24,7 +24,7 @@ export function ShopIcon({ name }: { name: keyof typeof sizes }) {
       alt=""
       width={sizes[name]}
       height={sizes[name]}
-      className="shrink-0"
+      className="h-auto shrink-0 self-center"
       unoptimized
     />
   );

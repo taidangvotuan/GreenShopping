@@ -43,24 +43,26 @@ export function FavoriteButton({
       toast.info('Chỉ tài khoản Khách hàng mới có thể thả tim sản phẩm.');
       return;
     }
-    toggle.mutate(product);
+    const { id, isFavorited, favoriteCount } = product;
+    toggle.mutate({ id, isFavorited, favoriteCount, viewer: user.userId });
   }
 
   return (
     <button
       type="button"
       onClick={onClick}
-      disabled={toggle.isPending}
+      disabled={isResolving || toggle.isPending}
+      aria-busy={toggle.isPending}
       aria-pressed={product.isFavorited}
       aria-label={`Yêu thích ${product.name} (${count} lượt thích)`}
       title={product.isFavorited ? 'Bỏ yêu thích' : 'Yêu thích'}
       className={cn(
-        'inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full px-2 text-sm font-medium tabular-nums transition-colors',
+        'inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-medium tabular-nums transition-colors',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500',
         'disabled:cursor-wait',
         product.isFavorited
-          ? 'text-red-600 hover:bg-red-50'
-          : 'text-gray-500 hover:bg-gray-100 hover:text-red-600',
+          ? 'bg-rose-50 text-rose-700 hover:bg-rose-100'
+          : 'bg-gray-50 text-gray-600 hover:bg-rose-50 hover:text-rose-700',
         className,
       )}
     >
