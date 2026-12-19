@@ -32,13 +32,15 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
   };
   const vnpayTmnCode = 'DEMO2E2E';
   const vnpaySecret = 'local-vnpay-e2e-signing-key';
+  const vnpayReturnUrl = 'http://localhost:3001/api/payments/vnpay/return';
+  const frontendUrl = 'http://localhost:3000';
   const vnpay = new VnpaySandboxAdapter(new ConfigService({
     NODE_ENV: 'test',
     VNPAY_SANDBOX_ENABLED: true,
     VNPAY_SANDBOX_TMN_CODE: vnpayTmnCode,
     VNPAY_SANDBOX_HASH_SECRET: vnpaySecret,
-    VNPAY_SANDBOX_RETURN_URL: 'https://api.example.com/api/payments/vnpay/return',
-    FRONTEND_URL: 'https://store.example.com',
+    VNPAY_SANDBOX_RETURN_URL: vnpayReturnUrl,
+    FRONTEND_URL: frontendUrl,
   }));
   const run = randomUUID().slice(0, 12);
   const userIds: string[] = [];
@@ -160,6 +162,8 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
 
   describe('VNPAY Sandbox', () => {
     const ipn = '/payments/vnpay/ipn';
+    const browserReturn = (query: Record<string, string>) =>
+      api('get', '/payments/vnpay/return').query(query).expect(302);
 
     // Khai báo kiểu trả về: gộp Record với thuộc tính viết tay làm TS bỏ mất chữ ký chỉ mục (vnp_TransactionNo...)
     function signedCallback(orderId: string, changes: Record<string, string> = {}): Record<string, string> {
@@ -202,15 +206,12 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
       const { body } = await api('post', urlPath, otherCustomer).expect(200);
       const paymentUrl = new URL(body.data.url);
       expect(paymentUrl.origin).toBe('https://sandbox.vnpayment.vn');
+      expect(paymentUrl.searchParams.get('vnp_ReturnUrl')).toBe(vnpayReturnUrl);
       expect(paymentUrl.searchParams.get('vnp_Amount')).toBe('51999900');
       expect(paymentUrl.searchParams.get('vnp_TxnRef')).toBe(orderId.replaceAll('-', ''));
 
       const valid = signedCallback(orderId);
-      const forged = new URL(
-        (await api('get', '/payments/vnpay/return').query({ ...valid, vnp_Amount: '52000000' }).expect(302)).headers.location,
-      );
-      expect(forged.origin).toBe('https://store.example.com');
-      expect(forged.pathname).toBe('/orders');
+      await browserReturn({ ...valid, vnp_Amount: '52000000' }).expect('Location', `${frontendUrl}/orders`);
       expect((await api('get', `/orders/${orderId}`, otherCustomer).expect(200)).body.data)
         .toMatchObject({ status: 'AWAITING_PAYMENT', payment: { method: 'VNPAY', status: 'PENDING' } });
       expect((await api('get', ipn).query({ ...valid, vnp_Amount: '52000000' }).expect(200)).body.RspCode).toBe('97');
@@ -232,21 +233,18 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
       expect(payment.events.map(({ status }) => status)).toEqual(['PENDING', 'SUCCEEDED']);
       await api('post', urlPath, otherCustomer).expect(409);
       // Return đến sau IPN: không ghi nhận lần hai.
-      await api('get', '/payments/vnpay/return').query(valid).expect(302);
+      await browserReturn(valid).expect('Location', `${frontendUrl}/`);
       expect(await db.paymentEvent.count({ where: { paymentId: payment.id } })).toBe(2);
     });
 
-    it('Return có chữ ký hợp lệ ghi nhận thanh toán khi IPN không tới (không cần ngrok)', async () => {
+    it('Return ghi nhận thanh toán thành công và chuyển về trang chủ khi chưa có IPN (không cần ngrok)', async () => {
       const orderId = await placeVnpay();
       const valid = signedCallback(orderId);
-      const resultUrl = new URL((await api('get', '/payments/vnpay/return').query(valid).expect(302)).headers.location);
-      expect(resultUrl.origin).toBe('https://store.example.com');
-      expect(resultUrl.pathname).toBe('/checkout/result');
-      expect(resultUrl.searchParams.get('order')).toBe(orderId);
+      await browserReturn(valid).expect('Location', `${frontendUrl}/`);
       expect((await api('get', `/orders/${orderId}`, otherCustomer).expect(200)).body.data)
         .toMatchObject({ status: 'PROCESSING', payment: { method: 'VNPAY', status: 'SUCCEEDED' } });
       // Tải lại trang Return và IPN đến muộn đều không ghi nhận lần hai.
-      await api('get', '/payments/vnpay/return').query(valid).expect(302);
+      await browserReturn(valid).expect('Location', `${frontendUrl}/`);
       expect((await api('get', ipn).query(valid).expect(200)).body.RspCode).toBe('02');
       const payment = await db.payment.findUniqueOrThrow({
         where: { masterOrderId: orderId },
@@ -264,6 +262,7 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
       });
       expect((await api('get', ipn).query(cancelled).expect(200)).body.RspCode).toBe('00');
       expect((await api('get', ipn).query(cancelled).expect(200)).body.RspCode).toBe('02');
+      await browserReturn(cancelled).expect('Location', `${frontendUrl}/checkout/result?order=${orderId}&vnpayReturn=1`);
       expect((await api('get', `/orders/${orderId}`, otherCustomer).expect(200)).body.data)
         .toMatchObject({ status: 'CANCELLED', payment: { status: 'CANCELLED' } });
       expect((await db.product.findUniqueOrThrow({ where: { id: primaryProduct } })).stock).toBe(stock);
@@ -291,6 +290,7 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
         });
         const late = signedCallback(orderId);
         expect((await api('get', ipn).query(late).expect(200)).body.RspCode).toBe('02');
+        await browserReturn(late).expect('Location', `${frontendUrl}/checkout/result?order=${orderId}&vnpayReturn=1`);
         const listed = async () => {
           const { body } = await api('get', '/payments/manage?status=EXPIRED', reviewer.token).expect(200);
           return body.data.items.find((payment: { masterOrderId: string }) => payment.masterOrderId === orderId);
