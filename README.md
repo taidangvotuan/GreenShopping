@@ -65,9 +65,17 @@ npm run dev -w frontend
 ### Thử thanh toán VNPAY Sandbox
 
 1. [Đăng ký Merchant test](https://sandbox.vnpayment.vn/devreg) để lấy `TmnCode` và `HashSecret`.
-2. Trong `backend/.env`, đặt `VNPAY_SANDBOX_ENABLED=true`, điền `VNPAY_SANDBOX_TMN_CODE` và `VNPAY_SANDBOX_HASH_SECRET`. Giữ `VNPAY_SANDBOX_RETURN_URL=http://localhost:3001/api/payments/vnpay/return`: đây là địa chỉ **trình duyệt** quay về, trình duyệt chạy cùng máy với backend nên không cần ngrok. Không đặt domain ngrok ở đây: tắt ngrok thì trình duyệt kẹt ở trang lỗi của ngrok, còn bật thì gặp trang cảnh báo của ngrok.
-3. Return URL mang cùng bộ tham số có chữ ký như IPN. Backend kiểm tra chữ ký, ghi nhận kết quả rồi chuyển trình duyệt về trang kết quả trên `FRONTEND_URL`. Vì vậy demo trên máy cá nhân **không cần mở ngrok**. IPN vẫn được hỗ trợ: nếu muốn VNPAY xác nhận cả khi khách đóng trình duyệt giữa chừng, khai báo URL **HTTPS công khai** (ví dụ ngrok) kết thúc bằng `/api/payments/vnpay/ipn` trong cấu hình Merchant test. Return và IPN dùng chung một luồng idempotent nên đến trước hay sau đều chỉ ghi nhận một lần. Tham số sai chữ ký không làm thay đổi đơn hàng.
-4. Áp dụng migration mới và khởi động lại backend. Chọn **VNPAY Sandbox** cho đơn từ 5.000 ₫ đến 1.000.000.000 ₫, rồi dùng [thẻ kiểm thử VNPAY](https://sandbox.vnpayment.vn/apis/docs/gioi-thieu/) trên trang thanh toán.
+2. Trong `backend/.env`, đặt `VNPAY_SANDBOX_ENABLED=true`, điền `VNPAY_SANDBOX_TMN_CODE` và `VNPAY_SANDBOX_HASH_SECRET`. Khi mở trình duyệt trên cùng máy với GreenShopping, dùng hai địa chỉ sau để thử **không cần ngrok**.
+
+   ```dotenv
+   VNPAY_SANDBOX_RETURN_URL=http://localhost:3001/api/payments/vnpay/return
+   FRONTEND_URL=http://localhost:3000
+   ```
+
+3. Áp dụng migration mới và khởi động lại backend. Chọn **VNPAY Sandbox** cho đơn từ 5.000 ₫ đến 1.000.000.000 ₫, rồi dùng [thẻ kiểm thử VNPAY](https://sandbox.vnpayment.vn/apis/docs/gioi-thieu/) trên trang thanh toán.
+4. Khi trình duyệt quay về cổng `3001`, backend kiểm tra chữ ký và số tiền trước khi ghi nhận giao dịch. Thanh toán thành công sẽ đưa bạn thẳng về **trang chủ GreenShopping** tại `http://localhost:3000/`. Nếu hủy, thất bại hoặc đang chờ xác nhận, bạn vẫn xem được trang kết quả của đơn.
+
+Nếu muốn nhận xác nhận cả khi khách đóng trình duyệt trước khi quay về, hãy đăng ký địa chỉ IPN qua HTTPS công khai với đường dẫn `/api/payments/vnpay/ipn` trong tài khoản Merchant test. Return và IPN đến theo thứ tự nào cũng chỉ ghi nhận một lần. Tham số sai chữ ký không làm thay đổi đơn hàng.
 
 VNPAY Sandbox mặc định tắt, chỉ dùng ở môi trường phát triển và kiểm thử. Link thanh toán có hạn 15 phút. Hệ thống chờ thêm 5 phút cho IPN trước khi hoàn tồn kho và điểm cho đơn hết hạn. IPN báo thanh toán thành công đến sau khi đóng đơn được ghi vào nhật ký `VNPAY_LATE_SUCCESS` để đối soát thủ công trên Merchant Portal.
 

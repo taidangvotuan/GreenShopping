@@ -9,6 +9,7 @@
   ],
   "scripts": {
     "dev": "concurrently -n FE,BE -c green,blue \"npm run dev -w frontend\" \"npm run start:dev -w backend\"",
+    "tunnel:ahamove": "ngrok http http://127.0.0.1:3001 --url=https://almost-circle-speckled.ngrok-free.dev --traffic-policy-file=backend/scripts/ahamove-ngrok-policy.yml",
     "lint": "npm run lint --workspaces --if-present",
     "test": "npm run test:all",
     "test:unit": "npm run test:unit -w backend",

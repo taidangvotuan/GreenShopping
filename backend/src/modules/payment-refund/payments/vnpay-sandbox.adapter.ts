@@ -140,6 +140,10 @@ export class VnpaySandboxAdapter {
     };
   }
 
+  homeUrl(): string {
+    return new URL('/', this.frontendUrl).toString();
+  }
+
   resultUrl(orderId?: string): string {
     const url = new URL(orderId ? '/checkout/result' : '/orders', this.frontendUrl);
     if (orderId) {

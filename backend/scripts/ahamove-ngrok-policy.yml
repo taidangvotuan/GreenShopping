@@ -1,0 +1,9 @@
+# Only forward the Ahamove webhook. NestJS still verifies X-Ahamove-Webhook-Token.
+on_http_request:
+  - expressions:
+      - "req.method != 'POST' || req.url.path != '/api/shipments/webhooks/ahamove'"
+    actions:
+      - type: custom-response
+        config:
+          status_code: 404
+          body: "Not found"

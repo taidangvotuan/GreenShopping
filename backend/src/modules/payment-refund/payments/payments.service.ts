@@ -38,6 +38,8 @@ const VNPAY_IPN_RESPONSES = {
   '99': 'Unknown error',
 } as const;
 type VnpayIpnCode = keyof typeof VNPAY_IPN_RESPONSES;
+// Mã IPN xác nhận việc xử lý thông báo, kể cả khi khách hủy hoặc đơn đã hết hạn.
+type VnpayCallbackResult = { code: VnpayIpnCode; paid: boolean };
 
 /** NV-01: thông báo khi cổng thanh toán mô phỏng bị tắt (PAYMENT_MOCK_ENABLED khác "true"). */
 export const MOCK_PAYMENT_DISABLED_MESSAGE =
@@ -220,7 +222,8 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     const callback = this.vnpay.verifyCallback(query);
     if (callback) {
       try {
-        await this.applyVnpayCallback(callback);
+        const result = await this.applyVnpayCallback(callback);
+        if (result.paid) return this.vnpay.homeUrl();
       } catch {
         // Không chặn trình duyệt: trang kết quả vẫn tự cập nhật khi IPN tới.
         this.logger.error('Không thể ghi nhận kết quả VNPAY Sandbox từ Return URL.');
@@ -235,7 +238,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     let code: VnpayIpnCode = '97';
     if (callback) {
       try {
-        code = await this.applyVnpayCallback(callback);
+        code = (await this.applyVnpayCallback(callback)).code;
       } catch {
         this.logger.error('Không thể ghi nhận thông báo từ VNPAY Sandbox.');
         code = '99';
@@ -250,25 +253,25 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
 
   private async applyVnpayCallback(
     callback: VnpayCallback,
-  ): Promise<VnpayIpnCode> {
+  ): Promise<VnpayCallbackResult> {
     const orderId = callback.orderId;
     const owner = await this.db.masterOrder.findUnique({
       where: { id: orderId },
       select: { userId: true },
     });
-    if (!owner) return '01';
+    if (!owner) return { code: '01', paid: false };
     const { userId } = owner;
 
     return this.db.$transaction(
-      async (db): Promise<VnpayIpnCode> => {
+      async (db): Promise<VnpayCallbackResult> => {
         await lockCustomer(db, userId);
         const order = await db.masterOrder.findFirst({
           where: { id: orderId, userId },
           include: { payment: true },
         });
         const payment = order?.payment;
-        if (!order || payment?.method !== 'VNPAY') return '01';
-        if (payment.amount.toFixed(0) !== callback.amount) return '04';
+        if (!order || payment?.method !== 'VNPAY') return { code: '01', paid: false };
+        if (payment.amount.toFixed(0) !== callback.amount) return { code: '04', paid: false };
 
         const now = new Date();
         const expired = this.isExpired(payment, now);
@@ -301,16 +304,16 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
               },
             });
           }
-          return '02';
+          return { code: '02', paid: payment.status === 'SUCCEEDED' };
         }
         if (
           !callback.outcome ||
           (callback.outcome === 'SUCCEEDED' && !callback.transactionNo)
         ) {
-          return '99';
+          return { code: '99', paid: false };
         }
 
-        await this.settleOnline(
+        const settled = await this.settleOnline(
           db,
           order,
           payment,
@@ -320,7 +323,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
             ? (callback.transactionNo ?? undefined)
             : undefined,
         );
-        return '00';
+        return { code: '00', paid: settled.status === 'SUCCEEDED' };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
     );
