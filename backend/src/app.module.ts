@@ -14,6 +14,7 @@ import { ResponseTransformInterceptor } from './common/interceptors/response-tra
 import { AuthUserModule } from './modules/auth-user/auth-user.module';
 import { CartOrderModule } from './modules/cart-order/cart-order.module';
 import { GreenCoinsModule } from './modules/green-coins/green-coins.module';
+import { NotificationsModule } from './modules/notifications/notifications.module';
 import { PromotionModule } from './modules/promotion/promotion.module';
 import { ReportsModule } from './modules/reports/reports.module';
 import { ShipmentCarbonModule } from './modules/shipment-carbon/shipment-carbon.module';
@@ -43,6 +44,7 @@ import { PrismaModule } from './prisma/prisma.module';
     ShipmentCarbonModule,
     GreenCoinsModule,
     ReportsModule,
+    NotificationsModule,
   ],
   controllers: [AppController],
   providers: [

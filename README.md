@@ -85,6 +85,10 @@ VNPAY Sandbox mặc định tắt, chỉ dùng ở môi trường phát triển 
 - Ai cập nhật mốc nào: người bán xác nhận **Sẵn sàng giao**; Admin/Staff mô phỏng các mốc vận chuyển tiếp theo; vận đơn Ahamove Staging tự cập nhật (backend hỏi Ahamove mỗi 30 giây, hoặc nhận webhook nếu có đăng ký). Admin/Staff có thể **cập nhật ngoại lệ** (bắt buộc ghi lý do, nhật ký ghi `MANUAL`). Nếu Ahamove hủy vận đơn trước khi lấy hàng, người bán hoặc Admin/Staff tạo lại được tối đa 3 lần. Vận đơn Ahamove tạo lỗi, bị hủy hoặc chờ lấy hàng quá 1 giờ có thể được Admin/Staff **chuyển sang giao mô phỏng**.
 - Đơn vị vận chuyển thu tiền COD khi giao hàng. Sau khi giao đủ và nhận tiền thu hộ, quản trị viên xác nhận trong **Quản lý thanh toán**. Mốc giao hàng và mốc đối soát COD được ghi riêng.
 
+### Chuông thông báo
+
+Người dùng đăng nhập thấy chuông trên thanh đầu trang, hiện tin 30 ngày gần nhất và tự làm mới mỗi 30 giây. Khách: kết quả thanh toán, hoàn tiền, tiến độ giao hàng, voucher đủ điều kiện. Người bán: đơn mới, đơn bị hủy, vận đơn Ahamove cần tạo lại. Staff/Admin: giao thất bại, vận đơn cần tạo lại; riêng Admin có yêu cầu hoàn tiền. Nội dung lấy từ lịch sử đơn hàng, bảng `notification_state` chỉ lưu mốc đã xem. Sau khi kéo code mới cần áp dụng migration và sinh lại Prisma Client.
+
 ### Mở shop
 
 Tài khoản có vai trò **Người bán (Seller)** gửi hồ sơ trong **Kênh người bán → Shop của tôi → Mở shop**. Staff hoặc Admin duyệt hồ sơ. Admin cấp vai trò Người bán riêng qua `PATCH /api/users/:id/roles` với `{"role":"SELLER"}`.

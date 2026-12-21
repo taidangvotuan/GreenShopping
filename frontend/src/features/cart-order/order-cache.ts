@@ -1,5 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { greenPointKey } from '../green-coins/services/green-point-api';
+import { notificationsKey } from '../notifications/services/notification-api';
 import { promotionsKey } from '../promotion/services/promotion-api';
 import { cartKey } from './services/cart-api';
 import { quoteKey } from './services/checkout-api';
@@ -14,6 +15,7 @@ export function refreshAfterOrderPlaced(cache: QueryClient) {
     cache.invalidateQueries({ queryKey: promotionsKey, refetchType: 'none' }),
     cache.invalidateQueries({ queryKey: ['products'] }),
     cache.invalidateQueries({ queryKey: greenPointKey }),
+    cache.invalidateQueries({ queryKey: notificationsKey }),
   ]);
 }
 
@@ -26,5 +28,6 @@ export function refreshAfterPaymentResolved(cache: QueryClient) {
     cache.invalidateQueries({ queryKey: promotionsKey }),
     cache.invalidateQueries({ queryKey: ['products'] }),
     cache.invalidateQueries({ queryKey: greenPointKey }),
+    cache.invalidateQueries({ queryKey: notificationsKey }),
   ]);
 }

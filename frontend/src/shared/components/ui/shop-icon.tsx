@@ -2,6 +2,7 @@ import Image from 'next/image';
 
 const sizes = {
   brand: 32,
+  bell: 20,
   cart: 20,
   search: 20,
   user: 20,
