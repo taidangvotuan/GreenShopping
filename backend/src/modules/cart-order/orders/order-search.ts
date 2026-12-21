@@ -37,3 +37,13 @@ export function subOrderSearch(search: string): Prisma.SubOrderWhereInput {
     ],
   };
 }
+
+/** Tìm trong trang Đơn hàng của khách. Đơn tổng khớp khi có ít nhất một đơn con khớp; nơi gọi giữ điều kiện chủ đơn. */
+export function buyerOrderSearch(search: string): Prisma.MasterOrderWhereInput {
+  return {
+    OR: [
+      ...(codeOrPhone.test(search) ? [orderSearch(search)] : []),
+      { subOrders: { some: { OR: subOrderText(search) } } },
+    ],
+  };
+}

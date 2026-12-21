@@ -265,6 +265,29 @@ describe('Danh sách sản phẩm, bộ lọc và thả tim (e2e)', () => {
       expect(body.data.items).not.toContainEqual(expect.objectContaining({ id: shopIds[2] }));
     });
 
+    it('khách tìm cửa hàng theo tên hoặc giới thiệu; không tìm ra cửa hàng chưa hoạt động', async () => {
+      const [first, , hidden] = await Promise.all(
+        shopIds.slice(0, 3).map((id) => db.shop.findUniqueOrThrow({ where: { id }, select: { name: true } })),
+      );
+      const search = async (text: string) => {
+        const { items, meta } = (await api('get', '/shops').query({ search: text, limit: 100 }).expect(200)).body.data;
+        expect(meta.total).toBe(items.length);
+        return (items as { id: string }[]).map(({ id }) => id);
+      };
+      expect(await search(` ${first.name.toUpperCase()} `)).toContain(shopIds[0]);
+      expect(await search(first.name)).not.toContain(shopIds[1]);
+      expect(await search(hidden.name)).not.toContain(shopIds[2]);
+      const { description } = await db.shop.findUniqueOrThrow({ where: { id: shopIds[0] }, select: { description: true } });
+      try {
+        await db.shop.update({ where: { id: shopIds[0] }, data: { description: `Đồ tre thủ công ${run}` } });
+        expect(await search(`tre thu cong ${run}`)).toEqual([shopIds[0]]);
+        expect(await search(`${run}%`)).toEqual([]);
+      } finally {
+        await db.shop.update({ where: { id: shopIds[0] }, data: { description } });
+      }
+      await api('get', `/shops?search=${'a'.repeat(101)}`).expect(400);
+    });
+
     it('ẩn DRAFT/PENDING_REVIEW/HIDDEN/SUSPENDED và shop không ACTIVE; isFavorited luôn false', async () => {
       const body = await list('');
       expect(names(body).sort()).toEqual(['P1', 'P2', 'P3', 'P4']);

@@ -1,9 +1,19 @@
-import { ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiPropertyOptional, PickType } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsEnum, IsISO8601, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
 import { PaginationQueryDto } from '../../../../common/utils/pagination.util';
 import { MasterOrderStatus, PaymentStatus } from '../../../../generated/prisma/client';
 import { trimString } from '../../checkout/dto/checkout.dto';
+
+/** GET /orders — đơn của chính khách, mỗi trang cố định 25 đơn. */
+export class BuyerOrderFilterDto extends PickType(PaginationQueryDto, ['page'] as const) {
+  @ApiPropertyOptional({ description: 'Mã đơn GS-XXXXXXXX, tên sản phẩm, tên shop hoặc mã vận đơn', maxLength: 100 })
+  @IsOptional()
+  @Transform(trimString)
+  @IsString()
+  @MaxLength(100)
+  search?: string;
+}
 
 /** UC-21. Khoảng ngày đặt đơn tính theo giờ Việt Nam, bao gồm cả ngày đầu và cuối. */
 export class OrderFilterDto extends PaginationQueryDto {

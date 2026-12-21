@@ -5,8 +5,8 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { PaymentsService, paymentStatusWhere } from '../../payment-refund/payments/payments.service';
 import { trackingSelect } from '../../shipment-carbon/shipments/shipments.service';
 import { escapeLike } from '../../shop-product/products/product-search.service';
-import type { OrderFilterDto } from './dto/order-filter.dto';
-import { orderSearch } from './order-search';
+import type { BuyerOrderFilterDto, OrderFilterDto } from './dto/order-filter.dto';
+import { buyerOrderSearch, orderSearch } from './order-search';
 
 // GS-02: amount là số hiện hành (COD đã trừ các đơn con bị hủy); grandTotal của đơn vẫn là tổng ban đầu.
 const paymentSummary = {
@@ -55,9 +55,9 @@ export class OrdersService {
     private readonly payments: PaymentsService,
   ) {}
 
-  async list(userId: string, page: number) {
+  async list(userId: string, { page = 1, search }: BuyerOrderFilterDto) {
     await this.payments.expirePending(userId);
-    const where = { userId };
+    const where: Prisma.MasterOrderWhereInput = { userId, ...(search && buyerOrderSearch(search)) };
     const [items, total] = await this.db.$transaction([
       this.db.masterOrder.findMany({
         where,

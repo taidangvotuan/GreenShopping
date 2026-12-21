@@ -1723,6 +1723,42 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
     await api('get', `/shipments?search=${'a'.repeat(101)}`, staff).expect(400);
   });
 
+  it('khách tìm đơn của mình theo mã, sản phẩm, shop, vận đơn; không thấy đơn của khách khác', async () => {
+    const { id, buyer } = await placeTwoShopOrder('COD');
+    const other = await placeTwoShopOrder('COD');
+    // Đơn thứ hai của cùng khách để chắc chắn tìm kiếm có lọc bớt
+    await api('post', '/cart/items', buyer.token).send({ productId: primaryProduct, quantity: 1 }).expect(201);
+    const placed = await api('post', '/checkout', buyer.token)
+      .send({ paymentMethod: 'COD', requestId: randomUUID(), expectedTotal: 519_999, address })
+      .expect(201);
+    const second = placed.body.data.id as string;
+    const find = async (search: string, token = buyer.token) => {
+      const { items, total } = (await api('get', '/orders', token).query({ search }).expect(200)).body.data;
+      expect(total).toBe(items.length);
+      return (items as { id: string }[]).map((order) => order.id).toSorted();
+    };
+    const [subOrder] = await db.subOrder.findMany({
+      where: { masterOrderId: id, shopId: shopIds[0] }, include: { items: true },
+    });
+    await db.subOrder.update({ where: { id: subOrder.id }, data: { shopName: `Cửa hàng Mộc ${run}` } });
+    await db.orderItem.update({ where: { id: subOrder.items[0].id }, data: { productName: `Túi vải ${run}` } });
+
+    const code = (orderId: string) => `GS-${orderId.slice(0, 8).toUpperCase()}`;
+    expect(await find('')).toEqual([id, second].toSorted());
+    expect(await find(` ${code(id)} `)).toEqual([id]);
+    expect(await find(second)).toEqual([second]);
+    expect(await find(`tui vai ${run}`)).toEqual([id]);
+    expect(await find(`cua hang moc ${run}`)).toEqual([id]);
+    for (const search of [code(other.id), other.id, `${run}%`]) expect(await find(search)).toEqual([]);
+    for (const search of [code(id), `Túi vải ${run}`]) expect(await find(search, other.buyer.token)).toEqual([]);
+
+    const ready = await api('patch', `/shipments/${subOrder.id}/status`, seller)
+      .send({ expectedStatus: 'PROCESSING', status: 'READY' })
+      .expect(200);
+    expect(await find(ready.body.data.shipment.trackingCode)).toEqual([id]);
+    await api('get', `/orders?search=${'a'.repeat(101)}`, buyer.token).expect(400);
+  });
+
   describe('UC-21: tra cứu đơn tổng toàn sàn', () => {
     const path = '/orders/manage';
     const phone = `09${randomInt(10_000_000, 100_000_000)}`;

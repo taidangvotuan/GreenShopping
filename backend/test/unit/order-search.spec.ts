@@ -1,4 +1,4 @@
-import { subOrderSearch } from '../../src/modules/cart-order/orders/order-search';
+import { buyerOrderSearch, subOrderSearch } from '../../src/modules/cart-order/orders/order-search';
 
 /** Điều kiện tìm theo mã đơn / số điện thoại; null khi từ khóa chỉ được hiểu là tên. */
 const orderCondition = (search: string) => {
@@ -16,6 +16,13 @@ describe('subOrderSearch — ô tìm kiếm màn Tiến độ giao hàng', () =>
 
   it('từ ngắn trùng ký tự hex ("da", "ca") và tên thường không bị hiểu là mã đơn', () => {
     for (const search of ['da', 'ca', 'Túi da', 'Nguyễn An', 'GS-']) expect(orderCondition(search)).toBeNull();
+  });
+
+  it('trang Đơn hàng của khách: từ thường chỉ tìm trong đơn con, mã đơn tìm thêm theo mã', () => {
+    expect(buyerOrderSearch('túi da').OR).toEqual([
+      { subOrders: { some: { OR: expect.arrayContaining([{ shopName: { contains: 'túi da' } }]) } } },
+    ]);
+    expect(buyerOrderSearch('GS-54B2DE20').OR).toContainEqual({ id: { startsWith: '54b2de20' } });
   });
 
   it('ký tự đại diện của LIKE được thoát', () => {

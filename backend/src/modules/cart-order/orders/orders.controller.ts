@@ -1,12 +1,10 @@
 import {
   Body,
   Controller,
-  DefaultValuePipe,
   Get,
   Header,
   HttpCode,
   Param,
-  ParseIntPipe,
   ParseUUIDPipe,
   Post,
   Query,
@@ -17,7 +15,7 @@ import { ResponseMessage } from '../../../common/decorators/response-message.dec
 import { Roles } from '../../../common/decorators/roles.decorator';
 import { SubOrdersService } from '../sub-orders/sub-orders.service';
 import { CancelOrderDto } from './dto/cancel-order.dto';
-import { OrderFilterDto } from './dto/order-filter.dto';
+import { BuyerOrderFilterDto, OrderFilterDto } from './dto/order-filter.dto';
 import { OrderPagePaymentResponseDto, OrderPaymentResponseDto } from './dto/order-response.dto';
 import { OrdersService } from './orders.service';
 
@@ -33,11 +31,8 @@ export class OrdersController {
 
   @Get()
   @ApiOkResponse({ type: OrderPagePaymentResponseDto })
-  list(
-    @CurrentUser('userId') userId: string,
-    @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number,
-  ) {
-    return this.service.list(userId, Math.max(1, Math.min(100_000, page)));
+  list(@CurrentUser('userId') userId: string, @Query() filter: BuyerOrderFilterDto) {
+    return this.service.list(userId, filter);
   }
 
   @Get('manage')

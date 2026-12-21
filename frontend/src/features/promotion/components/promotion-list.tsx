@@ -1,14 +1,19 @@
 'use client';
 
 import Link from 'next/link';
+import { useState } from 'react';
 import { EmptyState } from '../../../shared/components/feedback/empty-state';
 import { ErrorMessage } from '../../../shared/components/feedback/error-message';
+import { SearchInput } from '../../../shared/components/ui/search-input';
+import { matchesSearch } from '../../../shared/utils/search.util';
 import { usePromotions } from '../hooks/use-promotions';
 import { PromotionCard } from './promotion-card';
 
 /** UC-18 — các mã ưu đãi đang hiệu lực (công khai); nhập mã ở bước thanh toán. */
 export function PromotionList() {
   const promotions = usePromotions();
+  const [search, setSearch] = useState('');
+  const found = promotions.data?.filter(({ code, name }) => matchesSearch(search, code, name));
   return (
     <section className="space-y-4">
       <header>
@@ -26,8 +31,16 @@ export function PromotionList() {
           </Link>
         </EmptyState>
       )}
+      {!!promotions.data?.length && (
+        <div className="max-w-xl">
+          <SearchInput label="Tìm ưu đãi" placeholder="Mã hoặc tên ưu đãi" value={search} onSearch={setSearch} />
+        </div>
+      )}
+      {!!promotions.data?.length && found?.length === 0 && (
+        <EmptyState title="Không tìm thấy ưu đãi phù hợp" description="Kiểm tra lại mã hoặc tên ưu đãi." />
+      )}
       <div className="grid gap-3 md:grid-cols-2">
-        {promotions.data?.map((promotion) => <PromotionCard key={promotion.id} promotion={promotion} />)}
+        {found?.map((promotion) => <PromotionCard key={promotion.id} promotion={promotion} />)}
       </div>
     </section>
   );

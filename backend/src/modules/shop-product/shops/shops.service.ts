@@ -3,13 +3,14 @@ import {
   pageArgs,
   pageMeta,
   type Paged,
-  type PaginationQueryDto,
 } from '../../../common/utils/pagination.util';
 import { slugify, uniqueSlug } from '../../../common/utils/slug.util';
 import { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { escapeLike } from '../products/product-search.service';
 import { SHOP_PRODUCT_AUDIT, writeAudit } from '../shop-product.shared';
 import type { CreateShopDto } from './dto/create-shop.dto';
+import type { ShopListFilterDto } from './dto/shop-list-filter.dto';
 import type {
   OwnShopResponseDto,
   ShopOwnerResponseDto,
@@ -87,9 +88,13 @@ async function requireNoPendingShop(tx: Prisma.TransactionClient, ownerId: strin
 export class ShopsService {
   constructor(private readonly db: PrismaService) {}
 
-  async publicList(query: PaginationQueryDto): Promise<Paged<ShopResponseDto>> {
+  async publicList(query: ShopListFilterDto): Promise<Paged<ShopResponseDto>> {
     const { page, limit, skip, take } = pageArgs(query);
-    const where = { status: 'ACTIVE' } as const;
+    const term = query.search && escapeLike(query.search);
+    const where: Prisma.ShopWhereInput = {
+      status: 'ACTIVE',
+      ...(term && { OR: [{ name: { contains: term } }, { description: { contains: term } }] }),
+    };
     const [items, total] = await this.db.$transaction([
       this.db.shop.findMany({
         where,

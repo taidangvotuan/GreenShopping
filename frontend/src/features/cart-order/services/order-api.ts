@@ -11,7 +11,11 @@ import type {
 
 export const ordersKey = ['shopping', 'orders'] as const;
 export const orderApi = {
-  list: (page: number) => apiRequest<PageResult<OrderSummary>>('get', `/orders?page=${page}`),
+  list: (page: number, search: string) =>
+    apiRequest<PageResult<OrderSummary>>(
+      'get',
+      `/orders?${new URLSearchParams({ page: String(page), ...(search && { search }) })}`,
+    ),
   get: (id: string) => apiRequest<MasterOrder>('get', `/orders/${id}`),
   /** UC-07: hủy toàn bộ khi mọi đơn con còn PROCESSING. */
   cancelOrder: (orderId: string, reason: string) =>
