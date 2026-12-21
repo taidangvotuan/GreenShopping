@@ -368,6 +368,18 @@ describe('Kiểm duyệt xanh & quản lý danh mục — luồng khép kín (e2
       });
       await api('get', '/green-moderation/queue', seller).expect(403);
 
+      const { name, shop } = await db.product.findUniqueOrThrow({
+        where: { id: productId }, select: { name: true, shop: { select: { name: true } } },
+      });
+      const search = async (text: string) => {
+        const { items, meta } = (await api('get', '/green-moderation/queue', staff).query({ search: text }).expect(200)).body.data;
+        expect(meta.total).toBe(items.length);
+        return (items as { id: string }[]).map(({ id }) => id);
+      };
+      expect(await search(` ${name.toUpperCase()} `)).toContain(productId);
+      expect(await search(shop.name)).toContain(productId);
+      expect(await search(`không có ${run}`)).toEqual([]);
+
       await api('patch', `/green-moderation/evidences/${item.packaging}`, staff).send({ decision: 'REJECTED' }).expect(400);
       const rejected = await api('patch', `/green-moderation/evidences/${item.packaging}`, staff)
         .send({ decision: 'REJECTED', reviewNote: 'Tài liệu không thể hiện vật liệu bao bì.' })

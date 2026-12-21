@@ -8,7 +8,7 @@ import { productKeys } from './use-products';
 
 export const moderationKeys = {
   all: ['moderation'] as const,
-  queue: (page: number) => [...moderationKeys.all, 'queue', page] as const,
+  queue: (page: number, search: string) => [...moderationKeys.all, 'queue', page, search] as const,
   dossier: (productId: string) => [...moderationKeys.all, 'dossier', productId] as const,
   products: (params: ManagedProductParams) => [...moderationKeys.all, 'products', params] as const,
 };
@@ -30,10 +30,10 @@ const roundMessage = (round: ReviewRound) =>
     : `Đã ghi nhận · còn ${round.remaining} hồ sơ chờ duyệt`;
 
 /** UC-09: hàng đợi kiểm duyệt (cũ nhất trước). */
-export function useModerationQueue(page: number) {
+export function useModerationQueue(page: number, search: string) {
   return useQuery({
-    queryKey: moderationKeys.queue(page),
-    queryFn: () => moderationApi.queue(page),
+    queryKey: moderationKeys.queue(page, search),
+    queryFn: () => moderationApi.queue(page, search),
     placeholderData: keepPreviousData,
   });
 }

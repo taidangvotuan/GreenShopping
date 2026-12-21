@@ -7,7 +7,9 @@ import { toast } from 'sonner';
 import { EmptyState } from '../../../shared/components/feedback/empty-state';
 import { ErrorMessage } from '../../../shared/components/feedback/error-message';
 import { Button } from '../../../shared/components/ui/button';
+import { SearchInput } from '../../../shared/components/ui/search-input';
 import { getApiErrorMessage } from '../../../shared/lib/api-client';
+import { matchesSearch } from '../../../shared/utils/search.util';
 import { useCurrentUser } from '../../auth-user';
 import { shopApi, shopKeys } from '../services/shop-api';
 import type { Shop } from '../types';
@@ -20,6 +22,9 @@ export function ShopApprovalPanel() {
     queryFn: shopApi.pending,
     enabled: !!user?.roles.some((role) => role === 'ADMIN' || role === 'STAFF'),
   });
+
+  const [search, setSearch] = useState('');
+  const shops = pending.data?.filter((shop) => matchesSearch(search, shop.name, shop.description));
 
   return (
     <section className="mx-auto max-w-4xl space-y-5">
@@ -38,13 +43,24 @@ export function ShopApprovalPanel() {
       ) : pending.data.length === 0 ? (
         <EmptyState title="Không có hồ sơ shop chờ duyệt" />
       ) : (
-        <ul className="space-y-3">
-          {pending.data.map((shop) => (
-            <li key={shop.id}>
-              <ShopReview shop={shop} viewerId={viewerId} />
-            </li>
-          ))}
-        </ul>
+        <>
+          <SearchInput
+            label="Tìm hồ sơ shop"
+            placeholder="Tên shop hoặc nội dung giới thiệu"
+            value={search}
+            onSearch={setSearch}
+          />
+          {shops?.length === 0 && (
+            <EmptyState title="Không tìm thấy hồ sơ phù hợp" description="Kiểm tra lại tên shop." />
+          )}
+          <ul className="space-y-3">
+            {shops?.map((shop) => (
+              <li key={shop.id}>
+                <ShopReview shop={shop} viewerId={viewerId} />
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </section>
   );

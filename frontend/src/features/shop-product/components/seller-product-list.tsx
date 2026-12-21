@@ -6,8 +6,8 @@ import { useState } from 'react';
 import { EmptyState } from '../../../shared/components/feedback/empty-state';
 import { ErrorMessage } from '../../../shared/components/feedback/error-message';
 import { Button } from '../../../shared/components/ui/button';
-import { Input } from '../../../shared/components/ui/input';
 import { Pagination } from '../../../shared/components/ui/pagination';
+import { SearchInput } from '../../../shared/components/ui/search-input';
 import { Select } from '../../../shared/components/ui/select';
 import { useDebounce } from '../../../shared/hooks/use-debounce';
 import { formatVnd } from '../../../shared/utils/currency.util';
@@ -122,12 +122,12 @@ export function SellerProductList({ initialShopId }: { initialShopId?: string })
             </option>
           ))}
         </Select>
-        <Input
-          label="Tìm theo tên"
+        <SearchInput
+          label="Tìm sản phẩm"
+          placeholder="Tên sản phẩm"
           value={search}
-          maxLength={100}
-          onChange={(event) => {
-            setSearch(event.target.value);
+          onSearch={(value) => {
+            setSearch(value);
             setPage(1);
           }}
         />

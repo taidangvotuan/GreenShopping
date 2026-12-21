@@ -6,6 +6,7 @@ import { PaymentsService, paymentStatusWhere } from '../../payment-refund/paymen
 import { trackingSelect } from '../../shipment-carbon/shipments/shipments.service';
 import { escapeLike } from '../../shop-product/products/product-search.service';
 import type { OrderFilterDto } from './dto/order-filter.dto';
+import { orderSearch } from './order-search';
 
 // GS-02: amount là số hiện hành (COD đã trừ các đơn con bị hủy); grandTotal của đơn vẫn là tổng ban đầu.
 const paymentSummary = {
@@ -28,18 +29,6 @@ const subOrderDetail = {
     select: { id: true, type: true, points: true, note: true, createdAt: true },
   },
 } as const;
-
-/** Mã hiển thị GS-XXXXXXXX là 8 ký tự đầu UUID. Điện thoại lưu theo địa chỉ lúc đặt. */
-function orderSearch(search: string): Prisma.MasterOrderWhereInput {
-  const phone = search.replace(/[\s().-]/g, '');
-  if (/^(?:0|\+?84)\d{9}$/.test(phone)) {
-    const number = phone.slice(-9);
-    return { phone: { in: [`0${number}`, `+84${number}`] } };
-  }
-  const code = search.replace(/^GS-(?=[a-f\d])/i, '').toLowerCase();
-  const byId = { id: { startsWith: escapeLike(code) } };
-  return /^\+?\d+$/.test(phone) ? { OR: [byId, { phone: { contains: phone } }] } : byId;
-}
 
 function managedOrderWhere(filter: OrderFilterDto): Prisma.MasterOrderWhereInput {
   const { search, shop, status, paymentStatus, from, to } = filter;

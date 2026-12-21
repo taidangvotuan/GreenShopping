@@ -1,14 +1,18 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import { useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
+import { EmptyState } from '../../../shared/components/feedback/empty-state';
 import { ErrorMessage } from '../../../shared/components/feedback/error-message';
 import { Button } from '../../../shared/components/ui/button';
 import { Input } from '../../../shared/components/ui/input';
 import { Pagination } from '../../../shared/components/ui/pagination';
+import { SearchInput } from '../../../shared/components/ui/search-input';
+import { Select } from '../../../shared/components/ui/select';
 import { Textarea } from '../../../shared/components/ui/textarea';
+import { useDebounce } from '../../../shared/hooks/use-debounce';
 import { getApiErrorMessage } from '../../../shared/lib/api-client';
 import { useCurrentUser } from '../../auth-user/hooks/use-current-user';
 import { dateTime, money, panel } from '../../cart-order/components/checkout-summary';
@@ -65,9 +69,12 @@ export function ShipmentManagement({ view }: { view: 'seller' | 'operations' }) 
     view === 'operations' && !!user?.roles.some((role) => role === 'STAFF' || role === 'ADMIN');
   const [page, setPage] = useState(1);
   const [filter, setFilter] = useState<ShipmentStatus | ''>('');
+  const [search, setSearch] = useState('');
+  const debounced = useDebounce(search.trim());
   const query = useQuery({
-    queryKey: ['manage-shipments', page, filter],
-    queryFn: () => shipmentApi.manage(page, filter),
+    queryKey: ['manage-shipments', page, filter, debounced],
+    queryFn: () => shipmentApi.manage(page, filter, debounced),
+    placeholderData: keepPreviousData,
     refetchInterval: ({ state }) =>
       state.data?.carrierMode === 'AHAMOVE_STAGING' ? 10_000 : false,
   });
@@ -84,10 +91,9 @@ export function ShipmentManagement({ view }: { view: 'seller' | 'operations' }) 
               : 'Dùng trình mô phỏng để thử các mốc giao hàng. Chọn cập nhật ngoại lệ nếu cần xử lý thủ công.'}
         </p>
       )}
-      <label className="flex flex-wrap items-center gap-3 text-sm font-medium">
-        Trạng thái
-        <select
-          className="rounded-lg border border-gray-300 bg-white p-2"
+      <div className={`${panel} grid gap-3 sm:grid-cols-[1fr_2fr]`}>
+        <Select
+          label="Trạng thái"
           value={filter}
           onChange={(event) => {
             setFilter(event.target.value as ShipmentStatus | '');
@@ -100,11 +106,25 @@ export function ShipmentManagement({ view }: { view: 'seller' | 'operations' }) 
               {shipmentLabels[status]}
             </option>
           ))}
-        </select>
-      </label>
+        </Select>
+        <SearchInput
+          label="Tìm đơn giao hàng"
+          placeholder={`Mã đơn, mã vận đơn, người nhận, số điện thoại, sản phẩm${view === 'operations' ? ', shop' : ''}`}
+          value={search}
+          onSearch={(value) => {
+            setSearch(value);
+            setPage(1);
+          }}
+        />
+      </div>
       <ErrorMessage error={query.error} />
       {query.isPending && <p role="status">Đang tải tiến độ giao hàng…</p>}
-      {query.data?.items.length === 0 && <p>Chưa có đơn con cần theo dõi ở trang này.</p>}
+      {query.data?.items.length === 0 &&
+        (debounced || filter ? (
+          <EmptyState title="Không tìm thấy đơn phù hợp" description="Kiểm tra từ khóa hoặc đổi trạng thái." />
+        ) : (
+          <p>Chưa có đơn con cần theo dõi ở trang này.</p>
+        ))}
       {query.data?.items.map((shipment) => (
         <ShipmentRow
           key={shipment.id}

@@ -1682,6 +1682,47 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
     return { id, buyer };
   }
 
+  it('tìm trong Tiến độ giao hàng theo mã, người nhận, sản phẩm, shop, vận đơn; người bán chỉ thấy đơn của shop mình', async () => {
+    const { id } = await placeTwoShopOrder('COD');
+    const phone = `09${randomInt(10_000_000, 100_000_000)}`;
+    const shopName = `Cửa hàng Mộc ${run}`;
+    await db.masterOrder.update({
+      where: { id },
+      data: {
+        phone, recipientName: `Nguyễn Thị Hồng ${run}`,
+        subOrders: { updateMany: { where: { shopId: shopIds[0] }, data: { shopName } } },
+      },
+    });
+    const subOrders = await db.subOrder.findMany({ where: { masterOrderId: id }, include: { items: true } });
+    const first = subOrders.find(({ shopId }) => shopId === shopIds[0])!;
+    const second = subOrders.find(({ shopId }) => shopId === shopIds[1])!;
+    const both = [first.id, second.id].toSorted();
+    const find = async (search: string, token = staff, status = '') => {
+      const query = { search, ...(status && { status }) };
+      const { items, total } = (await api('get', '/shipments', token).query(query).expect(200)).body.data;
+      expect(total).toBe(items.length);
+      return (items as { id: string }[]).map((order) => order.id).toSorted();
+    };
+
+    const code = `GS-${id.slice(0, 8).toUpperCase()}`;
+    for (const token of [staff, admin, seller]) expect(await find(code, token)).toEqual(both);
+    for (const search of [code, id, phone, shopName]) expect(await find(search, outsider)).toEqual([]);
+    expect(await find(`+84 ${phone.slice(1, 4)} ${phone.slice(4)}`)).toEqual(both);
+    expect(await find(`  nguyen thi hong ${run} `, seller)).toEqual(both);
+    expect(await find(`cua hang moc ${run}`)).toEqual([first.id]);
+    expect(await find(`${run}%`)).toEqual([]);
+
+    await db.orderItem.update({ where: { id: second.items[0].id }, data: { productName: `Ống hút tre ${run}` } });
+    expect(await find(`ống hút tre ${run}`, seller)).toEqual([second.id]);
+    const ready = await api('patch', `/shipments/${first.id}/status`, seller)
+      .send({ expectedStatus: 'PROCESSING', status: 'READY' })
+      .expect(200);
+    expect(await find(ready.body.data.shipment.trackingCode.toLowerCase())).toEqual([first.id]);
+    expect(await find(code, staff, 'READY')).toEqual([first.id]);
+    expect(await find(code, seller, 'PROCESSING')).toEqual([second.id]);
+    await api('get', `/shipments?search=${'a'.repeat(101)}`, staff).expect(400);
+  });
+
   describe('UC-21: tra cứu đơn tổng toàn sàn', () => {
     const path = '/orders/manage';
     const phone = `09${randomInt(10_000_000, 100_000_000)}`;

@@ -16,6 +16,7 @@ import {
 } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { lockMasterOrder, refreshMasterOrder } from '../../cart-order/orders/order-rollup.service';
+import { subOrderSearch } from '../../cart-order/orders/order-search';
 import {
   deliveryAttemptViolation,
   nextAttemptCount,
@@ -34,6 +35,7 @@ import {
   MAX_AHAMOVE_RECREATIONS,
 } from './ahamove-dispatch.service';
 import type { AhamoveWebhookEvent } from './ahamove-webhook-event';
+import type { ShipmentFilterDto } from './dto/shipment-filter.dto';
 import type { UpdateShipmentStatusDto } from './dto/update-shipment-status.dto';
 
 export const trackingSelect = {
@@ -144,10 +146,11 @@ export class ShipmentsService {
     private readonly events: EventEmitter2,
   ) {}
 
-  async list(user: AuthenticatedUser, page: number, status?: SubOrderStatus) {
+  async list(user: AuthenticatedUser, { page = 1, status, search }: ShipmentFilterDto) {
     const where: Prisma.SubOrderWhereInput = {
       ...scope(user),
       status: { equals: status, notIn: ['AWAITING_PAYMENT', 'CANCELLED'] },
+      ...(search && subOrderSearch(search)),
     };
     const [items, total] = await this.db.$transaction([
       this.db.subOrder.findMany({
