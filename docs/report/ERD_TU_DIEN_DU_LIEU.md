@@ -3,7 +3,7 @@
 > Chạy `node backend/scripts/generate-data-dictionary.mjs` để cập nhật từ `backend/prisma/schema/*.prisma`.
 > Mô tả lấy từ chú thích `///` và phần giải thích nghiệp vụ trong chương trình sinh tài liệu.
 
-Cơ sở dữ liệu MySQL có **39 bảng**, **336 cột** và **60 khóa ngoại** thuộc 7 miền nghiệp vụ.
+Cơ sở dữ liệu MySQL có **40 bảng**, **344 cột** và **62 khóa ngoại** thuộc 7 miền nghiệp vụ.
 Bảng quản lý migration của Prisma được loại khỏi thống kê. Khóa ngoại nối hai miền xuất hiện trên cả hai sơ đồ và chỉ được đếm một lần.
 
 Trong sơ đồ, PK là khóa chính, FK là khóa ngoại và UK là khóa duy nhất. Nhãn trên mỗi đường nối là tên cột khóa ngoại.
@@ -11,7 +11,7 @@ Các khóa ghép và chỉ mục được liệt kê dưới bảng tương ứn
 
 | Miền | Bảng |
 |---|---|
-| Tài khoản & phân quyền | `user`, `revoked_token`, `role`, `user_role`, `permission`, `role_permission`, `address`, `audit_log` |
+| Tài khoản & phân quyền | `user`, `notification_state`, `revoked_token`, `role`, `user_role`, `permission`, `role_permission`, `address`, `audit_log` |
 | Shop, sản phẩm & kiểm duyệt xanh | `shop`, `category`, `product`, `product_image`, `product_image_file`, `certification`, `product_certification`, `product_favorite`, `green_criterion`, `product_green_evidence`, `green_claim`, `green_evaluation`, `green_evaluation_detail` |
 | Giỏ hàng, đơn hàng & bao bì | `cart`, `cart_item`, `master_order`, `sub_order`, `packaging_option`, `order_item` |
 | Thanh toán & hoàn tiền | `payment`, `refund`, `payment_event` |
@@ -30,9 +30,14 @@ erDiagram
     CHAR_12 referral_code UK
     VARCHAR_255 password_hash
     VARCHAR_20 phone UK
+    DATE date_of_birth
     VARCHAR_30 status
     TIMESTAMP_0 created_at
     TIMESTAMP_0 updated_at
+  }
+  notification_state {
+    CHAR_36 user_id PK, FK
+    TIMESTAMP_3 seen_at
   }
   revoked_token {
     CHAR_36 jti PK
@@ -85,6 +90,7 @@ erDiagram
     TEXT note
     TIMESTAMP_0 created_at
   }
+  user ||--o| notification_state : "user_id"
   user ||--o{ revoked_token : "user_id"
   user ||--o{ user_role : "user_id"
   role ||--o{ user_role : "role_id"
@@ -96,6 +102,7 @@ erDiagram
   user ||--o{ master_order : "user_id"
   user ||--o| green_point_account : "user_id"
   user |o--o{ green_point_rule : "updated_by"
+  user |o--o{ payment : "late_resolved_by"
   user |o--o{ refund : "requested_by"
   user |o--o{ refund : "processed_by"
   user ||--o{ referral : "inviter_id"
@@ -123,9 +130,19 @@ erDiagram
 | `referral_code` | CHAR(12) | UNIQUE, NOT NULL, DEFAULT (hex(random_bytes(6))) | Mã mời riêng gồm 12 ký tự thập lục phân. Khi thêm cột, hệ thống sinh mã cả cho tài khoản cũ. |
 | `password_hash` | VARCHAR(255) | NOT NULL |  |
 | `phone` | VARCHAR(20) | UNIQUE, NULL |  |
+| `date_of_birth` | DATE | NULL |  |
 | `status` | VARCHAR(30) | NOT NULL, DEFAULT "ACTIVE" |  |
 | `created_at` | TIMESTAMP(0) | NOT NULL, DEFAULT CURRENT_TIMESTAMP |  |
 | `updated_at` | TIMESTAMP(0) | NULL, tự cập nhật khi sửa |  |
+
+### Bảng `notification_state` (model NotificationState)
+
+Chuông thông báo: nội dung được dựng từ lịch sử thanh toán, giao hàng, hoàn tiền và khuyến mãi (không lưu bản sao); bảng này chỉ giữ mốc khách đã xem đến đâu. Chưa có dòng nào = chưa xem lần nào.
+
+| Cột | Kiểu dữ liệu | Ràng buộc | Mô tả |
+|---|---|---|---|
+| `user_id` | CHAR(36) | PK, FK → user(user_id) ON DELETE CASCADE ON UPDATE CASCADE, NOT NULL |  |
+| `seen_at` | TIMESTAMP(3) | NOT NULL |  |
 
 ### Bảng `revoked_token` (model RevokedToken)
 
@@ -861,6 +878,10 @@ erDiagram
     TIMESTAMP_3 resolved_at
     TIMESTAMP_3 cod_reconciled_at
     VARCHAR_15 vnpay_transaction_no UK
+    ENUM late_resolution
+    VARCHAR_255 late_resolution_note
+    CHAR_36 late_resolved_by FK
+    TIMESTAMP_3 late_resolved_at
   }
   refund {
     CHAR_36 refund_id PK
@@ -882,6 +903,7 @@ erDiagram
     TIMESTAMP_3 created_at
   }
   master_order ||--o| payment : "master_order_id"
+  user |o--o{ payment : "late_resolved_by"
   payment ||--o{ refund : "payment_id"
   sub_order ||--o| refund : "sub_order_id"
   user |o--o{ refund : "requested_by"
@@ -903,8 +925,13 @@ erDiagram
 | `resolved_at` | TIMESTAMP(3) | NULL |  |
 | `cod_reconciled_at` | TIMESTAMP(3) | NULL |  |
 | `vnpay_transaction_no` | VARCHAR(15) | UNIQUE, NULL |  |
+| `late_resolution` | ENUM(REFUNDED, NOT_CHARGED) | NULL |  |
+| `late_resolution_note` | VARCHAR(255) | NULL |  |
+| `late_resolved_by` | CHAR(36) | FK → user(user_id) ON DELETE SET NULL ON UPDATE CASCADE, NULL |  |
+| `late_resolved_at` | TIMESTAMP(3) | NULL |  |
 
 - `INDEX(status, expires_at)`
+- `INDEX(late_resolved_by)`
 
 ### Bảng `refund` (model Refund)
 
@@ -1151,6 +1178,7 @@ erDiagram
     INT min_referrals
     INT per_user_limit
     DECIMAL_5_2 min_green_score
+    DATETIME_3 created_at
   }
   referral {
     CHAR_36 referral_id PK
@@ -1194,6 +1222,7 @@ erDiagram
 | `min_referrals` | INT | NOT NULL, DEFAULT 1 | Số bạn tối thiểu đã đạt QUALIFIED, lớn hơn 0. Chỉ xét với REFERRER. |
 | `per_user_limit` | INT | NOT NULL, DEFAULT 1 | Số lượt APPLIED tối đa của một tài khoản đối với voucher này, lớn hơn 0. |
 | `min_green_score` | DECIMAL(5,2) | NULL | Ngưỡng từ 0 đến 100. Ít nhất một sản phẩm đã chọn phải có Green Score công khai đạt ngưỡng. NULL nếu bỏ điều kiện này. |
+| `created_at` | DATETIME(3) | NOT NULL, DEFAULT CURRENT_TIMESTAMP | Lúc Admin tạo voucher: khuyến mãi được báo từ mốc muộn hơn giữa created_at và starts_at. |
 
 - `INDEX(active, starts_at, ends_at)`
 

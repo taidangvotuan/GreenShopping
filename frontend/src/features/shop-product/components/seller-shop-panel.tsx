@@ -5,7 +5,9 @@ import { useState } from 'react';
 import { EmptyState } from '../../../shared/components/feedback/empty-state';
 import { ErrorMessage } from '../../../shared/components/feedback/error-message';
 import { Button } from '../../../shared/components/ui/button';
+import { SearchInput } from '../../../shared/components/ui/search-input';
 import { formatVnd } from '../../../shared/utils/currency.util';
+import { matchesSearch } from '../../../shared/utils/search.util';
 import { dateTime, panel, primaryLink } from '../../cart-order/components/checkout-summary';
 import { useMyShops, useRegisterShop, useUpdateShop } from '../hooks/use-shop';
 import type { OwnedShop } from '../types';
@@ -122,6 +124,8 @@ export function SellerShopManager() {
   const shops = useMyShops();
   const update = useUpdateShop();
   const [editing, setEditing] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const found = shops.data?.filter((shop) => matchesSearch(search, shop.name, shop.slug, shop.province));
 
   return (
     <section className="mx-auto max-w-5xl space-y-5">
@@ -143,7 +147,20 @@ export function SellerShopManager() {
           </Link>
         </EmptyState>
       )}
-      {shops.data?.map((shop) => (
+      {!!shops.data?.length && (
+        <div className="max-w-xl">
+          <SearchInput
+            label="Tìm shop"
+            placeholder="Tên shop hoặc tỉnh gửi hàng"
+            value={search}
+            onSearch={setSearch}
+          />
+        </div>
+      )}
+      {!!shops.data?.length && found?.length === 0 && (
+        <EmptyState title="Không tìm thấy shop phù hợp" description="Kiểm tra lại tên shop hoặc tỉnh gửi hàng." />
+      )}
+      {found?.map((shop) => (
         <article key={shop.id} className={`${panel} space-y-4`}>
           <ShopSummary shop={shop} />
           <RejectionNote shop={shop} />

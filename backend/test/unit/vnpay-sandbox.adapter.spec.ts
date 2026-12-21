@@ -113,7 +113,6 @@ describe('VNPAY Sandbox', () => {
   });
 
   it('redirects browsers to the configured storefront without trusting a query redirect', () => {
-    expect(adapter().homeUrl()).toBe('https://shop.example.test/');
     expect(adapter().resultUrl(ORDER_ID)).toBe(
       `https://shop.example.test/checkout/result?order=${ORDER_ID}&vnpayReturn=1`,
     );

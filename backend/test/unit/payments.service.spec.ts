@@ -190,7 +190,6 @@ describe('PaymentsService.vnpayIpn', () => {
 });
 
 describe('PaymentsService.vnpayReturnUrl', () => {
-  const HOME_URL = 'https://shop.example.test/';
   const RESULT_URL = `https://shop.example.test/checkout/result?order=${ORDER_ID}&vnpayReturn=1`;
   const ORDERS_URL = 'https://shop.example.test/orders';
 
@@ -198,14 +197,13 @@ describe('PaymentsService.vnpayReturnUrl', () => {
     return {
       enabled: true,
       verifyCallback: jest.fn().mockReturnValue(callback),
-      homeUrl: () => HOME_URL,
       resultUrl: jest.fn((orderId?: string) => (orderId ? RESULT_URL : ORDERS_URL)),
     } as unknown as VnpaySandboxAdapter;
   }
   const vnpayPayment = () =>
     pendingPayment({ method: 'VNPAY', amount: { toFixed: () => '100000' }, vnpayTransactionNo: null });
 
-  it('ghi nhận thanh toán thành công rồi chuyển về trang chủ mà không cần IPN', async () => {
+  it('ghi nhận thanh toán thành công rồi chuyển về trang kết quả mà không cần IPN', async () => {
     const adapter = returnAdapter({
       orderId: ORDER_ID,
       amount: '100000',
@@ -214,7 +212,7 @@ describe('PaymentsService.vnpayReturnUrl', () => {
     });
     const { service, tx } = setup(vnpayPayment(), 0, adapter);
 
-    await expect(service.vnpayReturnUrl({})).resolves.toBe(HOME_URL);
+    await expect(service.vnpayReturnUrl({})).resolves.toBe(RESULT_URL);
     expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
     expect(tx.payment.update).toHaveBeenCalledWith({
       where: { id: 'payment-1' },

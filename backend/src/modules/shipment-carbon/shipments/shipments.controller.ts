@@ -1,12 +1,9 @@
 import {
   Body,
   Controller,
-  DefaultValuePipe,
   Get,
   HttpCode,
   Param,
-  ParseEnumPipe,
-  ParseIntPipe,
   ParseUUIDPipe,
   Patch,
   Post,
@@ -16,7 +13,7 @@ import { ApiBearerAuth, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { Roles } from '../../../common/decorators/roles.decorator';
 import type { AuthenticatedUser } from '../../../common/interfaces/authenticated-request.interface';
-import { SubOrderStatus } from '../../../generated/prisma/client';
+import { ShipmentFilterDto } from './dto/shipment-filter.dto';
 import { ShipmentPageResponseDto, ShipmentProgressResponseDto } from './dto/shipment-response.dto';
 import { FallbackToSimulationDto, UpdateShipmentStatusDto } from './dto/update-shipment-status.dto';
 import { ShipmentsService } from './shipments.service';
@@ -30,12 +27,8 @@ export class ShipmentsController {
 
   @Get()
   @ApiOkResponse({ type: ShipmentPageResponseDto })
-  list(
-    @CurrentUser() user: AuthenticatedUser,
-    @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number,
-    @Query('status', new ParseEnumPipe(SubOrderStatus, { optional: true })) status?: SubOrderStatus,
-  ) {
-    return this.service.list(user, Math.max(1, Math.min(100_000, page)), status);
+  list(@CurrentUser() user: AuthenticatedUser, @Query() filter: ShipmentFilterDto) {
+    return this.service.list(user, filter);
   }
 
   @Patch(':subOrderId/status')

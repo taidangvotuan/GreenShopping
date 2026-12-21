@@ -39,7 +39,7 @@ export async function accountPromotions(db: Prisma.TransactionClient, userId: st
   }));
 }
 
-function eligibilityError(promotion: Promotion, account: PromotionAccount): string | null {
+export function eligibilityError(promotion: Promotion, account: PromotionAccount): string | null {
   if (promotion.eligibility === 'NEW_CUSTOMER' && account.hasOrder) {
     return 'Voucher chỉ dành cho tài khoản chưa có đơn hàng còn hiệu lực.';
   }

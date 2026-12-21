@@ -15,7 +15,6 @@ import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { ResponseMessage } from '../../../common/decorators/response-message.decorator';
 import { Roles } from '../../../common/decorators/roles.decorator';
 import type { AuthenticatedUser } from '../../../common/interfaces/authenticated-request.interface';
-import { PaginationQueryDto } from '../../../common/utils/pagination.util';
 import { CertificationModerationService } from '../certifications/certification-moderation.service';
 import {
   ReviewGreenClaimDto,
@@ -26,6 +25,7 @@ import { GreenDossierService } from '../certifications/green-dossier.service';
 import { GreenExpiryScheduler } from '../green-evaluation/green-expiry.scheduler';
 import {
   ModerationProductFilterDto,
+  ModerationQueueFilterDto,
   RestoreProductDto,
   SuspendProductDto,
 } from './dto/product-moderation.dto';
@@ -49,7 +49,7 @@ export class GreenModerationController {
 
   @Get('queue')
   @ApiOperation({ summary: 'Hàng đợi kiểm duyệt: sản phẩm chờ duyệt hoặc có hồ sơ xanh PENDING' })
-  queue(@Query() query: PaginationQueryDto) {
+  queue(@Query() query: ModerationQueueFilterDto) {
     return this.moderation.queue(query);
   }
 

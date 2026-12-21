@@ -7,10 +7,10 @@ import type {
 } from '../../cart-order/types';
 
 export const shipmentApi = {
-  manage: (page: number, status: ShipmentStatus | '') =>
+  manage: (page: number, status: ShipmentStatus | '', search: string) =>
     apiRequest<PageResult<ManagedShipment> & { carrierMode: ShipmentProvider }>(
       'get',
-      `/shipments?page=${page}${status ? `&status=${status}` : ''}`,
+      `/shipments?${new URLSearchParams({ page: String(page), ...(status && { status }), ...(search && { search }) })}`,
     ),
   update: (
     id: string,

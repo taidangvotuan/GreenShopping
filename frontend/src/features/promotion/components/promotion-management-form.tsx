@@ -2,10 +2,13 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
+import { EmptyState } from '../../../shared/components/feedback/empty-state';
 import { ErrorMessage } from '../../../shared/components/feedback/error-message';
 import { Button } from '../../../shared/components/ui/button';
 import { DateInput } from '../../../shared/components/ui/date-input';
 import { Input } from '../../../shared/components/ui/input';
+import { SearchInput } from '../../../shared/components/ui/search-input';
+import { matchesSearch } from '../../../shared/utils/search.util';
 import { dateTime, money, panel } from '../../cart-order/components/checkout-summary';
 import { StatusBadge } from '../../cart-order/components/order-status-timeline';
 import { promotionApi, promotionsKey } from '../services/promotion-api';
@@ -17,10 +20,21 @@ const manageKey = ['manage-promotions'];
 const toLocalInput = (date: string) =>
   new Date(Date.parse(date) + 7 * 60 * 60_000).toISOString().slice(0, 16);
 
+function promotionStatus({ active, startsAt, endsAt }: Promotion) {
+  if (!active) return { label: 'Đã tắt', tone: 'neutral' } as const;
+  if (Date.parse(endsAt) <= Date.now()) return { label: 'Hết hạn', tone: 'neutral' } as const;
+  if (Date.parse(startsAt) > Date.now()) return { label: 'Sắp áp dụng', tone: 'amber' } as const;
+  return { label: 'Đang áp dụng', tone: 'green' } as const;
+}
+
 export function PromotionManagement() {
   const cache = useQueryClient();
   const [editing, setEditing] = useState<Promotion | 'new' | null>(null);
   const query = useQuery({ queryKey: manageKey, queryFn: promotionApi.manage });
+  const [search, setSearch] = useState('');
+  const found = query.data?.filter((promotion) =>
+    matchesSearch(search, promotion.code, promotion.name, promotionStatus(promotion).label),
+  );
   const refresh = () =>
     Promise.all([
       cache.invalidateQueries({ queryKey: manageKey }),
@@ -56,6 +70,19 @@ export function PromotionManagement() {
       <ErrorMessage error={query.error} />
       {query.data?.length === 0 && <p>Chưa có voucher. Chọn “Thêm voucher” để bắt đầu.</p>}
       {!!query.data?.length && (
+        <div className="max-w-xl">
+          <SearchInput
+            label="Tìm voucher"
+            placeholder="Mã, tên ưu đãi hoặc trạng thái"
+            value={search}
+            onSearch={setSearch}
+          />
+        </div>
+      )}
+      {!!query.data?.length && found?.length === 0 && (
+        <EmptyState title="Không tìm thấy voucher phù hợp" description="Kiểm tra lại từ khóa." />
+      )}
+      {!!found?.length && (
         <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white">
           <table className="w-full min-w-[55rem] text-left text-sm">
             <thead className="bg-gray-100 text-gray-700">
@@ -76,17 +103,8 @@ export function PromotionManagement() {
               </tr>
             </thead>
             <tbody>
-              {query.data.map((promotion) => {
-                const ended = Date.parse(promotion.endsAt) <= Date.now();
-                const scheduled = Date.parse(promotion.startsAt) > Date.now();
-                const active = promotion.active && !ended && !scheduled;
-                const label = !promotion.active
-                  ? 'Đã tắt'
-                  : ended
-                    ? 'Hết hạn'
-                    : scheduled
-                      ? 'Sắp áp dụng'
-                      : 'Đang áp dụng';
+              {found.map((promotion) => {
+                const status = promotionStatus(promotion);
                 return (
                   <tr key={promotion.id} className="border-t border-gray-100">
                     <td className="p-3">
@@ -104,12 +122,7 @@ export function PromotionManagement() {
                       đến {dateTime(promotion.endsAt)}
                     </td>
                     <td className="p-3">
-                      <StatusBadge
-                        label={label}
-                        tone={
-                          active ? 'green' : scheduled && promotion.active ? 'amber' : 'neutral'
-                        }
-                      />
+                      <StatusBadge label={status.label} tone={status.tone} />
                     </td>
                     <td className="p-3">
                       <Button variant="outline" size="sm" onClick={() => setEditing(promotion)}>

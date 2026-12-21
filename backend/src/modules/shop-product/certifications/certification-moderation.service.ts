@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type { AuthenticatedUser } from '../../../common/interfaces/authenticated-request.interface';
-import { pageArgs, pageMeta, type Paged, type PaginationQueryDto } from '../../../common/utils/pagination.util';
+import { pageArgs, pageMeta, type Paged } from '../../../common/utils/pagination.util';
 import type { Prisma, ProductStatus } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import {
@@ -13,6 +13,8 @@ import {
   lockProduct,
   type EvaluationSummary,
 } from '../green-evaluation/green-evaluation.service';
+import type { ModerationQueueFilterDto } from '../moderation/dto/product-moderation.dto';
+import { escapeLike } from '../products/product-search.service';
 import { decimalToNumber, SHOP_PRODUCT_AUDIT, writeAudit } from '../shop-product.shared';
 import type { ReviewGreenClaimDto, ReviewGreenEvidenceDto, ReviewGreenItemDto } from './dto/review-certification.dto';
 import {
@@ -70,9 +72,11 @@ export class CertificationModerationService {
   ) {}
 
   /** Hàng đợi: sản phẩm chờ duyệt, hoặc đang bán/ẩn nhưng có hồ sơ xanh bổ sung chờ duyệt. Cũ nhất trước. */
-  async queue(query: PaginationQueryDto): Promise<Paged<ModerationQueueItem>> {
+  async queue(query: ModerationQueueFilterDto): Promise<Paged<ModerationQueueItem>> {
     const { page, limit, skip, take } = pageArgs(query);
+    const term = query.search && escapeLike(query.search);
     const where: Prisma.ProductWhereInput = {
+      ...(term && { AND: { OR: [{ name: { contains: term } }, { shop: { name: { contains: term } } }] } }),
       OR: [
         { status: 'PENDING_REVIEW' },
         {

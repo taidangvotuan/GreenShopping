@@ -1,4 +1,4 @@
-import { ApiPropertyOptional, ApiProperty } from '@nestjs/swagger';
+import { ApiPropertyOptional, ApiProperty, PickType } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsNotEmpty, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
 import { ManagedProductFilterDto } from '../../products/dto/update-product.dto';
@@ -24,6 +24,9 @@ export class RestoreProductDto {
   @MaxLength(1000)
   note?: string;
 }
+
+/** GET /green-moderation/queue — tìm theo tên sản phẩm hoặc tên shop trong hàng đợi. */
+export class ModerationQueueFilterDto extends PickType(ManagedProductFilterDto, ['page', 'limit', 'search'] as const) {}
 
 /** GET /green-moderation/products — mọi sản phẩm toàn sàn (UC-22), lọc thêm theo shop. */
 export class ModerationProductFilterDto extends ManagedProductFilterDto {

@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import { Suspense } from 'react';
 import { LogoutButton, useCurrentUser } from '../../../features/auth-user';
 import { cartApi, cartKey } from '../../../features/cart-order/services/cart-api';
+import { NotificationBell } from '../../../features/notifications/components/notification-bell';
 import { canPurchase, getHomeForRoles } from '../../lib/route-permissions';
 import { ShopIcon } from '../ui/shop-icon';
 import { HeaderSearch, SearchForm } from './header-search';
@@ -59,6 +60,7 @@ export function MainHeader() {
                   {count > 0 ? ` (${count})` : ''}
                 </Link>
               )}
+              <NotificationBell />
               <Link
                 href="/account/profile"
                 aria-label={`Tài khoản của ${user.fullName}`}

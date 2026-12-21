@@ -8,19 +8,34 @@ import { EmptyState } from '../../../shared/components/feedback/empty-state';
 import { ErrorMessage } from '../../../shared/components/feedback/error-message';
 import { Button } from '../../../shared/components/ui/button';
 import { Pagination } from '../../../shared/components/ui/pagination';
+import { SearchInput } from '../../../shared/components/ui/search-input';
+import { useDebounce } from '../../../shared/hooks/use-debounce';
 import { shopApi, shopKeys } from '../services/shop-api';
 
 export function ShopDirectory() {
   const [page, setPage] = useState(1);
+  const [search, setSearch] = useState('');
+  const debounced = useDebounce(search.trim());
   const shops = useQuery({
-    queryKey: shopKeys.list(page),
-    queryFn: () => shopApi.list(page),
+    queryKey: shopKeys.list(page, debounced),
+    queryFn: () => shopApi.list(page, debounced),
     placeholderData: keepPreviousData,
   });
 
   return (
     <section className="space-y-5">
       <h1 className="text-2xl font-bold sm:text-3xl">Cửa hàng</h1>
+      <div className="max-w-xl">
+        <SearchInput
+          label="Tìm cửa hàng"
+          placeholder="Tên hoặc giới thiệu cửa hàng"
+          value={search}
+          onSearch={(value) => {
+            setSearch(value);
+            setPage(1);
+          }}
+        />
+      </div>
       {shops.isPending ? (
         <p role="status" className="text-sm text-gray-600">Đang tải cửa hàng…</p>
       ) : !shops.data ? (
@@ -54,6 +69,8 @@ export function ShopDirectory() {
                 </li>
               ))}
             </ul>
+          ) : debounced ? (
+            <EmptyState title="Không tìm thấy cửa hàng phù hợp" description="Kiểm tra lại tên cửa hàng." />
           ) : <EmptyState title={page === 1 ? 'Chưa có cửa hàng đang hoạt động' : 'Trang này chưa có cửa hàng'} />}
           <Pagination page={page} total={shops.data.meta.total} pageSize={shops.data.meta.limit} onChange={setPage} />
         </div>

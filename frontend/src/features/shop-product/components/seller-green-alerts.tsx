@@ -1,9 +1,12 @@
 'use client';
 
 import Link from 'next/link';
+import { useState } from 'react';
 import { EmptyState } from '../../../shared/components/feedback/empty-state';
 import { ErrorMessage } from '../../../shared/components/feedback/error-message';
+import { SearchInput } from '../../../shared/components/ui/search-input';
 import { formatDateOnly } from '../../../shared/utils/date.util';
+import { matchesSearch } from '../../../shared/utils/search.util';
 import { useCurrentUser } from '../../auth-user';
 import { StatusBadge } from '../../cart-order/components/order-status-timeline';
 import { panel, primaryLink } from '../../cart-order/components/checkout-summary';
@@ -26,7 +29,12 @@ const alertMeta: Record<AlertType, { label: string; tone: 'red' | 'amber' | 'pur
  */
 export function SellerGreenAlerts({ compact = false }: { compact?: boolean }) {
   const alerts = useGreenAlerts();
-  const items = compact ? alerts.data?.slice(0, 5) : alerts.data;
+  const [search, setSearch] = useState('');
+  const items = compact
+    ? alerts.data?.slice(0, 5)
+    : alerts.data?.filter((alert) =>
+        matchesSearch(search, alert.title, alert.productName, alert.shopName, alertMeta[alert.type].label),
+      );
   return (
     <section className={compact ? `${panel} space-y-3` : 'mx-auto max-w-5xl space-y-5'}>
       <header>
@@ -41,6 +49,19 @@ export function SellerGreenAlerts({ compact = false }: { compact?: boolean }) {
       {alerts.isPending && <p role="status">Đang tải cảnh báo…</p>}
       {alerts.data?.length === 0 && (
         <EmptyState title="Không có hồ sơ cần xử lý" description="Mọi chứng nhận và minh chứng đều còn hiệu lực." />
+      )}
+      {!compact && !!alerts.data?.length && (
+        <div className="max-w-xl">
+          <SearchInput
+            label="Tìm hồ sơ xanh"
+            placeholder="Tên sản phẩm, chứng nhận, minh chứng, shop hoặc trạng thái"
+            value={search}
+            onSearch={setSearch}
+          />
+        </div>
+      )}
+      {!!alerts.data?.length && items?.length === 0 && (
+        <EmptyState title="Không tìm thấy hồ sơ phù hợp" description="Kiểm tra lại từ khóa." />
       )}
       <ul className="space-y-2">
         {items?.map((alert) => (

@@ -73,7 +73,7 @@ npm run dev -w frontend
    ```
 
 3. Áp dụng migration mới và khởi động lại backend. Chọn **VNPAY Sandbox** cho đơn từ 5.000 ₫ đến 1.000.000.000 ₫, rồi dùng [thẻ kiểm thử VNPAY](https://sandbox.vnpayment.vn/apis/docs/gioi-thieu/) trên trang thanh toán.
-4. Khi trình duyệt quay về cổng `3001`, backend kiểm tra chữ ký và số tiền trước khi ghi nhận giao dịch. Thanh toán thành công sẽ đưa bạn thẳng về **trang chủ GreenShopping** tại `http://localhost:3000/`. Nếu hủy, thất bại hoặc đang chờ xác nhận, bạn vẫn xem được trang kết quả của đơn.
+4. Khi trình duyệt quay về cổng `3001`, backend kiểm tra chữ ký và số tiền trước khi ghi nhận giao dịch. Thành công, hủy, thất bại hay đang chờ xác nhận, bạn đều được đưa về **trang kết quả của đơn** (`/checkout/result`).
 
 Nếu muốn nhận xác nhận cả khi khách đóng trình duyệt trước khi quay về, hãy đăng ký địa chỉ IPN qua HTTPS công khai với đường dẫn `/api/payments/vnpay/ipn` trong tài khoản Merchant test. Return và IPN đến theo thứ tự nào cũng chỉ ghi nhận một lần. Tham số sai chữ ký không làm thay đổi đơn hàng.
 
@@ -82,8 +82,12 @@ VNPAY Sandbox mặc định tắt, chỉ dùng ở môi trường phát triển 
 ### Giao hàng xanh và đối soát COD
 
 - Người bán nhập khối lượng giao hàng cho mỗi sản phẩm theo gram. Checkout tính tổng theo số lượng cho từng cửa hàng. Kiện đến 10 kg có thể chọn giao bằng xe máy điện mô phỏng. Kiện nặng hơn hoặc thiếu dữ liệu khối lượng sử dụng giao tiêu chuẩn.
-- Ai cập nhật mốc nào: người bán xác nhận **Sẵn sàng giao**; Admin/Staff mô phỏng các mốc vận chuyển tiếp theo; vận đơn Ahamove Staging do webhook cập nhật. Admin/Staff có thể **cập nhật ngoại lệ** (bắt buộc ghi lý do, nhật ký ghi `MANUAL`). Vận đơn Ahamove tạo lỗi hoặc chờ lấy hàng quá 1 giờ có thể được Admin/Staff **chuyển sang giao mô phỏng**.
+- Ai cập nhật mốc nào: người bán xác nhận **Sẵn sàng giao**; Admin/Staff mô phỏng các mốc vận chuyển tiếp theo; vận đơn Ahamove Staging tự cập nhật (backend hỏi Ahamove mỗi 30 giây, hoặc nhận webhook nếu có đăng ký). Admin/Staff có thể **cập nhật ngoại lệ** (bắt buộc ghi lý do, nhật ký ghi `MANUAL`). Nếu Ahamove hủy vận đơn trước khi lấy hàng, người bán hoặc Admin/Staff tạo lại được tối đa 3 lần. Vận đơn Ahamove tạo lỗi, bị hủy hoặc chờ lấy hàng quá 1 giờ có thể được Admin/Staff **chuyển sang giao mô phỏng**.
 - Đơn vị vận chuyển thu tiền COD khi giao hàng. Sau khi giao đủ và nhận tiền thu hộ, quản trị viên xác nhận trong **Quản lý thanh toán**. Mốc giao hàng và mốc đối soát COD được ghi riêng.
+
+### Chuông thông báo
+
+Người dùng đăng nhập thấy chuông trên thanh đầu trang, hiện tin 30 ngày gần nhất và tự làm mới mỗi 30 giây. Khách: kết quả thanh toán, hoàn tiền, tiến độ giao hàng, voucher đủ điều kiện. Người bán: đơn mới, đơn bị hủy, vận đơn Ahamove cần tạo lại. Staff/Admin: giao thất bại, vận đơn cần tạo lại; riêng Admin có yêu cầu hoàn tiền. Nội dung lấy từ lịch sử đơn hàng, bảng `notification_state` chỉ lưu mốc đã xem. Sau khi kéo code mới cần áp dụng migration và sinh lại Prisma Client.
 
 ### Mở shop
 

@@ -7,6 +7,7 @@ const promotion: Promotion = {
   code: 'GREEN',
   name: 'Giảm 20.000đ',
   active: true,
+  createdAt: now,
   startsAt: now,
   endsAt: new Date('2027-01-01T00:00:00Z'),
   type: 'FIXED',

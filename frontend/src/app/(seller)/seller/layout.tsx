@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { LogoutButton, RoleGuard } from '../../../features/auth-user';
+import { NotificationBell } from '../../../features/notifications/components/notification-bell';
 
 const NAV = [
   { href: '/seller/dashboard', label: 'Tổng quan' },
@@ -22,7 +23,10 @@ export default function SellerLayout({ children }: { children: ReactNode }) {
           <Link href="/" className="font-semibold text-primary-800">
             Green Shopping · Kênh người bán
           </Link>
-          <LogoutButton />
+          <div className="flex items-center gap-2">
+            <NotificationBell />
+            <LogoutButton />
+          </div>
         </header>
         <nav className="flex flex-wrap gap-1 border-b border-gray-200 bg-white px-2 py-2 text-sm text-gray-700 sm:px-4" aria-label="Kênh người bán">
           {NAV.map(({ href, label }) => (

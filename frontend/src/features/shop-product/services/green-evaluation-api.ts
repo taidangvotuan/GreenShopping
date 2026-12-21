@@ -38,7 +38,8 @@ interface ReviewBody {
 
 /** UC-09 (kiểm duyệt từng hồ sơ) + UC-22 (tạm gỡ / khôi phục) — STAFF, ADMIN. */
 export const moderationApi = {
-  queue: (page: number) => apiRequest<Paged<ModerationQueueItem>>('get', `/green-moderation/queue${query({ page })}`),
+  queue: (page: number, search: string) =>
+    apiRequest<Paged<ModerationQueueItem>>('get', `/green-moderation/queue${query({ page, search })}`),
   dossier: (productId: string) => apiRequest<ProductDossier>('get', `/green-moderation/products/${productId}`),
   reviewCertification: (id: string, body: ReviewBody) =>
     apiRequest<{ item: CertificationRecord; round: ReviewRound }>('patch', `/green-moderation/certifications/${id}`, body),

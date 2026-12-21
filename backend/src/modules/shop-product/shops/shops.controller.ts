@@ -3,10 +3,10 @@ import { ApiBearerAuth, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiTags
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { Public } from '../../../common/decorators/public.decorator';
 import { Roles } from '../../../common/decorators/roles.decorator';
-import { PaginationQueryDto } from '../../../common/utils/pagination.util';
 import { ReviewShopDto } from '../shop-approval/dto/review-shop.dto';
 import { ShopApprovalService } from '../shop-approval/shop-approval.service';
 import { CreateShopDto } from './dto/create-shop.dto';
+import { ShopListFilterDto } from './dto/shop-list-filter.dto';
 import { OwnShopResponseDto, ShopOwnerResponseDto, ShopResponseDto } from './dto/shop-response.dto';
 import { UpdateShopDto } from './dto/update-shop.dto';
 import { ShopsService } from './shops.service';
@@ -22,7 +22,7 @@ export class ShopsController {
   @Get()
   @Public()
   @ApiOperation({ summary: 'Danh sách cửa hàng đang hoạt động' })
-  publicList(@Query() query: PaginationQueryDto) {
+  publicList(@Query() query: ShopListFilterDto) {
     return this.shops.publicList(query);
   }
 

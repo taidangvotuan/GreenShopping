@@ -13,6 +13,7 @@ import { setupApp } from '../../src/common/config/app-setup';
 import { DomainEvent, type SubOrderCancelledEvent } from '../../src/common/events/domain-events';
 import { hashPassword } from '../../src/common/utils/password.util';
 import { allocateSpentPoints } from '../../src/modules/green-coins/points/green-point-rules.service';
+import { AhamoveStatusScheduler } from '../../src/modules/shipment-carbon/shipments/ahamove-status.scheduler';
 import { VnpaySandboxAdapter } from '../../src/modules/payment-refund/payments/vnpay-sandbox.adapter';
 import {
   AhamoveStagingAdapter,
@@ -29,6 +30,7 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
     enabled: false,
     createOrder: jest.fn<AhamoveStagingAdapter['createOrder']>(),
     findOrderByTrackingNumber: jest.fn<AhamoveStagingAdapter['findOrderByTrackingNumber']>(),
+    getOrderEvent: jest.fn<AhamoveStagingAdapter['getOrderEvent']>(),
   };
   const vnpayTmnCode = 'DEMO2E2E';
   const vnpaySecret = 'local-vnpay-e2e-signing-key';
@@ -233,18 +235,18 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
       expect(payment.events.map(({ status }) => status)).toEqual(['PENDING', 'SUCCEEDED']);
       await api('post', urlPath, otherCustomer).expect(409);
       // Return đến sau IPN: không ghi nhận lần hai.
-      await browserReturn(valid).expect('Location', `${frontendUrl}/`);
+      await browserReturn(valid).expect('Location', `${frontendUrl}/checkout/result?order=${orderId}&vnpayReturn=1`);
       expect(await db.paymentEvent.count({ where: { paymentId: payment.id } })).toBe(2);
     });
 
-    it('Return ghi nhận thanh toán thành công và chuyển về trang chủ khi chưa có IPN (không cần ngrok)', async () => {
+    it('Return ghi nhận thanh toán thành công và chuyển về trang kết quả khi chưa có IPN (không cần ngrok)', async () => {
       const orderId = await placeVnpay();
       const valid = signedCallback(orderId);
-      await browserReturn(valid).expect('Location', `${frontendUrl}/`);
+      await browserReturn(valid).expect('Location', `${frontendUrl}/checkout/result?order=${orderId}&vnpayReturn=1`);
       expect((await api('get', `/orders/${orderId}`, otherCustomer).expect(200)).body.data)
         .toMatchObject({ status: 'PROCESSING', payment: { method: 'VNPAY', status: 'SUCCEEDED' } });
       // Tải lại trang Return và IPN đến muộn đều không ghi nhận lần hai.
-      await browserReturn(valid).expect('Location', `${frontendUrl}/`);
+      await browserReturn(valid).expect('Location', `${frontendUrl}/checkout/result?order=${orderId}&vnpayReturn=1`);
       expect((await api('get', ipn).query(valid).expect(200)).body.RspCode).toBe('02');
       const payment = await db.payment.findUniqueOrThrow({
         where: { masterOrderId: orderId },
@@ -368,7 +370,7 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
       await db.certification.deleteMany({ where: { id: greenCertificationId } });
       await db.shop.deleteMany({ where: { id: { in: shopIds } } });
       await db.promotion.deleteMany({
-        where: { code: { in: [voucherCode, newCustomerCode, referralVoucherCode, limitedCode, greenCode, editedGreenCode] } },
+        where: { code: { in: [voucherCode, newCustomerCode, referralVoucherCode, limitedCode, greenCode, editedGreenCode, `${voucherCode}-BELL`] } },
       });
       await db.auditLog.deleteMany({
         where: { OR: [{ entityId: { in: userIds } }, { actorUserId: { in: userIds } }] },
@@ -1065,6 +1067,127 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
     expect(await db.auditLog.count({ where: { entityId: recorded.id, action: 'COD_RECONCILIATION' } })).toBe(1);
   });
 
+  describe('Chuông thông báo', () => {
+    interface Item { id: string; type: string; title: string; message: string; href: string; createdAt: string; unread: boolean }
+
+    it('báo đặt hàng, tiến độ giao, khuyến mãi; đánh dấu đã xem theo mốc; chỉ khách của đơn thấy', async () => {
+      const buyer = await createUser('CUSTOMER');
+      const list = async (token = buyer.token) =>
+        (await api('get', '/notifications', token).expect(200)).body.data as { items: Item[]; unreadCount: number };
+      const code = `${voucherCode}-BELL`;
+      // Voucher tạo bây giờ nhưng có ngày bắt đầu trong quá khứ vẫn là tin mới
+      await api('post', '/promotions', admin).send({ ...voucher, code }).expect(201);
+
+      await api('post', '/cart/items', buyer.token).send({ productId: primaryProduct, quantity: 1 }).expect(201);
+      const placed = await api('post', '/checkout', buyer.token)
+        .send({ paymentMethod: 'COD', requestId: randomUUID(), expectedTotal: 519_999, address })
+        .expect(201);
+      const orderId = placed.body.data.id as string;
+      const { id: subOrderId } = await db.subOrder.findFirstOrThrow({ where: { masterOrderId: orderId } });
+      const ofOrder = ({ items }: { items: Item[] }) =>
+        items.filter((item) => item.href === `/orders/${orderId}`).map(({ title }) => title);
+
+      const first = await list();
+      expect(ofOrder(first)).toEqual(['Đặt hàng thành công']);
+      expect(first.items).toContainEqual(expect.objectContaining({
+        type: 'PROMOTION', message: expect.stringContaining(code), href: '/promotions', unread: true,
+      }));
+      expect(first.unreadCount).toBe(first.items.length);
+      expect((await list(otherCustomer)).items.some((item) => item.href === `/orders/${orderId}`)).toBe(false);
+
+      const seen = (until: string, token = buyer.token) => api('post', '/notifications/seen', token).send({ until });
+      await seen(first.items[0].createdAt).expect(200);
+      expect((await list()).unreadCount).toBe(0);
+      // Mốc cũ hơn (tab khác gửi muộn) không làm tin đã xem thành chưa đọc
+      await seen('2020-01-01T00:00:00.000Z').expect(200);
+      expect((await list()).unreadCount).toBe(0);
+
+      await api('patch', `/shipments/${subOrderId}/status`, seller)
+        .send({ expectedStatus: 'PROCESSING', status: 'READY' }).expect(200);
+      // Dòng lịch sử giữ nguyên trạng thái không phải tiến độ mới
+      await db.orderStatusEvent.create({ data: { subOrderId, status: 'READY', source: 'AHAMOVE', note: 'Hãng hủy' } });
+      for (const [from, to] of [['READY', 'IN_TRANSIT'], ['IN_TRANSIT', 'OUT_FOR_DELIVERY'], ['OUT_FOR_DELIVERY', 'DELIVERED']]) {
+        await api('patch', `/shipments/${subOrderId}/status`, staff).send({ expectedStatus: from, status: to }).expect(200);
+      }
+      const progress = await list();
+      expect(ofOrder(progress)).toEqual([
+        'Giao hàng thành công', 'Đơn hàng đang giao đến bạn', 'Đơn hàng đang được vận chuyển',
+        'Shop đã chuẩn bị xong hàng', 'Đặt hàng thành công',
+      ]);
+      expect(progress.unreadCount).toBe(4);
+
+      await db.promotion.delete({ where: { code } });
+      await seen('không phải ngày').expect(400);
+      await api('get', '/notifications').expect(401);
+    });
+
+    it('người bán thấy đơn mới, khách hủy, hãng hủy vận đơn; Admin thấy yêu cầu hoàn tiền, Staff chỉ thấy vận chuyển', async () => {
+      const buyer = await createUser('CUSTOMER');
+      await api('post', '/cart/items', buyer.token).send({ productId: primaryProduct, quantity: 1 }).expect(201);
+      const placed = await api('post', '/checkout', buyer.token)
+        .send({ paymentMethod: 'MOCK', requestId: randomUUID(), expectedTotal: 519_999, address })
+        .expect(201);
+      const orderId = placed.body.data.id as string;
+      const code = `GS-${orderId.slice(0, 8).toUpperCase()}`;
+      const of = async (token: string) =>
+        ((await api('get', '/notifications', token).expect(200)).body.data.items as Item[])
+          .filter((item) => item.message.includes(code)).map(({ title, href }) => [title, href]);
+
+      // Chưa trả tiền thì shop chưa có đơn để chuẩn bị
+      expect(await of(seller)).toEqual([]);
+      await api('post', `/payments/${orderId}/mock-result`, buyer.token).send({ outcome: 'SUCCEEDED' }).expect(201);
+      expect(await of(seller)).toEqual([['Đơn hàng mới', '/seller/shipments']]);
+      expect(await of(admin)).toEqual([]);
+
+      await api('post', `/orders/${orderId}/cancel`, buyer.token).send({ reason: 'Đặt nhầm' }).expect(200);
+      expect(await of(seller)).toEqual([
+        ['Khách đã hủy đơn', '/seller/shipments'], ['Đơn hàng mới', '/seller/shipments'],
+      ]);
+      expect(await of(admin)).toEqual([['Yêu cầu hoàn tiền mới', '/admin/payments']]);
+      expect(await of(staff)).toEqual([]);
+      expect(await of(outsider)).toEqual([]);
+
+      const refund = await db.refund.findFirstOrThrow({ where: { subOrder: { masterOrderId: orderId } } });
+      await api('patch', `/refunds/${refund.id}/complete`, admin).send({}).expect(200);
+      expect(await of(admin)).toEqual([['Yêu cầu hoàn tiền (đã xử lý)', `/admin/orders/${orderId}`]]);
+
+      const { id: subOrderId } = await db.subOrder.findFirstOrThrow({ where: { masterOrderId: orderId } });
+      const record = (status: 'READY' | 'IN_TRANSIT' | 'DELIVERY_FAILED', source: 'SELLER' | 'AHAMOVE' | 'MANUAL') =>
+        db.orderStatusEvent.create({ data: { subOrderId, status, source } });
+      await record('READY', 'SELLER');
+      await record('READY', 'AHAMOVE');
+      await record('IN_TRANSIT', 'AHAMOVE');
+      await record('DELIVERY_FAILED', 'AHAMOVE');
+      // Chuyển sang giao mô phỏng ghi lại cùng trạng thái → không báo thất bại lần hai
+      await record('DELIVERY_FAILED', 'MANUAL');
+      expect(await of(staff)).toEqual([
+        ['Giao thất bại, cần xử lý', '/admin/shipments'], ['Ahamove hủy vận đơn, cần tạo lại', '/admin/shipments'],
+      ]);
+      expect((await of(seller))[0]).toEqual(['Ahamove hủy vận đơn, cần tạo lại', '/seller/shipments']);
+    });
+
+    it('báo kết quả thanh toán online và hoàn tiền, không báo lại việc khách tự hủy', async () => {
+      const buyer = await createUser('CUSTOMER');
+      await api('post', '/cart/items', buyer.token).send({ productId: primaryProduct, quantity: 1 }).expect(201);
+      const placed = await api('post', '/checkout', buyer.token)
+        .send({ paymentMethod: 'MOCK', requestId: randomUUID(), expectedTotal: 519_999, address })
+        .expect(201);
+      const orderId = placed.body.data.id as string;
+      const titles = async () =>
+        ((await api('get', '/notifications', buyer.token).expect(200)).body.data.items as Item[])
+          .filter((item) => item.href === `/orders/${orderId}`).map(({ title }) => title);
+      expect(await titles()).toEqual([]);
+      await api('post', `/payments/${orderId}/mock-result`, buyer.token).send({ outcome: 'SUCCEEDED' }).expect(201);
+      expect(await titles()).toEqual(['Thanh toán thành công']);
+
+      await api('post', `/orders/${orderId}/cancel`, buyer.token).send({ reason: 'Đặt nhầm' }).expect(200);
+      expect(await titles()).toEqual(['Thanh toán thành công']);
+      const refund = await db.refund.findFirstOrThrow({ where: { subOrder: { masterOrderId: orderId } } });
+      await api('patch', `/refunds/${refund.id}/complete`, admin).send({}).expect(200);
+      expect(await titles()).toEqual(['Đã hoàn tiền', 'Thanh toán thành công']);
+    });
+  });
+
   describe('Ahamove Staging', () => {
     const callbackPath = '/shipments/webhooks/ahamove';
     const webhookToken = 'staging-test-webhook-token-0000000000';
@@ -1082,6 +1205,7 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
       app.get(ConfigService).set('AHAMOVE_STAGING_ENABLED', false);
       adapter.createOrder.mockReset();
       adapter.findOrderByTrackingNumber.mockReset();
+      adapter.getOrderEvent.mockReset();
     });
 
     async function placeOrder() {
@@ -1149,6 +1273,42 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
         masterOrderId: orderId, hasStagingShipment: true,
       }));
       await api('post', `/payments/${orderId}/reconcile-cod`, admin).expect(409);
+    });
+
+    it('không có webhook vẫn tự lấy trạng thái từ Ahamove, hỏi lại không ghi trùng lịch sử', async () => {
+      const { buyer, orderId, subOrderId } = await placeOrder();
+      const carrierId = `AHH${run.replace(/-/g, '').toUpperCase()}`;
+      adapter.createOrder.mockResolvedValueOnce({
+        orderId: carrierId, trackingNumber: subOrderId, trackingUrl: null,
+      });
+      await api('patch', `/shipments/${subOrderId}/status`, seller)
+        .send({ expectedStatus: 'PROCESSING', status: 'READY' })
+        .expect(200);
+
+      const sync = async (status: 'READY' | 'IN_TRANSIT' | 'DELIVERED', secondsAgo: number) => {
+        const occurredAt = new Date(Date.now() - secondsAgo * 1000);
+        adapter.getOrderEvent.mockImplementation(async (id) =>
+          id === carrierId ? { orderId: id, callbackId: id, trackingNumber: subOrderId, status, occurredAt } : undefined,
+        );
+        await app.get(AhamoveStatusScheduler).sync();
+        return (await db.subOrder.findUniqueOrThrow({ where: { id: subOrderId } })).status;
+      };
+      expect(await sync('READY', 40)).toBe('READY');
+      expect(await sync('IN_TRANSIT', 30)).toBe('IN_TRANSIT');
+      expect(await sync('IN_TRANSIT', 30)).toBe('IN_TRANSIT');
+      expect(await sync('DELIVERED', 10)).toBe('DELIVERED');
+
+      const history = await db.orderStatusEvent.findMany({
+        where: { subOrderId, source: 'AHAMOVE' }, orderBy: { id: 'asc' },
+      });
+      expect(history.map(({ status }) => status)).toEqual(['IN_TRANSIT', 'DELIVERED']);
+      const detail = await api('get', `/orders/${orderId}`, buyer.token).expect(200);
+      expect(detail.body.data.status).toBe('COMPLETED');
+
+      // Đã giao xong → không hỏi Ahamove nữa
+      adapter.getOrderEvent.mockClear();
+      await app.get(AhamoveStatusScheduler).sync();
+      expect(adapter.getOrderEvent).not.toHaveBeenCalledWith(carrierId);
     });
 
     it('sau kết quả tạo không rõ chỉ tra cứu theo mã đối chiếu, kể cả khi chưa tìm thấy', async () => {
@@ -1293,6 +1453,125 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
       expect(payment.status).toBe('PENDING_MANUAL_RECONCILIATION');
     });
 
+    it('Ahamove hủy trước khi lấy hàng: giữ READY, không mất lượt, tạo lại được và bỏ qua tin của vận đơn cũ', async () => {
+      const { buyer, orderId, subOrderId } = await placeOrder();
+      const code = run.replace(/-/g, '').toUpperCase();
+      const [first, second] = [`AHI${code}`, `AHJ${code}`];
+      const now = Math.floor(Date.now() / 1000) - 120;
+      const read = async () => (await api('get', `/orders/${orderId}`, buyer.token).expect(200)).body.data.subOrders[0];
+      const cancelled = {
+        _id: first, status: 'CANCELLED', cancel_time: now + 20, path: [{}, { tracking_number: subOrderId }],
+      };
+      adapter.createOrder.mockResolvedValueOnce({
+        orderId: first, trackingNumber: subOrderId, trackingUrl: null,
+      });
+      await api('patch', `/shipments/${subOrderId}/status`, seller)
+        .send({ expectedStatus: 'PROCESSING', status: 'READY' })
+        .expect(200);
+      await sendCallback({ _id: first, status: 'ACCEPTED', accept_time: now + 10 }).expect(200);
+      await sendCallback(cancelled).expect(200);
+      await sendCallback(cancelled).expect(200);
+
+      const waiting = await read();
+      expect(waiting).toMatchObject({
+        status: 'READY',
+        attemptCount: 0,
+        shipment: { provider: 'AHAMOVE_STAGING', trackingCode: null, dispatchStatus: 'FAILED', dispatchStartedAt: null },
+      });
+      expect(waiting.history.filter(({ source }: { source: string }) => source === 'AHAMOVE')).toEqual([
+        expect.objectContaining({ status: 'READY', note: expect.stringContaining(first) }),
+      ]);
+
+      // Tin muộn của vận đơn cũ đến đúng lúc đang tạo lại → không được gắn mã cũ
+      adapter.createOrder.mockImplementationOnce(async ({ partnerOrderId }) => {
+        await sendCallback({ ...cancelled, status: 'ACCEPTED', accept_time: now + 10 }).expect(200);
+        await sendCallback(cancelled).expect(200);
+        return { orderId: second, trackingNumber: partnerOrderId, trackingUrl: null };
+      });
+      const recreated = await api('post', `/shipments/${subOrderId}/dispatch`, seller).expect(200);
+      expect(adapter.createOrder.mock.calls).toEqual([
+        [{ partnerOrderId: subOrderId }], [{ partnerOrderId: `${subOrderId}-2` }],
+      ]);
+      expect(recreated.body.data).toMatchObject({
+        status: 'READY', shipment: { trackingCode: second, dispatchStatus: 'CREATED' },
+      });
+
+      await sendCallback(cancelled).expect(200);
+      await sendCallback({
+        _id: second, status: 'IN PROCESS', pickup_time: now + 60,
+        path: [{}, { tracking_number: `${subOrderId}-2` }],
+      }).expect(200);
+      expect(await read()).toMatchObject({ status: 'IN_TRANSIT', attemptCount: 0, shipment: { trackingCode: second } });
+    });
+
+    it('chỉ tạo lại được 3 lần khi Ahamove liên tục hủy; tạo vận đơn lỗi không mất lượt; hết lượt thì chuyển giao mô phỏng', async () => {
+      const { orderId, subOrderId } = await placeOrder();
+      const code = run.replace(/-/g, '').toUpperCase();
+      const now = Math.floor(Date.now() / 1000) - 120;
+      const references = [subOrderId, `${subOrderId}-2`, `${subOrderId}-3`, `${subOrderId}-4`];
+      const dispatch = () => api('post', `/shipments/${subOrderId}/dispatch`, seller);
+      const bell = async (token: string) =>
+        ((await api('get', '/notifications', token).expect(200)).body.data.items as { title: string; message: string }[])
+          .filter(({ title, message }) =>
+            title.startsWith('Ahamove') && message.includes(`GS-${orderId.slice(0, 8).toUpperCase()}`))
+          .map(({ title, message }) => `${title}: ${message.split(' · ').at(-1)}`);
+
+      for (const [index, reference] of references.entries()) {
+        const carrierId = `AHK${index}${code}`;
+        adapter.createOrder.mockResolvedValueOnce({
+          orderId: carrierId, trackingNumber: reference, trackingUrl: null,
+        });
+        const created = index
+          ? await dispatch().expect(200)
+          : await api('patch', `/shipments/${subOrderId}/status`, seller)
+              .send({ expectedStatus: 'PROCESSING', status: 'READY' })
+              .expect(200);
+        expect(created.body.data.shipment).toMatchObject({ trackingCode: carrierId, dispatchStatus: 'CREATED' });
+        await sendCallback({
+          _id: carrierId, status: 'CANCELLED', cancel_time: now + index, path: [{}, { tracking_number: reference }],
+        }).expect(200);
+        if (index === 2) {
+          // Còn 1 lượt: Ahamove từ chối tạo vận đơn thì không mất lượt, bấm lại vẫn được
+          adapter.createOrder.mockRejectedValueOnce(new AhamoveStagingError('NOT_CREATED', 'Từ chối'));
+          expect((await dispatch().expect(200)).body.data.shipment.dispatchStatus).toBe('FAILED');
+        }
+      }
+
+      const calls = adapter.createOrder.mock.calls.length;
+      expect((await dispatch().expect(409)).body.message).toContain('hết 3 lần tạo lại');
+      await api('post', `/shipments/${subOrderId}/dispatch`, staff).expect(409);
+      expect(adapter.createOrder).toHaveBeenCalledTimes(calls);
+
+      const waiting = await db.subOrder.findUniqueOrThrow({
+        where: { id: subOrderId }, include: { shipment: true, history: { orderBy: { id: 'asc' } } },
+      });
+      expect(waiting).toMatchObject({
+        status: 'READY', attemptCount: 0, shipment: { trackingCode: null, dispatchStatus: 'FAILED' },
+      });
+      expect(waiting.history.filter(({ source }) => source === 'AHAMOVE').map(({ note }) => note?.split('lấy hàng, ')[1]))
+        .toEqual([
+          'chờ tạo lại vận đơn (còn 3/3 lần).',
+          'chờ tạo lại vận đơn (còn 2/3 lần).',
+          'chờ tạo lại vận đơn (còn 1/3 lần).',
+          'đã hết 3 lần tạo lại, chờ điều phối chuyển cách giao.',
+        ]);
+      const earlier = [1, 2, 3].map((left) => `Ahamove hủy vận đơn, cần tạo lại: Còn ${left}/3 lần tạo lại`);
+      expect(await bell(seller)).toEqual([
+        'Ahamove hủy vận đơn, hết lượt tạo lại: Chờ điều phối chuyển cách giao', ...earlier,
+      ]);
+      expect(await bell(staff)).toEqual([
+        'Ahamove hủy vận đơn, hết lượt tạo lại: Cần chuyển sang giao mô phỏng', ...earlier,
+      ]);
+
+      const moved = await api('post', `/shipments/${subOrderId}/fallback-simulation`, staff)
+        .send({ note: 'Ahamove hủy liên tục' })
+        .expect(200);
+      expect(moved.body.data).toMatchObject({ status: 'READY', shipment: { provider: 'SIMULATION' } });
+      await api('patch', `/shipments/${subOrderId}/status`, staff)
+        .send({ expectedStatus: 'READY', status: 'IN_TRANSIT' })
+        .expect(200);
+    });
+
     it('Ahamove báo giao thất bại thì được chuyển ngay sang giao mô phỏng để giao lại', async () => {
       const { buyer, orderId, subOrderId } = await placeOrder();
       const carrierId = `AHF${run.replace(/-/g, '').toUpperCase()}`;
@@ -1304,7 +1583,9 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
         .send({ expectedStatus: 'PROCESSING', status: 'READY' })
         .expect(200);
       await sendCallback({
-        _id: carrierId, status: 'CANCELLED', cancel_time: Math.floor(Date.now() / 1000),
+        // Tài xế đã lấy hàng rồi mới hủy → là một lần giao thất bại
+        _id: carrierId, status: 'CANCELLED',
+        pickup_time: Math.floor(Date.now() / 1000) - 60, cancel_time: Math.floor(Date.now() / 1000),
       }).expect(200);
       expect((await api('get', `/orders/${orderId}`, buyer.token).expect(200)).body.data.status)
         .toBe('DELIVERY_ISSUE');
@@ -1400,6 +1681,83 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
     }
     return { id, buyer };
   }
+
+  it('tìm trong Tiến độ giao hàng theo mã, người nhận, sản phẩm, shop, vận đơn; người bán chỉ thấy đơn của shop mình', async () => {
+    const { id } = await placeTwoShopOrder('COD');
+    const phone = `09${randomInt(10_000_000, 100_000_000)}`;
+    const shopName = `Cửa hàng Mộc ${run}`;
+    await db.masterOrder.update({
+      where: { id },
+      data: {
+        phone, recipientName: `Nguyễn Thị Hồng ${run}`,
+        subOrders: { updateMany: { where: { shopId: shopIds[0] }, data: { shopName } } },
+      },
+    });
+    const subOrders = await db.subOrder.findMany({ where: { masterOrderId: id }, include: { items: true } });
+    const first = subOrders.find(({ shopId }) => shopId === shopIds[0])!;
+    const second = subOrders.find(({ shopId }) => shopId === shopIds[1])!;
+    const both = [first.id, second.id].toSorted();
+    const find = async (search: string, token = staff, status = '') => {
+      const query = { search, ...(status && { status }) };
+      const { items, total } = (await api('get', '/shipments', token).query(query).expect(200)).body.data;
+      expect(total).toBe(items.length);
+      return (items as { id: string }[]).map((order) => order.id).toSorted();
+    };
+
+    const code = `GS-${id.slice(0, 8).toUpperCase()}`;
+    for (const token of [staff, admin, seller]) expect(await find(code, token)).toEqual(both);
+    for (const search of [code, id, phone, shopName]) expect(await find(search, outsider)).toEqual([]);
+    expect(await find(`+84 ${phone.slice(1, 4)} ${phone.slice(4)}`)).toEqual(both);
+    expect(await find(`  nguyen thi hong ${run} `, seller)).toEqual(both);
+    expect(await find(`cua hang moc ${run}`)).toEqual([first.id]);
+    expect(await find(`${run}%`)).toEqual([]);
+
+    await db.orderItem.update({ where: { id: second.items[0].id }, data: { productName: `Ống hút tre ${run}` } });
+    expect(await find(`ống hút tre ${run}`, seller)).toEqual([second.id]);
+    const ready = await api('patch', `/shipments/${first.id}/status`, seller)
+      .send({ expectedStatus: 'PROCESSING', status: 'READY' })
+      .expect(200);
+    expect(await find(ready.body.data.shipment.trackingCode.toLowerCase())).toEqual([first.id]);
+    expect(await find(code, staff, 'READY')).toEqual([first.id]);
+    expect(await find(code, seller, 'PROCESSING')).toEqual([second.id]);
+    await api('get', `/shipments?search=${'a'.repeat(101)}`, staff).expect(400);
+  });
+
+  it('khách tìm đơn của mình theo mã, sản phẩm, shop, vận đơn; không thấy đơn của khách khác', async () => {
+    const { id, buyer } = await placeTwoShopOrder('COD');
+    const other = await placeTwoShopOrder('COD');
+    // Đơn thứ hai của cùng khách để chắc chắn tìm kiếm có lọc bớt
+    await api('post', '/cart/items', buyer.token).send({ productId: primaryProduct, quantity: 1 }).expect(201);
+    const placed = await api('post', '/checkout', buyer.token)
+      .send({ paymentMethod: 'COD', requestId: randomUUID(), expectedTotal: 519_999, address })
+      .expect(201);
+    const second = placed.body.data.id as string;
+    const find = async (search: string, token = buyer.token) => {
+      const { items, total } = (await api('get', '/orders', token).query({ search }).expect(200)).body.data;
+      expect(total).toBe(items.length);
+      return (items as { id: string }[]).map((order) => order.id).toSorted();
+    };
+    const [subOrder] = await db.subOrder.findMany({
+      where: { masterOrderId: id, shopId: shopIds[0] }, include: { items: true },
+    });
+    await db.subOrder.update({ where: { id: subOrder.id }, data: { shopName: `Cửa hàng Mộc ${run}` } });
+    await db.orderItem.update({ where: { id: subOrder.items[0].id }, data: { productName: `Túi vải ${run}` } });
+
+    const code = (orderId: string) => `GS-${orderId.slice(0, 8).toUpperCase()}`;
+    expect(await find('')).toEqual([id, second].toSorted());
+    expect(await find(` ${code(id)} `)).toEqual([id]);
+    expect(await find(second)).toEqual([second]);
+    expect(await find(`tui vai ${run}`)).toEqual([id]);
+    expect(await find(`cua hang moc ${run}`)).toEqual([id]);
+    for (const search of [code(other.id), other.id, `${run}%`]) expect(await find(search)).toEqual([]);
+    for (const search of [code(id), `Túi vải ${run}`]) expect(await find(search, other.buyer.token)).toEqual([]);
+
+    const ready = await api('patch', `/shipments/${subOrder.id}/status`, seller)
+      .send({ expectedStatus: 'PROCESSING', status: 'READY' })
+      .expect(200);
+    expect(await find(ready.body.data.shipment.trackingCode)).toEqual([id]);
+    await api('get', `/orders?search=${'a'.repeat(101)}`, buyer.token).expect(400);
+  });
 
   describe('UC-21: tra cứu đơn tổng toàn sàn', () => {
     const path = '/orders/manage';

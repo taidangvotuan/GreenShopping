@@ -50,8 +50,19 @@ model User {
   // GS-06: Admin xác nhận đã xử lý ca VNPAY báo thành công muộn
   lateResolvedPayments   Payment[]              @relation("PaymentLateResolvedBy")
   uploadedProductImages  ProductImageFile[]     @relation("ProductImageFileUploadedBy")
+  notificationState      NotificationState?
 
   @@map("user")
+}
+
+/// Chuông thông báo: nội dung được dựng từ lịch sử thanh toán, giao hàng, hoàn tiền và khuyến mãi (không lưu bản sao);
+/// bảng này chỉ giữ mốc khách đã xem đến đâu. Chưa có dòng nào = chưa xem lần nào.
+model NotificationState {
+  userId String   @id @map("user_id") @db.Char(36)
+  seenAt DateTime @map("seen_at") @db.Timestamp(3)
+  user   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notification_state")
 }
 
 // BM-03: access token đã bị thu hồi (logout) theo claim `jti`. JwtStrategy từ chối mọi token có jti

@@ -1,6 +1,6 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useState } from 'react';
 import {
@@ -18,21 +18,48 @@ import {
 } from '../../../features/cart-order/components/order-status-timeline';
 import { orderApi, ordersKey } from '../../../features/cart-order/services/order-api';
 import { shippingMethodLabels } from '../../../features/cart-order/shipping-methods';
+import { EmptyState } from '../../../shared/components/feedback/empty-state';
 import { ErrorMessage } from '../../../shared/components/feedback/error-message';
 import { Pagination } from '../../../shared/components/ui/pagination';
+import { SearchInput } from '../../../shared/components/ui/search-input';
+import { useDebounce } from '../../../shared/hooks/use-debounce';
 
 export default function OrdersPage() {
   const [page, setPage] = useState(1);
+  const [search, setSearch] = useState('');
+  const debounced = useDebounce(search.trim());
   const orders = useQuery({
-    queryKey: [...ordersKey, 'list', page],
-    queryFn: () => orderApi.list(page),
+    queryKey: [...ordersKey, 'list', page, debounced],
+    queryFn: () => orderApi.list(page, debounced),
+    placeholderData: keepPreviousData,
   });
+  // Khách chưa có đơn nào thì không cần ô tìm; đang tìm mà không ra kết quả thì vẫn giữ ô.
+  const noOrders = orders.data?.total === 0 && !orders.isPlaceholderData && !debounced && !search;
   return (
     <section className="space-y-4">
       <h1 className="text-3xl font-bold">Đơn hàng của bạn</h1>
       {orders.isPending && <p role="status">Đang tải đơn hàng…</p>}
       <ErrorMessage error={orders.error} />
-      {orders.data?.total === 0 && (
+      {orders.data && !noOrders && (
+        <div className="max-w-xl">
+          <SearchInput
+            label="Tìm đơn hàng"
+            placeholder="Mã đơn, sản phẩm, cửa hàng hoặc mã vận đơn"
+            value={search}
+            onSearch={(value) => {
+              setSearch(value);
+              setPage(1);
+            }}
+          />
+        </div>
+      )}
+      {orders.data?.total === 0 && debounced && (
+        <EmptyState
+          title="Không tìm thấy đơn hàng phù hợp"
+          description="Kiểm tra lại mã đơn, tên sản phẩm hoặc tên cửa hàng."
+        />
+      )}
+      {noOrders && (
         <p>
           Chưa có đơn hàng.{' '}
           <Link href="/products" className="text-primary-800 underline">

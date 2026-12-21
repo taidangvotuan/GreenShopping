@@ -37,9 +37,8 @@ const VNPAY_IPN_RESPONSES = {
   '97': 'Invalid signature',
   '99': 'Unknown error',
 } as const;
-type VnpayIpnCode = keyof typeof VNPAY_IPN_RESPONSES;
 // Mã IPN xác nhận việc xử lý thông báo, kể cả khi khách hủy hoặc đơn đã hết hạn.
-type VnpayCallbackResult = { code: VnpayIpnCode; paid: boolean };
+type VnpayIpnCode = keyof typeof VNPAY_IPN_RESPONSES;
 
 /** NV-01: thông báo khi cổng thanh toán mô phỏng bị tắt (PAYMENT_MOCK_ENABLED khác "true"). */
 export const MOCK_PAYMENT_DISABLED_MESSAGE =
@@ -216,14 +215,14 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
    * Trình duyệt quay về từ VNPAY. Return mang cùng bộ tham số có chữ ký HMAC như IPN, nên kết quả
    * có chữ ký hợp lệ được ghi nhận ngay qua cùng luồng idempotent với IPN: demo trên máy cá nhân
    * không cần đường hầm công khai (ngrok). IPN đến sau (nếu có) chỉ nhận RspCode 02.
+   * Thành công, hủy hay thất bại đều về trang kết quả của đơn.
    */
   async vnpayReturnUrl(query: Record<string, unknown>): Promise<string> {
     this.requireVnpay();
     const callback = this.vnpay.verifyCallback(query);
     if (callback) {
       try {
-        const result = await this.applyVnpayCallback(callback);
-        if (result.paid) return this.vnpay.homeUrl();
+        await this.applyVnpayCallback(callback);
       } catch {
         // Không chặn trình duyệt: trang kết quả vẫn tự cập nhật khi IPN tới.
         this.logger.error('Không thể ghi nhận kết quả VNPAY Sandbox từ Return URL.');
@@ -238,7 +237,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     let code: VnpayIpnCode = '97';
     if (callback) {
       try {
-        code = (await this.applyVnpayCallback(callback)).code;
+        code = await this.applyVnpayCallback(callback);
       } catch {
         this.logger.error('Không thể ghi nhận thông báo từ VNPAY Sandbox.');
         code = '99';
@@ -253,25 +252,25 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
 
   private async applyVnpayCallback(
     callback: VnpayCallback,
-  ): Promise<VnpayCallbackResult> {
+  ): Promise<VnpayIpnCode> {
     const orderId = callback.orderId;
     const owner = await this.db.masterOrder.findUnique({
       where: { id: orderId },
       select: { userId: true },
     });
-    if (!owner) return { code: '01', paid: false };
+    if (!owner) return '01';
     const { userId } = owner;
 
     return this.db.$transaction(
-      async (db): Promise<VnpayCallbackResult> => {
+      async (db): Promise<VnpayIpnCode> => {
         await lockCustomer(db, userId);
         const order = await db.masterOrder.findFirst({
           where: { id: orderId, userId },
           include: { payment: true },
         });
         const payment = order?.payment;
-        if (!order || payment?.method !== 'VNPAY') return { code: '01', paid: false };
-        if (payment.amount.toFixed(0) !== callback.amount) return { code: '04', paid: false };
+        if (!order || payment?.method !== 'VNPAY') return '01';
+        if (payment.amount.toFixed(0) !== callback.amount) return '04';
 
         const now = new Date();
         const expired = this.isExpired(payment, now);
@@ -304,16 +303,16 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
               },
             });
           }
-          return { code: '02', paid: payment.status === 'SUCCEEDED' };
+          return '02';
         }
         if (
           !callback.outcome ||
           (callback.outcome === 'SUCCEEDED' && !callback.transactionNo)
         ) {
-          return { code: '99', paid: false };
+          return '99';
         }
 
-        const settled = await this.settleOnline(
+        await this.settleOnline(
           db,
           order,
           payment,
@@ -323,7 +322,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
             ? (callback.transactionNo ?? undefined)
             : undefined,
         );
-        return { code: '00', paid: settled.status === 'SUCCEEDED' };
+        return '00';
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
     );

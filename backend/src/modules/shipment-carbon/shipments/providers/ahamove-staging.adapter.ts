@@ -214,6 +214,47 @@ export class AhamoveStagingAdapter {
     };
   }
 
+  /**
+   * Trạng thái hiện tại theo mã vận đơn Ahamove. Dùng API chi tiết vì /v3/orders/tracks chỉ tìm trong
+   * 7 ngày gần nhất và không trả mốc thời gian giao, hủy.
+   */
+  async getOrderEvent(
+    orderId: string,
+  ): Promise<AhamoveWebhookEvent | undefined> {
+    if (!this.enabled || !providerOrderId.safeParse(orderId).success) {
+      throw new AhamoveStagingError(
+        'UNKNOWN',
+        'Không thể tra mã vận đơn Ahamove này.',
+      );
+    }
+    const response = await this.authorizedRequest(`/v3/orders/${orderId}`, {
+      method: 'GET',
+    });
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new AhamoveStagingError(
+        'UNKNOWN',
+        'Không thể tra vận đơn trên Ahamove Staging.',
+      );
+    }
+    const order = await this.readJson(response);
+    if (!z.looseObject({ _id: z.literal(orderId) }).safeParse(order).success) {
+      throw new AhamoveStagingError(
+        'UNKNOWN',
+        'Ahamove trả dữ liệu tra cứu không hợp lệ.',
+      );
+    }
+    try {
+      return parseAhamoveWebhookEvent(order);
+    } catch (error) {
+      if (!(error instanceof BadRequestException)) throw error;
+      throw new AhamoveStagingError(
+        'UNKNOWN',
+        'Ahamove trả dữ liệu tra cứu không hợp lệ.',
+      );
+    }
+  }
+
   private checkReference(partnerOrderId: string) {
     if (!this.enabled) {
       throw new AhamoveStagingError(

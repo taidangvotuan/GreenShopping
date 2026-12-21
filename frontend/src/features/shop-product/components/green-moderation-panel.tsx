@@ -6,6 +6,8 @@ import { EmptyState } from '../../../shared/components/feedback/empty-state';
 import { ErrorMessage } from '../../../shared/components/feedback/error-message';
 import { Button } from '../../../shared/components/ui/button';
 import { Pagination } from '../../../shared/components/ui/pagination';
+import { SearchInput } from '../../../shared/components/ui/search-input';
+import { useDebounce } from '../../../shared/hooks/use-debounce';
 import { formatVnd } from '../../../shared/utils/currency.util';
 import { dateTime, panel } from '../../cart-order/components/checkout-summary';
 import {
@@ -23,7 +25,9 @@ import { ReasonForm } from './reason-form';
 /** /admin/green-moderation — UC-09: hàng đợi kiểm duyệt (sản phẩm chờ duyệt hoặc có hồ sơ xanh bổ sung). */
 export function GreenModerationQueue() {
   const [page, setPage] = useState(1);
-  const query = useModerationQueue(page);
+  const [search, setSearch] = useState('');
+  const debounced = useDebounce(search.trim());
+  const query = useModerationQueue(page, debounced);
   const { sweep } = useProductModeration();
   return (
     <section className="mx-auto max-w-6xl space-y-5">
@@ -39,9 +43,25 @@ export function GreenModerationQueue() {
           Quét hồ sơ hết hạn ngay
         </Button>
       </header>
+      <div className="max-w-xl">
+        <SearchInput
+          label="Tìm hồ sơ chờ duyệt"
+          placeholder="Tên sản phẩm hoặc tên shop"
+          value={search}
+          onSearch={(value) => {
+            setSearch(value);
+            setPage(1);
+          }}
+        />
+      </div>
       <ErrorMessage error={query.error ?? sweep.error} />
       {query.isPending && <p role="status">Đang tải hàng đợi…</p>}
-      {query.data?.items.length === 0 && <EmptyState title="Hàng đợi trống" description="Không có hồ sơ xanh nào chờ duyệt." />}
+      {query.data?.items.length === 0 &&
+        (debounced ? (
+          <EmptyState title="Không tìm thấy hồ sơ phù hợp" description="Kiểm tra lại tên sản phẩm hoặc tên shop." />
+        ) : (
+          <EmptyState title="Hàng đợi trống" description="Không có hồ sơ xanh nào chờ duyệt." />
+        ))}
       {!!query.data?.items.length && (
         <ul className="space-y-2">
           {query.data.items.map((item) => {

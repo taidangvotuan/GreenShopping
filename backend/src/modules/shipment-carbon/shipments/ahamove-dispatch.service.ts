@@ -8,6 +8,37 @@ import {
 
 export const DISPATCH_CONFIRMATION_WAIT_MS = 60_000;
 
+/** Số lần tối đa được tạo lại vận đơn khi Ahamove hủy trước lúc lấy hàng, không tính vận đơn đầu tiên. */
+export const MAX_AHAMOVE_RECREATIONS = 3;
+
+/** Dòng lịch sử applyAhamoveStatus ghi mỗi lần Ahamove hủy trước khi lấy hàng. Tạo vận đơn bị lỗi không ghi dòng này. */
+export const carrierCancelled = { source: 'AHAMOVE', status: 'READY' } as const;
+
+export function countCarrierCancellations(history: { source: string | null; status: string }[]) {
+  return history.filter(
+    ({ source, status }) => source === carrierCancelled.source && status === carrierCancelled.status,
+  ).length;
+}
+
+/** Số lần còn được tạo lại sau khi Ahamove đã hủy `cancellations` vận đơn của đơn con. */
+export function ahamoveRecreationsLeft(cancellations: number) {
+  return Math.max(0, MAX_AHAMOVE_RECREATIONS + 1 - cancellations);
+}
+
+/**
+ * Mã đối chiếu gửi Ahamove: vận đơn đầu dùng mã đơn con, vận đơn tạo lại thêm hậu tố -2, -3… Nhờ vậy Ahamove
+ * không coi là trùng (409) và tin đến muộn của vận đơn đã hủy không gắn nhầm vào vận đơn mới.
+ */
+export async function ahamoveReference(
+  db: Pick<Prisma.TransactionClient, 'orderStatusEvent'>,
+  subOrderId: string,
+) {
+  const cancelled = await db.orderStatusEvent.count({
+    where: { subOrderId, ...carrierCancelled },
+  });
+  return cancelled ? `${subOrderId}-${cancelled + 1}` : subOrderId;
+}
+
 @Injectable()
 export class AhamoveDispatchService {
   private readonly logger = new Logger(AhamoveDispatchService.name);
@@ -33,7 +64,8 @@ export class AhamoveDispatchService {
     }
 
     try {
-      const order = await this.adapter.createOrder({ partnerOrderId: subOrderId });
+      const partnerOrderId = await ahamoveReference(this.db, subOrderId);
+      const order = await this.adapter.createOrder({ partnerOrderId });
       await this.recordOrder(where, order.orderId);
     } catch (error) {
       this.logger.warn(`Không nhận được kết quả tạo vận đơn thử nghiệm cho đơn con ${subOrderId}.`);
@@ -65,7 +97,9 @@ export class AhamoveDispatchService {
     if (!unresolved) return;
 
     try {
-      const order = await this.adapter.findOrderByTrackingNumber(where.subOrderId);
+      const order = await this.adapter.findOrderByTrackingNumber(
+        await ahamoveReference(this.db, where.subOrderId),
+      );
       if (!order) return;
       await this.recordOrder(where, order.orderId);
       return order.event;

@@ -1,14 +1,18 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import { useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
+import { EmptyState } from '../../../shared/components/feedback/empty-state';
 import { ErrorMessage } from '../../../shared/components/feedback/error-message';
 import { Button } from '../../../shared/components/ui/button';
 import { Input } from '../../../shared/components/ui/input';
 import { Pagination } from '../../../shared/components/ui/pagination';
+import { SearchInput } from '../../../shared/components/ui/search-input';
+import { Select } from '../../../shared/components/ui/select';
 import { Textarea } from '../../../shared/components/ui/textarea';
+import { useDebounce } from '../../../shared/hooks/use-debounce';
 import { getApiErrorMessage } from '../../../shared/lib/api-client';
 import { useCurrentUser } from '../../auth-user/hooks/use-current-user';
 import { dateTime, money, panel } from '../../cart-order/components/checkout-summary';
@@ -18,6 +22,9 @@ import {
   ShipmentTimeline,
   shipmentLabels,
   shipmentStatusLabel,
+  ahamoveCancelled,
+  ahamoveRecreationsLeft,
+  maxAhamoveRecreations,
   shipmentTrackingLabel,
   StatusBadge,
 } from '../../cart-order/components/order-status-timeline';
@@ -62,9 +69,12 @@ export function ShipmentManagement({ view }: { view: 'seller' | 'operations' }) 
     view === 'operations' && !!user?.roles.some((role) => role === 'STAFF' || role === 'ADMIN');
   const [page, setPage] = useState(1);
   const [filter, setFilter] = useState<ShipmentStatus | ''>('');
+  const [search, setSearch] = useState('');
+  const debounced = useDebounce(search.trim());
   const query = useQuery({
-    queryKey: ['manage-shipments', page, filter],
-    queryFn: () => shipmentApi.manage(page, filter),
+    queryKey: ['manage-shipments', page, filter, debounced],
+    queryFn: () => shipmentApi.manage(page, filter, debounced),
+    placeholderData: keepPreviousData,
     refetchInterval: ({ state }) =>
       state.data?.carrierMode === 'AHAMOVE_STAGING' ? 10_000 : false,
   });
@@ -81,10 +91,9 @@ export function ShipmentManagement({ view }: { view: 'seller' | 'operations' }) 
               : 'Dùng trình mô phỏng để thử các mốc giao hàng. Chọn cập nhật ngoại lệ nếu cần xử lý thủ công.'}
         </p>
       )}
-      <label className="flex flex-wrap items-center gap-3 text-sm font-medium">
-        Trạng thái
-        <select
-          className="rounded-lg border border-gray-300 bg-white p-2"
+      <div className={`${panel} grid gap-3 sm:grid-cols-[1fr_2fr]`}>
+        <Select
+          label="Trạng thái"
           value={filter}
           onChange={(event) => {
             setFilter(event.target.value as ShipmentStatus | '');
@@ -97,11 +106,25 @@ export function ShipmentManagement({ view }: { view: 'seller' | 'operations' }) 
               {shipmentLabels[status]}
             </option>
           ))}
-        </select>
-      </label>
+        </Select>
+        <SearchInput
+          label="Tìm đơn giao hàng"
+          placeholder={`Mã đơn, mã vận đơn, người nhận, số điện thoại, sản phẩm${view === 'operations' ? ', shop' : ''}`}
+          value={search}
+          onSearch={(value) => {
+            setSearch(value);
+            setPage(1);
+          }}
+        />
+      </div>
       <ErrorMessage error={query.error} />
       {query.isPending && <p role="status">Đang tải tiến độ giao hàng…</p>}
-      {query.data?.items.length === 0 && <p>Chưa có đơn con cần theo dõi ở trang này.</p>}
+      {query.data?.items.length === 0 &&
+        (debounced || filter ? (
+          <EmptyState title="Không tìm thấy đơn phù hợp" description="Kiểm tra từ khóa hoặc đổi trạng thái." />
+        ) : (
+          <p>Chưa có đơn con cần theo dõi ở trang này.</p>
+        ))}
       {query.data?.items.map((shipment) => (
         <ShipmentRow
           key={shipment.id}
@@ -201,11 +224,18 @@ function ShipmentRow({
     (tracking?.dispatchStatus === 'CREATING' &&
       !!tracking.dispatchStartedAt &&
       observedAt - Date.parse(tracking.dispatchStartedAt) >= lookupDelayMs);
+  const recreationsLeft = ahamoveRecreationsLeft(shipment.history);
+  const recreationsExhausted =
+    isAhamove &&
+    shipment.status === 'READY' &&
+    tracking.dispatchStatus === 'FAILED' &&
+    recreationsLeft === 0;
   const canDispatch =
     isAhamove &&
     mode === 'AHAMOVE_STAGING' &&
     shipment.status === 'READY' &&
     (canPrepare || canOperate) &&
+    !recreationsExhausted &&
     (tracking.dispatchStatus === 'PENDING' || tracking.dispatchStatus === 'FAILED' || isLookup);
   const canFallback = canOperate && ahamoveFallbackOpen(shipment, observedAt);
   const attemptsExhausted = shipment.attemptCount >= maxDeliveryAttempts;
@@ -274,7 +304,7 @@ function ShipmentRow({
       <div className="mt-4 grid gap-5 border-t border-gray-100 pt-4 lg:grid-cols-2">
         <div className="space-y-3 text-sm">
           {isAhamove && <StatusBadge label="Ahamove Staging" tone="blue" />}
-          <p className="break-words">{shipmentTrackingLabel(tracking)}</p>
+          <p className="break-words">{shipmentTrackingLabel(tracking, shipment.history)}</p>
           <p>
             Người nhận {masterOrder.recipientName} · {masterOrder.phone}
           </p>
@@ -319,9 +349,15 @@ function ShipmentRow({
               {isLookup
                 ? 'Tra cứu vận đơn Ahamove'
                 : tracking.dispatchStatus === 'FAILED'
-                  ? 'Thử tạo lại vận đơn Ahamove'
+                  ? `Tạo lại vận đơn Ahamove${recreationsLeft === null ? '' : ` (còn ${recreationsLeft}/${maxAhamoveRecreations} lần)`}`
                   : 'Gửi vận đơn đến Ahamove'}
             </Button>
+          )}
+          {recreationsExhausted && !canFallback && (
+            <p className="rounded-lg bg-amber-50 p-3 text-amber-900">
+              Ahamove liên tục hủy vận đơn, đã hết {maxAhamoveRecreations} lần tạo lại. Admin hoặc
+              Staff sẽ chuyển đơn này sang cách giao khác.
+            </p>
           )}
           {canFallback && (
             <form
@@ -332,7 +368,11 @@ function ShipmentRow({
                 {shipment.status === 'DELIVERY_FAILED'
                   ? 'Ahamove báo giao thất bại. Có thể giao lại bằng trình mô phỏng.'
                   : tracking?.dispatchStatus === 'FAILED'
-                    ? 'Ahamove không tạo được vận đơn.'
+                    ? recreationsExhausted
+                      ? `Ahamove liên tục hủy vận đơn, đã hết ${maxAhamoveRecreations} lần tạo lại.`
+                      : ahamoveCancelled(tracking)
+                        ? 'Ahamove đã hủy vận đơn trước khi lấy hàng. Có thể tạo lại vận đơn ở trên.'
+                        : 'Ahamove không tạo được vận đơn.'
                     : 'Vận đơn Ahamove không có cập nhật mới quá 1 giờ.'}{' '}
                 Có thể chuyển đơn này sang giao mô phỏng. Thao tác được ghi là cập nhật ngoại lệ.
               </p>

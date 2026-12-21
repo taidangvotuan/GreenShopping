@@ -2,14 +2,15 @@ import { apiRequest } from '../../../shared/lib/api-client';
 import type { OwnedShop, Paged, Shop, ShopApprovalItem, ShopInput, ShopReviewResult, ShopStatus } from '../types';
 
 export const shopKeys = {
-  list: (page: number) => ['shops', 'list', page] as const,
+  list: (page: number, search: string) => ['shops', 'list', page, search] as const,
   detail: (id: string) => ['shops', 'detail', id] as const,
   owned: ['shops', 'mine'] as const,
   pending: (viewerId: string) => ['shops', 'pending', viewerId] as const,
 };
 
 export const shopApi = {
-  list: (page: number) => apiRequest<Paged<Shop>>('get', `/shops?page=${page}`),
+  list: (page: number, search: string) =>
+    apiRequest<Paged<Shop>>('get', `/shops?${new URLSearchParams({ page: String(page), ...(search && { search }) })}`),
   get: (id: string) => apiRequest<Shop>('get', `/shops/${encodeURIComponent(id)}`),
   mine: () => apiRequest<OwnedShop[]>('get', '/shops/mine'),
   register: (input: ShopInput) => apiRequest<Shop>('post', '/shops', input),
