@@ -35,6 +35,8 @@ export interface AhamoveWebhookEvent {
     | 'DELIVERED'
     | 'DELIVERY_FAILED';
   occurredAt?: Date;
+  /** Ahamove hủy vận đơn khi tài xế chưa lấy hàng: hàng còn ở shop, không phải một lần giao thất bại. */
+  cancelledBeforePickup?: true;
 }
 
 function occurredAt(
@@ -70,6 +72,7 @@ export function parseAhamoveWebhookEvent(
       ...event,
       status: 'DELIVERY_FAILED',
       occurredAt: occurredAt(order.cancel_time),
+      ...(!order.pickup_time && { cancelledBeforePickup: true as const }),
     };
   }
   if (

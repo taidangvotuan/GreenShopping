@@ -127,7 +127,7 @@ Kết quả này xác nhận 4 điều: đường hầm hoạt động, backend 
 ## 6. Giới hạn
 
 - Chỉ là môi trường **thử nghiệm**: không có tài xế thật, không thu tiền thật.
-- Webhook phụ thuộc vào máy đang chạy backend và ngrok. Tắt máy hoặc tắt ngrok thì Ahamove không gửi được callback. Có thể gửi lại callback từ nhật ký Ahamove, hoặc bấm **Tra cứu vận đơn Ahamove**.
+- Webhook phụ thuộc vào máy đang chạy backend và ngrok. Tắt máy hoặc tắt ngrok thì Ahamove không gửi được callback. Từ 21/12/2026, backend tự hỏi Ahamove trạng thái các vận đơn chưa giao xong mỗi 30 giây, nên GreenShopping không còn bắt buộc có webhook và ngrok (bộ kiểm thử tích hợp của Ahamove vẫn cần webhook trả 2xx); khi bật lại máy, trạng thái hiện tại được lấy bù.
 - Địa chỉ 2 cấp có thể chưa được Ahamove dò chính xác (cần thử thực tế).
 - Giao xanh (xe điện) vẫn là mô phỏng.
 

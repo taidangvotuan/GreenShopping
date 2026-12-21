@@ -281,4 +281,49 @@ describe('Ahamove Staging transport', () => {
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
+
+  it('reads a delivered order by carrier ID with the time of the completed drop-off', async () => {
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ token: 'unit.test.token' }),
+    );
+    fetchMock.mockResolvedValueOnce(
+      Response.json({
+        _id: '26ABCDEF',
+        status: 'COMPLETED',
+        complete_time: 1796542514,
+        path: [
+          { status: 'PICKED UP' },
+          {
+            status: 'COMPLETED',
+            tracking_number: REFERENCE,
+            complete_time: 1796542513,
+          },
+        ],
+      }),
+    );
+
+    await expect(adapter().getOrderEvent('26ABCDEF')).resolves.toEqual({
+      orderId: '26ABCDEF',
+      callbackId: '26ABCDEF',
+      trackingNumber: REFERENCE,
+      status: 'DELIVERED',
+      occurredAt: new Date(1796542513 * 1000),
+    });
+    expect(fetchMock.mock.calls[1][0]).toBe(`${ORIGIN}/v3/orders/26ABCDEF`);
+    expect(fetchMock.mock.calls[1][1]).toMatchObject({ method: 'GET' });
+  });
+
+  it.each([
+    ['another order', () => Response.json({ _id: 'OTHER', status: 'COMPLETED' })],
+    ['malformed status', () => Response.json({ _id: '26ABCDEF', status: 123 })],
+    ['a provider error', () => new Response('', { status: 503 })],
+  ])('rejects an order detail response with %s', async (_case, response) => {
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ token: 'unit.test.token' }),
+    );
+    fetchMock.mockResolvedValueOnce(response());
+    await expect(adapter().getOrderEvent('26ABCDEF')).rejects.toMatchObject({
+      outcome: 'UNKNOWN',
+    });
+  });
 });

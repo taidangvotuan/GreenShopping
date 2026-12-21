@@ -18,6 +18,9 @@ import {
   ShipmentTimeline,
   shipmentLabels,
   shipmentStatusLabel,
+  ahamoveCancelled,
+  ahamoveRecreationsLeft,
+  maxAhamoveRecreations,
   shipmentTrackingLabel,
   StatusBadge,
 } from '../../cart-order/components/order-status-timeline';
@@ -201,11 +204,18 @@ function ShipmentRow({
     (tracking?.dispatchStatus === 'CREATING' &&
       !!tracking.dispatchStartedAt &&
       observedAt - Date.parse(tracking.dispatchStartedAt) >= lookupDelayMs);
+  const recreationsLeft = ahamoveRecreationsLeft(shipment.history);
+  const recreationsExhausted =
+    isAhamove &&
+    shipment.status === 'READY' &&
+    tracking.dispatchStatus === 'FAILED' &&
+    recreationsLeft === 0;
   const canDispatch =
     isAhamove &&
     mode === 'AHAMOVE_STAGING' &&
     shipment.status === 'READY' &&
     (canPrepare || canOperate) &&
+    !recreationsExhausted &&
     (tracking.dispatchStatus === 'PENDING' || tracking.dispatchStatus === 'FAILED' || isLookup);
   const canFallback = canOperate && ahamoveFallbackOpen(shipment, observedAt);
   const attemptsExhausted = shipment.attemptCount >= maxDeliveryAttempts;
@@ -274,7 +284,7 @@ function ShipmentRow({
       <div className="mt-4 grid gap-5 border-t border-gray-100 pt-4 lg:grid-cols-2">
         <div className="space-y-3 text-sm">
           {isAhamove && <StatusBadge label="Ahamove Staging" tone="blue" />}
-          <p className="break-words">{shipmentTrackingLabel(tracking)}</p>
+          <p className="break-words">{shipmentTrackingLabel(tracking, shipment.history)}</p>
           <p>
             Người nhận {masterOrder.recipientName} · {masterOrder.phone}
           </p>
@@ -319,9 +329,15 @@ function ShipmentRow({
               {isLookup
                 ? 'Tra cứu vận đơn Ahamove'
                 : tracking.dispatchStatus === 'FAILED'
-                  ? 'Thử tạo lại vận đơn Ahamove'
+                  ? `Tạo lại vận đơn Ahamove${recreationsLeft === null ? '' : ` (còn ${recreationsLeft}/${maxAhamoveRecreations} lần)`}`
                   : 'Gửi vận đơn đến Ahamove'}
             </Button>
+          )}
+          {recreationsExhausted && !canFallback && (
+            <p className="rounded-lg bg-amber-50 p-3 text-amber-900">
+              Ahamove liên tục hủy vận đơn, đã hết {maxAhamoveRecreations} lần tạo lại. Admin hoặc
+              Staff sẽ chuyển đơn này sang cách giao khác.
+            </p>
           )}
           {canFallback && (
             <form
@@ -332,7 +348,11 @@ function ShipmentRow({
                 {shipment.status === 'DELIVERY_FAILED'
                   ? 'Ahamove báo giao thất bại. Có thể giao lại bằng trình mô phỏng.'
                   : tracking?.dispatchStatus === 'FAILED'
-                    ? 'Ahamove không tạo được vận đơn.'
+                    ? recreationsExhausted
+                      ? `Ahamove liên tục hủy vận đơn, đã hết ${maxAhamoveRecreations} lần tạo lại.`
+                      : ahamoveCancelled(tracking)
+                        ? 'Ahamove đã hủy vận đơn trước khi lấy hàng. Có thể tạo lại vận đơn ở trên.'
+                        : 'Ahamove không tạo được vận đơn.'
                     : 'Vận đơn Ahamove không có cập nhật mới quá 1 giờ.'}{' '}
                 Có thể chuyển đơn này sang giao mô phỏng. Thao tác được ghi là cập nhật ngoại lệ.
               </p>

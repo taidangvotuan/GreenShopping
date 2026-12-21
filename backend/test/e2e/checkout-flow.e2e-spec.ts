@@ -13,6 +13,7 @@ import { setupApp } from '../../src/common/config/app-setup';
 import { DomainEvent, type SubOrderCancelledEvent } from '../../src/common/events/domain-events';
 import { hashPassword } from '../../src/common/utils/password.util';
 import { allocateSpentPoints } from '../../src/modules/green-coins/points/green-point-rules.service';
+import { AhamoveStatusScheduler } from '../../src/modules/shipment-carbon/shipments/ahamove-status.scheduler';
 import { VnpaySandboxAdapter } from '../../src/modules/payment-refund/payments/vnpay-sandbox.adapter';
 import {
   AhamoveStagingAdapter,
@@ -29,6 +30,7 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
     enabled: false,
     createOrder: jest.fn<AhamoveStagingAdapter['createOrder']>(),
     findOrderByTrackingNumber: jest.fn<AhamoveStagingAdapter['findOrderByTrackingNumber']>(),
+    getOrderEvent: jest.fn<AhamoveStagingAdapter['getOrderEvent']>(),
   };
   const vnpayTmnCode = 'DEMO2E2E';
   const vnpaySecret = 'local-vnpay-e2e-signing-key';
@@ -1082,6 +1084,7 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
       app.get(ConfigService).set('AHAMOVE_STAGING_ENABLED', false);
       adapter.createOrder.mockReset();
       adapter.findOrderByTrackingNumber.mockReset();
+      adapter.getOrderEvent.mockReset();
     });
 
     async function placeOrder() {
@@ -1149,6 +1152,42 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
         masterOrderId: orderId, hasStagingShipment: true,
       }));
       await api('post', `/payments/${orderId}/reconcile-cod`, admin).expect(409);
+    });
+
+    it('không có webhook vẫn tự lấy trạng thái từ Ahamove, hỏi lại không ghi trùng lịch sử', async () => {
+      const { buyer, orderId, subOrderId } = await placeOrder();
+      const carrierId = `AHH${run.replace(/-/g, '').toUpperCase()}`;
+      adapter.createOrder.mockResolvedValueOnce({
+        orderId: carrierId, trackingNumber: subOrderId, trackingUrl: null,
+      });
+      await api('patch', `/shipments/${subOrderId}/status`, seller)
+        .send({ expectedStatus: 'PROCESSING', status: 'READY' })
+        .expect(200);
+
+      const sync = async (status: 'READY' | 'IN_TRANSIT' | 'DELIVERED', secondsAgo: number) => {
+        const occurredAt = new Date(Date.now() - secondsAgo * 1000);
+        adapter.getOrderEvent.mockImplementation(async (id) =>
+          id === carrierId ? { orderId: id, callbackId: id, trackingNumber: subOrderId, status, occurredAt } : undefined,
+        );
+        await app.get(AhamoveStatusScheduler).sync();
+        return (await db.subOrder.findUniqueOrThrow({ where: { id: subOrderId } })).status;
+      };
+      expect(await sync('READY', 40)).toBe('READY');
+      expect(await sync('IN_TRANSIT', 30)).toBe('IN_TRANSIT');
+      expect(await sync('IN_TRANSIT', 30)).toBe('IN_TRANSIT');
+      expect(await sync('DELIVERED', 10)).toBe('DELIVERED');
+
+      const history = await db.orderStatusEvent.findMany({
+        where: { subOrderId, source: 'AHAMOVE' }, orderBy: { id: 'asc' },
+      });
+      expect(history.map(({ status }) => status)).toEqual(['IN_TRANSIT', 'DELIVERED']);
+      const detail = await api('get', `/orders/${orderId}`, buyer.token).expect(200);
+      expect(detail.body.data.status).toBe('COMPLETED');
+
+      // Đã giao xong → không hỏi Ahamove nữa
+      adapter.getOrderEvent.mockClear();
+      await app.get(AhamoveStatusScheduler).sync();
+      expect(adapter.getOrderEvent).not.toHaveBeenCalledWith(carrierId);
     });
 
     it('sau kết quả tạo không rõ chỉ tra cứu theo mã đối chiếu, kể cả khi chưa tìm thấy', async () => {
@@ -1293,6 +1332,113 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
       expect(payment.status).toBe('PENDING_MANUAL_RECONCILIATION');
     });
 
+    it('Ahamove hủy trước khi lấy hàng: giữ READY, không mất lượt, tạo lại được và bỏ qua tin của vận đơn cũ', async () => {
+      const { buyer, orderId, subOrderId } = await placeOrder();
+      const code = run.replace(/-/g, '').toUpperCase();
+      const [first, second] = [`AHI${code}`, `AHJ${code}`];
+      const now = Math.floor(Date.now() / 1000) - 120;
+      const read = async () => (await api('get', `/orders/${orderId}`, buyer.token).expect(200)).body.data.subOrders[0];
+      const cancelled = {
+        _id: first, status: 'CANCELLED', cancel_time: now + 20, path: [{}, { tracking_number: subOrderId }],
+      };
+      adapter.createOrder.mockResolvedValueOnce({
+        orderId: first, trackingNumber: subOrderId, trackingUrl: null,
+      });
+      await api('patch', `/shipments/${subOrderId}/status`, seller)
+        .send({ expectedStatus: 'PROCESSING', status: 'READY' })
+        .expect(200);
+      await sendCallback({ _id: first, status: 'ACCEPTED', accept_time: now + 10 }).expect(200);
+      await sendCallback(cancelled).expect(200);
+      await sendCallback(cancelled).expect(200);
+
+      const waiting = await read();
+      expect(waiting).toMatchObject({
+        status: 'READY',
+        attemptCount: 0,
+        shipment: { provider: 'AHAMOVE_STAGING', trackingCode: null, dispatchStatus: 'FAILED', dispatchStartedAt: null },
+      });
+      expect(waiting.history.filter(({ source }: { source: string }) => source === 'AHAMOVE')).toEqual([
+        expect.objectContaining({ status: 'READY', note: expect.stringContaining(first) }),
+      ]);
+
+      // Tin muộn của vận đơn cũ đến đúng lúc đang tạo lại → không được gắn mã cũ
+      adapter.createOrder.mockImplementationOnce(async ({ partnerOrderId }) => {
+        await sendCallback({ ...cancelled, status: 'ACCEPTED', accept_time: now + 10 }).expect(200);
+        await sendCallback(cancelled).expect(200);
+        return { orderId: second, trackingNumber: partnerOrderId, trackingUrl: null };
+      });
+      const recreated = await api('post', `/shipments/${subOrderId}/dispatch`, seller).expect(200);
+      expect(adapter.createOrder.mock.calls).toEqual([
+        [{ partnerOrderId: subOrderId }], [{ partnerOrderId: `${subOrderId}-2` }],
+      ]);
+      expect(recreated.body.data).toMatchObject({
+        status: 'READY', shipment: { trackingCode: second, dispatchStatus: 'CREATED' },
+      });
+
+      await sendCallback(cancelled).expect(200);
+      await sendCallback({
+        _id: second, status: 'IN PROCESS', pickup_time: now + 60,
+        path: [{}, { tracking_number: `${subOrderId}-2` }],
+      }).expect(200);
+      expect(await read()).toMatchObject({ status: 'IN_TRANSIT', attemptCount: 0, shipment: { trackingCode: second } });
+    });
+
+    it('chỉ tạo lại được 3 lần khi Ahamove liên tục hủy; tạo vận đơn lỗi không mất lượt; hết lượt thì chuyển giao mô phỏng', async () => {
+      const { subOrderId } = await placeOrder();
+      const code = run.replace(/-/g, '').toUpperCase();
+      const now = Math.floor(Date.now() / 1000) - 120;
+      const references = [subOrderId, `${subOrderId}-2`, `${subOrderId}-3`, `${subOrderId}-4`];
+      const dispatch = () => api('post', `/shipments/${subOrderId}/dispatch`, seller);
+
+      for (const [index, reference] of references.entries()) {
+        const carrierId = `AHK${index}${code}`;
+        adapter.createOrder.mockResolvedValueOnce({
+          orderId: carrierId, trackingNumber: reference, trackingUrl: null,
+        });
+        const created = index
+          ? await dispatch().expect(200)
+          : await api('patch', `/shipments/${subOrderId}/status`, seller)
+              .send({ expectedStatus: 'PROCESSING', status: 'READY' })
+              .expect(200);
+        expect(created.body.data.shipment).toMatchObject({ trackingCode: carrierId, dispatchStatus: 'CREATED' });
+        await sendCallback({
+          _id: carrierId, status: 'CANCELLED', cancel_time: now + index, path: [{}, { tracking_number: reference }],
+        }).expect(200);
+        if (index === 2) {
+          // Còn 1 lượt: Ahamove từ chối tạo vận đơn thì không mất lượt, bấm lại vẫn được
+          adapter.createOrder.mockRejectedValueOnce(new AhamoveStagingError('NOT_CREATED', 'Từ chối'));
+          expect((await dispatch().expect(200)).body.data.shipment.dispatchStatus).toBe('FAILED');
+        }
+      }
+
+      const calls = adapter.createOrder.mock.calls.length;
+      expect((await dispatch().expect(409)).body.message).toContain('hết 3 lần tạo lại');
+      await api('post', `/shipments/${subOrderId}/dispatch`, staff).expect(409);
+      expect(adapter.createOrder).toHaveBeenCalledTimes(calls);
+
+      const waiting = await db.subOrder.findUniqueOrThrow({
+        where: { id: subOrderId }, include: { shipment: true, history: { orderBy: { id: 'asc' } } },
+      });
+      expect(waiting).toMatchObject({
+        status: 'READY', attemptCount: 0, shipment: { trackingCode: null, dispatchStatus: 'FAILED' },
+      });
+      expect(waiting.history.filter(({ source }) => source === 'AHAMOVE').map(({ note }) => note?.split('lấy hàng, ')[1]))
+        .toEqual([
+          'chờ tạo lại vận đơn (còn 3/3 lần).',
+          'chờ tạo lại vận đơn (còn 2/3 lần).',
+          'chờ tạo lại vận đơn (còn 1/3 lần).',
+          'đã hết 3 lần tạo lại, chờ điều phối chuyển cách giao.',
+        ]);
+
+      const moved = await api('post', `/shipments/${subOrderId}/fallback-simulation`, staff)
+        .send({ note: 'Ahamove hủy liên tục' })
+        .expect(200);
+      expect(moved.body.data).toMatchObject({ status: 'READY', shipment: { provider: 'SIMULATION' } });
+      await api('patch', `/shipments/${subOrderId}/status`, staff)
+        .send({ expectedStatus: 'READY', status: 'IN_TRANSIT' })
+        .expect(200);
+    });
+
     it('Ahamove báo giao thất bại thì được chuyển ngay sang giao mô phỏng để giao lại', async () => {
       const { buyer, orderId, subOrderId } = await placeOrder();
       const carrierId = `AHF${run.replace(/-/g, '').toUpperCase()}`;
@@ -1304,7 +1450,9 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
         .send({ expectedStatus: 'PROCESSING', status: 'READY' })
         .expect(200);
       await sendCallback({
-        _id: carrierId, status: 'CANCELLED', cancel_time: Math.floor(Date.now() / 1000),
+        // Tài xế đã lấy hàng rồi mới hủy → là một lần giao thất bại
+        _id: carrierId, status: 'CANCELLED',
+        pickup_time: Math.floor(Date.now() / 1000) - 60, cancel_time: Math.floor(Date.now() / 1000),
       }).expect(200);
       expect((await api('get', `/orders/${orderId}`, buyer.token).expect(200)).body.data.status)
         .toBe('DELIVERY_ISSUE');

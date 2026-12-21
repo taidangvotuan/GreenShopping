@@ -25,7 +25,14 @@ import {
   cancelSubOrderInTransaction,
   lockCancellationUsers,
 } from '../../cart-order/sub-orders/sub-orders.service';
-import { AhamoveDispatchService } from './ahamove-dispatch.service';
+import {
+  AhamoveDispatchService,
+  ahamoveRecreationsLeft,
+  ahamoveReference,
+  carrierCancelled,
+  countCarrierCancellations,
+  MAX_AHAMOVE_RECREATIONS,
+} from './ahamove-dispatch.service';
 import type { AhamoveWebhookEvent } from './ahamove-webhook-event';
 import type { UpdateShipmentStatusDto } from './dto/update-shipment-status.dto';
 
@@ -67,7 +74,8 @@ const ahamoveTransitions: Partial<Record<SubOrderStatus, readonly SubOrderStatus
   IN_TRANSIT: ['OUT_FOR_DELIVERY', 'DELIVERED', 'DELIVERY_FAILED'],
   OUT_FOR_DELIVERY: ['DELIVERED', 'DELIVERY_FAILED'],
 };
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Mã đối chiếu: mã đơn con, kèm hậu tố -2, -3… khi vận đơn được tạo lại (ahamoveReference). */
+const referencePattern = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:-\d+)?$/i;
 
 /** Vận đơn Ahamove không có cập nhật trạng thái lâu hơn mốc này được phép chuyển sang giao mô phỏng. */
 export const AHAMOVE_FALLBACK_AFTER_MS = 60 * 60 * 1000;
@@ -277,6 +285,14 @@ export class ShipmentsService {
     }
     if (order.shipment.dispatchStatus === 'CREATED') return order;
     if (order.status !== 'READY') throw new ConflictException('Đơn con chưa sẵn sàng giao hàng.');
+    // Chỉ chặn lần tạo mới; vận đơn đang tạo dở (CREATING/UNKNOWN) vẫn tra cứu được.
+    const cancellations = countCarrierCancellations(order.history);
+    if (order.shipment.dispatchStatus === 'FAILED' && !ahamoveRecreationsLeft(cancellations)) {
+      throw new ConflictException(
+        `Ahamove đã hủy vận đơn ${cancellations} lần, hết ${MAX_AHAMOVE_RECREATIONS} lần tạo lại. ` +
+          'Admin hoặc Staff cần chuyển đơn sang giao mô phỏng.',
+      );
+    }
     const event = await this.ahamove.dispatch(id);
     if (event) await this.applyAhamoveStatus(event);
     return this.detail(this.db, id);
@@ -381,11 +397,12 @@ export class ShipmentsService {
       subOrder: { select: { id: true, masterOrderId: true, masterOrder: { select: { userId: true } } } },
     } as const;
     let target = await this.db.shipment.findFirst({ where: byTracking, select });
-    if (!target && reference && uuid.test(reference)) {
+    const referencedSubOrderId = reference && referencePattern.exec(reference)?.[1];
+    if (!target && referencedSubOrderId) {
       // A webhook may arrive before the create-order response. Only bind an in-flight request.
       target = await this.db.shipment.findFirst({
         where: {
-          provider: 'AHAMOVE_STAGING', subOrderId: reference,
+          provider: 'AHAMOVE_STAGING', subOrderId: referencedSubOrderId,
           OR: [
             { trackingCode: event.orderId },
             { trackingCode: null, dispatchStatus: { in: ['CREATING', 'UNKNOWN'] } },
@@ -409,6 +426,8 @@ export class ShipmentsService {
       });
       if (!shipment) return;
       if (!shipment.trackingCode) {
+        // Tin đến muộn của vận đơn đã hủy mang mã đối chiếu cũ → không gắn vào vận đơn đang tạo lại.
+        if (reference !== (await ahamoveReference(db, subOrder.id))) return;
         await db.shipment.updateMany({
           where: { id, trackingCode: null, dispatchStatus: { in: ['CREATING', 'UNKNOWN'] } },
           data: { trackingCode: event.orderId, dispatchStatus: 'CREATED' },
@@ -418,6 +437,31 @@ export class ShipmentsService {
       } else if (shipment.trackingCode !== event.orderId) return;
 
       if (event.occurredAt && shipment.providerStatusAt && event.occurredAt < shipment.providerStatusAt) return;
+      if (event.cancelledBeforePickup && shipment.subOrder.status === 'READY') {
+        // Hàng chưa rời shop: giữ READY, không tính lượt giao thất bại. FAILED + chưa có mã → dispatch() tạo lại được;
+        // dispatchStartedAt = null phân biệt "Ahamove hủy" với "tạo vận đơn lỗi" trên giao diện.
+        const recreationsLeft = ahamoveRecreationsLeft(
+          1 + (await db.orderStatusEvent.count({ where: { subOrderId: subOrder.id, ...carrierCancelled } })),
+        );
+        const next = recreationsLeft
+          ? `chờ tạo lại vận đơn (còn ${recreationsLeft}/${MAX_AHAMOVE_RECREATIONS} lần)`
+          : `đã hết ${MAX_AHAMOVE_RECREATIONS} lần tạo lại, chờ điều phối chuyển cách giao`;
+        await db.subOrder.update({
+          where: { id: subOrder.id },
+          data: {
+            history: {
+              create: {
+                ...carrierCancelled,
+                note: `Ahamove đã hủy vận đơn ${event.orderId} trước khi lấy hàng, ${next}.`,
+              },
+            },
+            shipment: {
+              update: { trackingCode: null, dispatchStatus: 'FAILED', dispatchStartedAt: null, providerStatusAt: null },
+            },
+          },
+        });
+        return;
+      }
       if (!ahamoveTransitions[shipment.subOrder.status]?.includes(event.status)) {
         // GS-07: tin mới của hãng giữ nguyên trạng thái nội bộ (vd. đang READY, Ahamove báo ACCEPTED) vẫn là
         // tiến độ → ghi mốc để không chuyển sang giao mô phỏng quá sớm. Tin trùng hoặc cũ (mốc không mới hơn) bỏ qua.

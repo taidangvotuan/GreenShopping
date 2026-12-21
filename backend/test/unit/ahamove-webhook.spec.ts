@@ -71,6 +71,20 @@ describe('Ahamove Staging v3 callbacks', () => {
     });
   });
 
+  it('marks a cancellation as before pickup only when nothing was picked up', () => {
+    const body = { _id: orderId, status: 'CANCELLED', cancel_time: 1_775_000_009 };
+    expect(parseAhamoveWebhookEvent(body)).toEqual({
+      orderId,
+      callbackId: orderId,
+      status: 'DELIVERY_FAILED',
+      occurredAt: new Date(1_775_000_009_000),
+      cancelledBeforePickup: true,
+    });
+    expect(
+      parseAhamoveWebhookEvent({ ...body, pickup_time: 1_775_000_006 }),
+    ).not.toHaveProperty('cancelledBeforePickup');
+  });
+
   it('does not interpret order completion as drop-off success', () => {
     const body = { _id: orderId, status: 'COMPLETED' };
     expect(parseAhamoveWebhookEvent(body)).toBeUndefined();

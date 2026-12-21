@@ -145,11 +145,35 @@ const dispatchLabels = {
   UNKNOWN: 'Chưa xác minh được kết quả tạo vận đơn thử',
 };
 
-export function shipmentTrackingLabel(shipment: ShipmentTracking | null) {
+/** Ahamove hủy trước khi lấy hàng: backend gỡ mã vận đơn và xóa mốc gửi, khác với lần tạo vận đơn bị lỗi. */
+export function ahamoveCancelled(shipment: Pick<ShipmentTracking, 'dispatchStatus' | 'dispatchStartedAt'>) {
+  return shipment.dispatchStatus === 'FAILED' && !shipment.dispatchStartedAt;
+}
+
+/** Khớp MAX_AHAMOVE_RECREATIONS ở backend (ahamove-dispatch.service.ts). */
+export const maxAhamoveRecreations = 3;
+
+/** Số lần còn được tạo lại vận đơn sau khi Ahamove hủy trước lúc lấy hàng; null khi Ahamove chưa hủy lần nào. */
+export function ahamoveRecreationsLeft(history: Pick<ShipmentEvent, 'source' | 'status'>[]) {
+  const cancellations = history.filter(
+    ({ source, status }) => source === 'AHAMOVE' && status === 'READY',
+  ).length;
+  return cancellations ? Math.max(0, maxAhamoveRecreations + 1 - cancellations) : null;
+}
+
+export function shipmentTrackingLabel(
+  shipment: ShipmentTracking | null,
+  history: Pick<ShipmentEvent, 'source' | 'status'>[],
+) {
   if (shipment?.trackingCode) {
     return shipment.provider === 'AHAMOVE_STAGING'
       ? `Mã vận đơn Ahamove Staging ${shipment.trackingCode}`
       : `Mã theo dõi ${shipment.trackingCode}`;
+  }
+  if (shipment && ahamoveCancelled(shipment)) {
+    return ahamoveRecreationsLeft(history) === 0
+      ? 'Ahamove đã hủy vận đơn thử, chờ chuyển cách giao'
+      : 'Ahamove đã hủy vận đơn thử, chờ tạo lại';
   }
   return shipment?.dispatchStatus ? dispatchLabels[shipment.dispatchStatus] : 'Chưa tạo vận đơn';
 }

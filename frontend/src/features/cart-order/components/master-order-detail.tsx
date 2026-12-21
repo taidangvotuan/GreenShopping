@@ -145,7 +145,7 @@ export function MasterOrderDetail({ id, view = 'buyer' }: { id: string; view?: '
                   <span className="min-w-0 break-words">
                     {subOrder.status === 'CANCELLED' && !subOrder.shipment
                       ? 'Đơn con đã hủy'
-                      : shipmentTrackingLabel(subOrder.shipment)}
+                      : shipmentTrackingLabel(subOrder.shipment, subOrder.history)}
                   </span>
                 </p>
                 {subOrder.packagingOption ? (
