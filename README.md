@@ -73,7 +73,7 @@ npm run dev -w frontend
    ```
 
 3. Áp dụng migration mới và khởi động lại backend. Chọn **VNPAY Sandbox** cho đơn từ 5.000 ₫ đến 1.000.000.000 ₫, rồi dùng [thẻ kiểm thử VNPAY](https://sandbox.vnpayment.vn/apis/docs/gioi-thieu/) trên trang thanh toán.
-4. Khi trình duyệt quay về cổng `3001`, backend kiểm tra chữ ký và số tiền trước khi ghi nhận giao dịch. Thanh toán thành công sẽ đưa bạn thẳng về **trang chủ GreenShopping** tại `http://localhost:3000/`. Nếu hủy, thất bại hoặc đang chờ xác nhận, bạn vẫn xem được trang kết quả của đơn.
+4. Khi trình duyệt quay về cổng `3001`, backend kiểm tra chữ ký và số tiền trước khi ghi nhận giao dịch. Thành công, hủy, thất bại hay đang chờ xác nhận, bạn đều được đưa về **trang kết quả của đơn** (`/checkout/result`).
 
 Nếu muốn nhận xác nhận cả khi khách đóng trình duyệt trước khi quay về, hãy đăng ký địa chỉ IPN qua HTTPS công khai với đường dẫn `/api/payments/vnpay/ipn` trong tài khoản Merchant test. Return và IPN đến theo thứ tự nào cũng chỉ ghi nhận một lần. Tham số sai chữ ký không làm thay đổi đơn hàng.
 
