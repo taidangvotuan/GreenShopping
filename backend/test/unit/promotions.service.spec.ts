@@ -1,5 +1,11 @@
 import { Prisma, type Promotion } from '../../src/generated/prisma/client';
-import { evaluatePromotion } from '../../src/modules/promotion/promotions/promotions.service';
+import type { PaymentsService } from '../../src/modules/payment-refund/payments/payments.service';
+import type { CreatePromotionDto } from '../../src/modules/promotion/promotions/dto/create-promotion.dto';
+import {
+  evaluatePromotion,
+  PromotionsService,
+} from '../../src/modules/promotion/promotions/promotions.service';
+import type { PrismaService } from '../../src/prisma/prisma.service';
 
 const now = new Date('2026-12-13T00:00:00Z');
 const promotion: Promotion = {
@@ -18,6 +24,7 @@ const promotion: Promotion = {
   eligibility: 'ALL',
   perUserLimit: 1,
   minReferrals: 1,
+  activatedAt: null,
 };
 const account = { hasOrder: false, qualifiedReferrals: 0, usedCount: 0 };
 
@@ -113,5 +120,58 @@ describe('evaluatePromotion', () => {
     const inactive = { ...offer, promotion: { ...promotion, active: false } };
     expect(evaluatePromotion(inactive, 100_000, now).error).toContain('ngừng');
     expect(evaluatePromotion(offer, 100_000, promotion.endsAt).error).toContain('hết hạn');
+  });
+});
+
+describe('PromotionsService.save: activated_at (R-06)', () => {
+  const input = (active = true): CreatePromotionDto => ({
+    code: 'green',
+    name: 'Giảm 20.000đ',
+    type: 'FIXED',
+    value: 20_000,
+    minSubtotal: 100_000,
+    startsAt: '2026-12-01T00:00:00+07:00',
+    endsAt: '2027-01-01T00:00:00+07:00',
+    active,
+  });
+
+  function setup() {
+    const tx = {
+      promotion: {
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        update: jest.fn().mockResolvedValue(promotion),
+      },
+    };
+    const db = {
+      promotion: { create: jest.fn().mockResolvedValue(promotion) },
+      $transaction: jest.fn((run: (client: typeof tx) => unknown) => run(tx)),
+    };
+    const service = new PromotionsService(db as unknown as PrismaService, {} as PaymentsService);
+    return { db, tx, service };
+  }
+
+  it('lưu voucher đang bật: chỉ ghi activated_at nếu dòng đang tắt, rồi mới cập nhật', async () => {
+    const { tx, service } = setup();
+    await service.save(input(), 'promo');
+    expect(tx.promotion.updateMany).toHaveBeenCalledWith({
+      where: { id: 'promo', active: false },
+      data: { activatedAt: expect.any(Date) },
+    });
+    expect(tx.promotion.updateMany.mock.invocationCallOrder[0]).toBeLessThan(
+      tx.promotion.update.mock.invocationCallOrder[0],
+    );
+    expect(tx.promotion.update).toHaveBeenCalledWith({
+      where: { id: 'promo' },
+      data: expect.objectContaining({ active: true, code: 'GREEN' }),
+    });
+    expect(tx.promotion.update.mock.calls[0][0].data).not.toHaveProperty('activatedAt');
+  });
+
+  it('tắt voucher hoặc tạo voucher mới không ghi activated_at', async () => {
+    const { db, tx, service } = setup();
+    await service.save(input(false), 'promo');
+    expect(tx.promotion.updateMany).not.toHaveBeenCalled();
+    await service.save(input());
+    expect(db.promotion.create.mock.calls[0][0].data).not.toHaveProperty('activatedAt');
   });
 });

@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-request.interface';
-import type { PaymentStatus, Prisma, SubOrderStatus } from '../../generated/prisma/client';
+import type { PaymentStatus, Prisma, Promotion, SubOrderStatus } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { accountPromotions, eligibilityError } from '../promotion/promotions/promotions.service';
 import {
@@ -72,6 +72,26 @@ function carrierCancellation(event: StatusEvent, whenExhausted: string) {
 }
 
 const reasonOf = ({ note }: StatusEvent) => (note ? `. Lý do: ${note}` : '');
+
+/**
+ * R-06: mốc báo một voucher là lúc khách bắt đầu dùng được nó, muộn nhất trong: lúc Admin tạo, lúc bắt đầu,
+ * lúc Admin bật lại (activated_at) và, với voucher REFERRER, lúc lời mời thứ min_referrals đủ điều kiện
+ * (xếp qualified_at tăng dần; lời mời đủ điều kiện sau đó không dời mốc). qualified_at NULL coi như rất cũ.
+ */
+export function promotionNoticeAt(
+  promotion: Pick<Promotion, 'createdAt' | 'startsAt' | 'activatedAt' | 'eligibility' | 'minReferrals'>,
+  qualifiedAt: readonly (Date | null)[],
+): Date {
+  const times = [promotion.createdAt.getTime(), promotion.startsAt.getTime()];
+  if (promotion.activatedAt) times.push(promotion.activatedAt.getTime());
+  if (promotion.eligibility === 'REFERRER') {
+    const reached = qualifiedAt
+      .map((at) => at?.getTime() ?? Number.NEGATIVE_INFINITY)
+      .toSorted((a, b) => a - b)[Math.max(promotion.minReferrals, 1) - 1];
+    if (reached !== undefined) times.push(reached);
+  }
+  return new Date(Math.max(...times));
+}
 
 /**
  * Chuông thông báo. Nội dung dựng từ các bảng lịch sử đã ghi cùng transaction với nghiệp vụ
@@ -283,8 +303,17 @@ export class NotificationsService {
 
   private async promotions(userId: string, now: Date): Promise<Entry[]> {
     const oldest = now.getTime() - WINDOW_MS;
-    return (await accountPromotions(this.db, userId)).flatMap(({ promotion, account }) => {
-      const createdAt = promotion.createdAt > promotion.startsAt ? promotion.createdAt : promotion.startsAt;
+    const offers = await accountPromotions(this.db, userId);
+    const qualifiedAt = offers.some(({ promotion }) => promotion.eligibility === 'REFERRER')
+      ? (
+          await this.db.referral.findMany({
+            where: { inviterId: userId, status: 'QUALIFIED' },
+            select: { qualifiedAt: true },
+          })
+        ).map((referral) => referral.qualifiedAt)
+      : [];
+    return offers.flatMap(({ promotion, account }) => {
+      const createdAt = promotionNoticeAt(promotion, qualifiedAt);
       if (createdAt.getTime() < oldest || eligibilityError(promotion, account)) return [];
       return {
         id: `promotion:${promotion.id}`,
