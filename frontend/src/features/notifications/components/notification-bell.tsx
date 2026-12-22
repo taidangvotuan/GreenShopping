@@ -18,6 +18,8 @@ const typeLabels: Record<AppNotification['type'], string> = {
   ORDER: 'Đơn hàng',
   DELIVERY: 'Giao hàng',
   PROMOTION: 'Khuyến mãi',
+  GREEN_COINS: 'Green Coins',
+  GREEN_DOSSIER: 'Hồ sơ xanh',
 };
 
 export function NotificationBell() {

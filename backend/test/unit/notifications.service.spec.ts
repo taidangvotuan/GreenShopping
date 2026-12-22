@@ -4,6 +4,7 @@ import {
   NotificationsService,
   promotionNoticeAt,
 } from '../../src/modules/notifications/notifications.service';
+import type { GreenAlert, GreenDossierService } from '../../src/modules/shop-product/certifications/green-dossier.service';
 import type { PrismaService } from '../../src/prisma/prisma.service';
 
 const USER_ID = '7d4f6f0e-2a59-4a8e-9a43-0b6f3f6b1c11';
@@ -81,7 +82,7 @@ describe('NotificationsService.list: khuyến mãi (R-06)', () => {
         findMany: jest.fn().mockResolvedValue(qualifiedAt.map((date) => ({ qualifiedAt: date }))),
       },
     };
-    const service = new NotificationsService(db as unknown as PrismaService);
+    const service = new NotificationsService(db as unknown as PrismaService, {} as GreenDossierService);
     const promotionItem = async () =>
       (await service.list({ userId: USER_ID, roles: ['CUSTOMER'] } as never, now)).items.find(
         (item) => item.type === 'PROMOTION',
@@ -110,5 +111,94 @@ describe('NotificationsService.list: khuyến mãi (R-06)', () => {
     const { db, promotionItem } = setup([promotion], []);
     expect(await promotionItem()).toMatchObject({ createdAt: at('01T00:00:00'), unread: false });
     expect(db.referral.findMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('NotificationsService.list: Green Coins và hồ sơ xanh (X-01)', () => {
+  const emptyDb = () => ({
+    notificationState: { findUnique: jest.fn().mockResolvedValue(null) },
+    paymentEvent: { findMany: jest.fn().mockResolvedValue([]) },
+    masterOrder: { findMany: jest.fn().mockResolvedValue([]) },
+    refund: { findMany: jest.fn().mockResolvedValue([]) },
+    orderStatusEvent: { findMany: jest.fn().mockResolvedValue([]) },
+    promotion: { findMany: jest.fn().mockResolvedValue([]) },
+    greenPointTransaction: { findMany: jest.fn().mockResolvedValue([]) },
+    productGreenEvidence: { findMany: jest.fn().mockResolvedValue([]) },
+    greenClaim: { findMany: jest.fn().mockResolvedValue([]) },
+  });
+  const ORDER_ID = '2c3d4e5f-6a7b-4c8d-9e0f-1a2b3c4d5e6f';
+
+  it('khách: tin cộng điểm ghi đúng số điểm và mã đơn, tin hoàn điểm kèm lý do; chỉ đọc EARN và REFUND', async () => {
+    const db = emptyDb();
+    db.greenPointTransaction.findMany.mockResolvedValue([
+      { id: 't2', type: 'REFUND', points: 50, masterOrderId: ORDER_ID, note: 'Hoàn điểm đã dùng cho đơn con bị hủy', createdAt: at('21T00:00:00') },
+      { id: 't1', type: 'EARN', points: 1250, masterOrderId: ORDER_ID, note: 'Quy tắc v1', createdAt: at('20T00:00:00') },
+    ]);
+    const service = new NotificationsService(db as unknown as PrismaService, {} as GreenDossierService);
+    const { items } = await service.list({ userId: USER_ID, roles: ['CUSTOMER'] } as never, now);
+    expect(items.map(({ type, title, message, href }) => ({ type, title, message, href }))).toEqual([
+      { type: 'GREEN_COINS', title: 'Đã hoàn Green Coins', message: '+50 Green Coins · GS-2C3D4E5F · Hoàn điểm đã dùng cho đơn con bị hủy', href: '/account/green-coins' },
+      { type: 'GREEN_COINS', title: 'Bạn được cộng Green Coins', message: '+1.250 Green Coins · GS-2C3D4E5F', href: '/account/green-coins' },
+    ]);
+    expect(db.greenPointTransaction.findMany.mock.calls[0][0].where).toMatchObject({
+      account: { userId: USER_ID },
+      type: { in: ['EARN', 'REFUND'] },
+    });
+  });
+
+  it('người bán: hạn hồ sơ lấy mốc từ ngày hết hạn, bỏ tin quá 30 ngày và các cảnh báo không phải về hạn', async () => {
+    const alert = (overrides: Partial<GreenAlert>): GreenAlert => ({
+      productId: 'p1', productName: 'Túi vải', shopName: 'Shop', type: 'EXPIRING_SOON', itemType: 'CERTIFICATION',
+      itemId: 'c1', title: 'Chứng nhận FSC', note: null, date: '2027-01-05', ...overrides,
+    });
+    const dossiers = {
+      alerts: jest.fn().mockResolvedValue([
+        alert({}),
+        alert({ type: 'EXPIRED', itemType: 'EVIDENCE', itemId: 'e1', title: 'Minh chứng tiêu chí Tái chế', date: '2026-12-20' }),
+        alert({ type: 'EXPIRED', itemId: 'c-old', date: '2026-11-01' }),
+        alert({ type: 'REJECTED', itemId: 'c2', date: '2027-06-01' }),
+        alert({ type: 'PRODUCT_SUSPENDED', itemType: 'PRODUCT', itemId: 'p1', date: null }),
+      ]),
+    };
+    const service = new NotificationsService(emptyDb() as unknown as PrismaService, dossiers as unknown as GreenDossierService);
+    const actor = { userId: USER_ID, roles: ['SELLER'] } as never;
+    const { items } = await service.list(actor, now);
+    expect(dossiers.alerts).toHaveBeenCalledWith(actor, now);
+    expect(items.map(({ id, title, message, href, createdAt }) => ({ id, title, message, href, createdAt }))).toEqual([
+      {
+        id: 'green-expiry:EXPIRED:e1',
+        title: 'Minh chứng tiêu chí Tái chế đã hết hạn',
+        message: 'Túi vải · Hết hạn từ ngày 20/12/2026',
+        href: '/seller/products/p1',
+        createdAt: at('20T00:00:00'),
+      },
+      {
+        id: 'green-expiry:EXPIRING_SOON:c1',
+        title: 'Chứng nhận FSC sắp hết hạn',
+        message: 'Túi vải · Hết hạn ngày 05/01/2027',
+        href: '/seller/products/p1',
+        createdAt: at('06T00:00:00'),
+      },
+    ]);
+  });
+
+  it('người bán: kết quả duyệt minh chứng và tuyên bố xanh kèm lý do khi bị từ chối hoặc cần bổ sung', async () => {
+    const db = emptyDb();
+    db.productGreenEvidence.findMany.mockResolvedValue([
+      { id: 'e1', verificationStatus: 'REJECTED', reviewedAt: at('21T00:00:00'), reviewNote: 'Ảnh mờ', productId: 'p1', product: { name: 'Túi vải' }, criterion: { name: 'Vật liệu tái chế' } },
+      { id: 'e2', verificationStatus: 'APPROVED', reviewedAt: at('19T00:00:00'), reviewNote: 'Tốt', productId: 'p1', product: { name: 'Túi vải' }, criterion: { name: 'Bao bì' } },
+    ]);
+    db.greenClaim.findMany.mockResolvedValue([
+      { id: 'g1', status: 'NEEDS_INFO', reviewedAt: at('20T00:00:00'), reviewNote: 'Thiếu hóa đơn', claimTitle: '100% tái chế', productId: 'p1', product: { name: 'Túi vải' } },
+    ]);
+    const dossiers = { alerts: jest.fn().mockResolvedValue([]) };
+    const service = new NotificationsService(db as unknown as PrismaService, dossiers as unknown as GreenDossierService);
+    const { items } = await service.list({ userId: USER_ID, roles: ['SELLER'] } as never, now);
+    expect(items.map(({ type, title, message }) => ({ type, title, message }))).toEqual([
+      { type: 'GREEN_DOSSIER', title: 'Minh chứng bị từ chối', message: 'Túi vải · Tiêu chí Vật liệu tái chế. Lý do: Ảnh mờ' },
+      { type: 'GREEN_DOSSIER', title: 'Tuyên bố xanh cần bổ sung', message: 'Túi vải · "100% tái chế". Cần bổ sung: Thiếu hóa đơn' },
+      { type: 'GREEN_DOSSIER', title: 'Minh chứng đã được duyệt', message: 'Túi vải · Tiêu chí Bao bì' },
+    ]);
+    expect(db.productGreenEvidence.findMany.mock.calls[0][0].where).toMatchObject({ product: { shop: { ownerId: USER_ID } } });
   });
 });

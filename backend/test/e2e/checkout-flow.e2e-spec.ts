@@ -1114,7 +1114,11 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
         'Giao hàng thành công', 'Đơn hàng đang giao đến bạn', 'Đơn hàng đang được vận chuyển',
         'Shop đã chuẩn bị xong hàng', 'Đặt hàng thành công',
       ]);
-      expect(progress.unreadCount).toBe(4);
+      // 4 mốc giao mới + 1 tin cộng Green Coins khi giao thành công (X-01)
+      expect(progress.items.filter((item) => item.unread).map(({ type }) => type).toSorted()).toEqual([
+        'DELIVERY', 'DELIVERY', 'DELIVERY', 'DELIVERY', 'GREEN_COINS',
+      ]);
+      expect(progress.unreadCount).toBe(5);
 
       await db.promotion.delete({ where: { code } });
       await seen('không phải ngày').expect(400);
@@ -1185,6 +1189,39 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
       const refund = await db.refund.findFirstOrThrow({ where: { subOrder: { masterOrderId: orderId } } });
       await api('patch', `/refunds/${refund.id}/complete`, admin).send({}).expect(200);
       expect(await titles()).toEqual(['Đã hoàn tiền', 'Thanh toán thành công']);
+    });
+
+    it('X-01: giao thành công một đơn con có điểm → khách thấy tin cộng Green Coins đúng số điểm', async () => {
+      const buyer = await createUser('CUSTOMER');
+      await api('post', '/cart/items', buyer.token).send({ productId: primaryProduct, quantity: 1 }).expect(201);
+      const placed = await api('post', '/checkout', buyer.token)
+        .send({ paymentMethod: 'COD', requestId: randomUUID(), expectedTotal: 519_999, address })
+        .expect(201);
+      const orderId = placed.body.data.id as string;
+      const { id: subOrderId } = await db.subOrder.findFirstOrThrow({ where: { masterOrderId: orderId } });
+      const coinItems = async (token = buyer.token) =>
+        ((await api('get', '/notifications', token).expect(200)).body.data.items as Item[])
+          .filter((item) => item.type === 'GREEN_COINS');
+      // Đặt hàng chưa cộng điểm: điểm chỉ phát sinh khi giao thành công
+      expect(await coinItems()).toEqual([]);
+
+      await api('patch', `/shipments/${subOrderId}/status`, seller)
+        .send({ expectedStatus: 'PROCESSING', status: 'READY' }).expect(200);
+      for (const [from, to] of [['READY', 'IN_TRANSIT'], ['IN_TRANSIT', 'OUT_FOR_DELIVERY'], ['OUT_FOR_DELIVERY', 'DELIVERED']]) {
+        await api('patch', `/shipments/${subOrderId}/status`, staff).send({ expectedStatus: from, status: to }).expect(200);
+      }
+      const earned = await db.greenPointTransaction.findUniqueOrThrow({ where: { idempotencyKey: `earn:${subOrderId}` } });
+      expect(earned.points).toBeGreaterThan(0);
+      expect(await coinItems()).toEqual([
+        expect.objectContaining({
+          id: `green-coins:${earned.id}`,
+          title: 'Bạn được cộng Green Coins',
+          message: `+${new Intl.NumberFormat('vi-VN').format(earned.points)} Green Coins · GS-${orderId.slice(0, 8).toUpperCase()}`,
+          href: '/account/green-coins',
+          unread: true,
+        }),
+      ]);
+      expect((await coinItems(otherCustomer)).some((item) => item.id === `green-coins:${earned.id}`)).toBe(false);
     });
   });
 

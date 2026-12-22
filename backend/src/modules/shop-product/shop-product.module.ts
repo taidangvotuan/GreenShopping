@@ -67,5 +67,7 @@ import { ShopsService } from './shops/shops.service';
     ShopApprovalService,
     ShopOwnershipGuard,
   ],
+  // Chuông thông báo của người bán dùng lại cảnh báo hạn hồ sơ xanh (GreenDossierService.alerts).
+  exports: [GreenDossierService],
 })
 export class ShopProductModule {}

@@ -3,6 +3,7 @@ import type { AuthenticatedUser } from '../../common/interfaces/authenticated-re
 import type { PaymentStatus, Prisma, Promotion, SubOrderStatus } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { accountPromotions, eligibilityError } from '../promotion/promotions/promotions.service';
+import { EXPIRING_SOON_DAYS, GreenDossierService } from '../shop-product/certifications/green-dossier.service';
 import {
   ahamoveRecreationsLeft,
   carrierCancelled,
@@ -12,10 +13,22 @@ import {
 import type { NotificationDto, NotificationListDto } from './dto/notification-response.dto';
 
 export const NOTIFICATION_LIMIT = 20;
-const WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const WINDOW_MS = 30 * DAY_MS;
 
 const vnd = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' });
+const coins = new Intl.NumberFormat('vi-VN');
 const orderCode = (id: string) => `GS-${id.slice(0, 8).toUpperCase()}`;
+/** 'YYYY-MM-DD' → dd/mm/yyyy (cách hiển thị ngày thống nhất trên giao diện). */
+const viDate = (date: string) => date.split('-').reverse().join('/');
+const noteOf = (label: string | null, note: string | null) => (label && note ? `. ${label}: ${note}` : '');
+
+const claimReviews = {
+  APPROVED: { title: 'Tuyên bố xanh đã được duyệt', label: null },
+  REJECTED: { title: 'Tuyên bố xanh bị từ chối', label: 'Lý do' },
+  NEEDS_INFO: { title: 'Tuyên bố xanh cần bổ sung', label: 'Cần bổ sung' },
+} as const;
 
 const paymentTitles: Partial<Record<PaymentStatus, string>> = {
   SUCCEEDED: 'Thanh toán thành công',
@@ -95,16 +108,22 @@ export function promotionNoticeAt(
 
 /**
  * Chuông thông báo. Nội dung dựng từ các bảng lịch sử đã ghi cùng transaction với nghiệp vụ
- * (payment_event, order_status_event, refund, promotion), nên không thể thiếu hay lệch so với đơn hàng.
- *  - Khách: thanh toán, hoàn tiền, tiến độ giao, khuyến mãi.
- *  - Người bán: việc cần làm với đơn của shop mình (đơn mới, đơn bị hủy, hãng hủy vận đơn).
+ * (payment_event, order_status_event, refund, promotion, green_point_transaction, kết quả duyệt hồ sơ xanh),
+ * nên không thể thiếu hay lệch so với nghiệp vụ.
+ *  - Khách: thanh toán, hoàn tiền, tiến độ giao, khuyến mãi, Green Coins được cộng/hoàn.
+ *  - Người bán: việc cần làm với đơn của shop mình (đơn mới, đơn bị hủy, hãng hủy vận đơn); kết quả duyệt minh chứng,
+ *    tuyên bố xanh và chứng nhận/minh chứng sắp hết hạn hoặc đã hết hạn.
  *  - Staff/Admin: giao thất bại, hãng hủy vận đơn; riêng Admin có yêu cầu hoàn tiền (khớp quyền trang Thanh toán).
  */
 @Injectable()
 export class NotificationsService {
-  constructor(private readonly db: PrismaService) {}
+  constructor(
+    private readonly db: PrismaService,
+    private readonly dossiers: GreenDossierService,
+  ) {}
 
-  async list({ userId, roles }: AuthenticatedUser, now = new Date()): Promise<NotificationListDto> {
+  async list(user: AuthenticatedUser, now = new Date()): Promise<NotificationListDto> {
+    const { userId, roles } = user;
     const isAdmin = roles.includes('ADMIN');
     const [state, ...sources] = await Promise.all([
       this.db.notificationState.findUnique({ where: { userId } }),
@@ -115,9 +134,10 @@ export class NotificationsService {
             this.refunds(userId, now),
             this.deliveries(userId, now),
             this.promotions(userId, now),
+            this.greenCoins(userId, now),
           ]
         : []),
-      ...(roles.includes('SELLER') ? [this.shopOrders(userId, now)] : []),
+      ...(roles.includes('SELLER') ? [this.shopOrders(userId, now), this.greenDossier(user, now)] : []),
       ...(isAdmin || roles.includes('STAFF') ? [this.deliveryIssues(now)] : []),
       ...(isAdmin ? [this.refundRequests(now)] : []),
     ]);
@@ -290,6 +310,109 @@ export class NotificationsService {
         createdAt,
       };
     });
+  }
+
+  /** X-01: Green Coins được cộng khi đơn con giao thành công (EARN) hoặc được hoàn (REFUND), đọc từ sổ cái điểm. */
+  private async greenCoins(userId: string, now: Date): Promise<Entry[]> {
+    const entries = await this.db.greenPointTransaction.findMany({
+      where: { account: { userId }, type: { in: ['EARN', 'REFUND'] }, createdAt: since(now) },
+      orderBy: { createdAt: 'desc' },
+      take: NOTIFICATION_LIMIT,
+      select: { id: true, type: true, points: true, masterOrderId: true, note: true, createdAt: true },
+    });
+    return entries.map(({ id, type, points, masterOrderId, note, createdAt }) => {
+      const order = masterOrderId ? ` · ${orderCode(masterOrderId)}` : '';
+      return {
+        id: `green-coins:${id}`,
+        type: 'GREEN_COINS' as const,
+        title: type === 'EARN' ? 'Bạn được cộng Green Coins' : 'Đã hoàn Green Coins',
+        message: `+${coins.format(points)} Green Coins${order}${type === 'REFUND' && note ? ` · ${note}` : ''}`,
+        href: '/account/green-coins',
+        createdAt,
+      };
+    });
+  }
+
+  /**
+   * X-01: hồ sơ xanh của shop. Kết quả duyệt minh chứng / tuyên bố xanh lấy mốc reviewed_at trên chính dòng hồ sơ
+   * (bảng chỉ giữ kết quả gần nhất: tuyên bố sửa lại về PENDING thì tin cũ không còn). Hạn hiệu lực dùng lại
+   * GreenDossierService.alerts: sắp hết hạn tính từ (ngày hết hạn − EXPIRING_SOON_DAYS), đã hết hạn tính từ ngày hết hạn.
+   */
+  private async greenDossier(actor: AuthenticatedUser, now: Date): Promise<Entry[]> {
+    const owned = { product: { shop: { ownerId: actor.userId } } };
+    const [evidences, claims, alerts] = await Promise.all([
+      this.db.productGreenEvidence.findMany({
+        where: { ...owned, reviewedAt: since(now), verificationStatus: { in: ['APPROVED', 'REJECTED'] } },
+        orderBy: { reviewedAt: 'desc' },
+        take: NOTIFICATION_LIMIT,
+        select: {
+          id: true,
+          verificationStatus: true,
+          reviewedAt: true,
+          reviewNote: true,
+          productId: true,
+          product: { select: { name: true } },
+          criterion: { select: { name: true } },
+        },
+      }),
+      this.db.greenClaim.findMany({
+        where: { ...owned, reviewedAt: since(now), status: { in: ['APPROVED', 'REJECTED', 'NEEDS_INFO'] } },
+        orderBy: { reviewedAt: 'desc' },
+        take: NOTIFICATION_LIMIT,
+        select: {
+          id: true,
+          status: true,
+          reviewedAt: true,
+          reviewNote: true,
+          claimTitle: true,
+          productId: true,
+          product: { select: { name: true } },
+        },
+      }),
+      this.dossiers.alerts(actor, now),
+    ]);
+
+    const reviewed = evidences.flatMap((item) => {
+      if (!item.reviewedAt) return [];
+      const rejected = item.verificationStatus === 'REJECTED';
+      return {
+        id: `evidence-review:${item.id}`,
+        type: 'GREEN_DOSSIER' as const,
+        title: rejected ? 'Minh chứng bị từ chối' : 'Minh chứng đã được duyệt',
+        message: `${item.product.name} · Tiêu chí ${item.criterion.name}${noteOf(rejected ? 'Lý do' : null, item.reviewNote)}`,
+        href: `/seller/products/${item.productId}`,
+        createdAt: item.reviewedAt,
+      };
+    });
+    const claimed = claims.flatMap((item) => {
+      const review = claimReviews[item.status as keyof typeof claimReviews];
+      if (!review || !item.reviewedAt) return [];
+      return {
+        id: `claim-review:${item.id}`,
+        type: 'GREEN_DOSSIER' as const,
+        title: review.title,
+        message: `${item.product.name} · "${item.claimTitle}"${noteOf(review.label, item.reviewNote)}`,
+        href: `/seller/products/${item.productId}`,
+        createdAt: item.reviewedAt,
+      };
+    });
+    const oldest = now.getTime() - WINDOW_MS;
+    const expiring = alerts.flatMap((alert) => {
+      if ((alert.type !== 'EXPIRING_SOON' && alert.type !== 'EXPIRED') || !alert.date) return [];
+      const until = new Date(`${alert.date}T00:00:00.000Z`);
+      const soon = alert.type === 'EXPIRING_SOON';
+      const createdAt = soon ? new Date(until.getTime() - EXPIRING_SOON_DAYS * DAY_MS) : until;
+      if (createdAt.getTime() < oldest || createdAt > now) return [];
+      return {
+        id: `green-expiry:${alert.type}:${alert.itemId}`,
+        type: 'GREEN_DOSSIER' as const,
+        title: `${alert.title} ${soon ? 'sắp hết hạn' : 'đã hết hạn'}`,
+        message: `${alert.productName} · ${soon ? 'Hết hạn ngày' : 'Hết hạn từ ngày'} ${viDate(alert.date)}`,
+        href: `/seller/products/${alert.productId}`,
+        createdAt,
+      };
+    });
+    return [...reviewed, ...claimed, ...expiring];
   }
 
   private statusEvents(now: Date, where: Prisma.OrderStatusEventWhereInput) {

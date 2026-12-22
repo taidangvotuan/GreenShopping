@@ -405,6 +405,48 @@ describe('Kiểm duyệt xanh & quản lý danh mục — luồng khép kín (e2
       await api('patch', `/green-moderation/evidences/${item.material}`, staff).send({ decision: 'REJECTED', reviewNote: 'Đổi ý sau khi đã duyệt' }).expect(409);
     });
 
+    it('X-01: chuông của người bán báo minh chứng bị từ chối kèm lý do, tuyên bố được duyệt, chứng nhận sắp hết hạn', async () => {
+      interface Item { id: string; type: string; title: string; message: string; href: string; unread: boolean }
+      const href = `/seller/products/${productId}`;
+      const dossierItems = async (token: string) =>
+        ((await api('get', '/notifications', token).expect(200)).body.data.items as Item[])
+          .filter((entry) => entry.type === 'GREEN_DOSSIER' && entry.href === href);
+      const { name } = await db.product.findUniqueOrThrow({ where: { id: productId }, select: { name: true } });
+      const { criterion } = await db.productGreenEvidence.findUniqueOrThrow({
+        where: { id: item.packaging }, select: { criterion: { select: { name: true } } },
+      });
+
+      const mine = await dossierItems(seller);
+      expect(mine).toContainEqual(expect.objectContaining({
+        id: `evidence-review:${item.packaging}`,
+        title: 'Minh chứng bị từ chối',
+        message: `${name} · Tiêu chí ${criterion.name}. Lý do: Tài liệu không thể hiện vật liệu bao bì.`,
+        unread: true,
+      }));
+      expect(mine).toContainEqual(expect.objectContaining({ id: `claim-review:${item.claim}`, title: 'Tuyên bố xanh đã được duyệt' }));
+      expect(mine.filter((entry) => entry.title === 'Minh chứng đã được duyệt')).toHaveLength(2);
+      // Chỉ chủ shop thấy; khách và người bán khác không thấy
+      expect(await dossierItems(otherSeller)).toEqual([]);
+      expect(await dossierItems(customer)).toEqual([]);
+
+      // Chứng nhận đã duyệt còn 10 ngày hiệu lực → "sắp hết hạn", dùng chung quy tắc với cảnh báo hồ sơ xanh
+      const { expiresAt } = await db.productCertification.findUniqueOrThrow({ where: { id: item.cert } });
+      const soon = new Date(`${new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 10)}T00:00:00.000Z`);
+      await db.productCertification.update({ where: { id: item.cert }, data: { expiresAt: soon } });
+      try {
+        const [day, month, year] = [soon.getUTCDate(), soon.getUTCMonth() + 1, soon.getUTCFullYear()].map((part) =>
+          String(part).padStart(2, '0'),
+        );
+        expect(await dossierItems(seller)).toContainEqual(expect.objectContaining({
+          id: `green-expiry:EXPIRING_SOON:${item.cert}`,
+          title: expect.stringMatching(/^Chứng nhận .+ sắp hết hạn$/),
+          message: `${name} · Hết hạn ngày ${day}/${month}/${year}`,
+        }));
+      } finally {
+        await db.productCertification.update({ where: { id: item.cert }, data: { expiresAt } });
+      }
+    });
+
     it('Storefront hiển thị Green Score, chứng nhận, minh chứng, tuyên bố đã duyệt còn hiệu lực', async () => {
       const detail = (await api('get', `/products/${productId}`).expect(200)).body.data;
       expect(detail.greenScore).toBe(62);

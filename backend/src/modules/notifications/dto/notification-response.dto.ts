@@ -1,6 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
 
-export const NOTIFICATION_TYPES = ['PAYMENT', 'ORDER', 'DELIVERY', 'PROMOTION'] as const;
+/** GREEN_COINS: điểm được cộng/hoàn (khách) · GREEN_DOSSIER: kết quả duyệt và hạn hồ sơ xanh (người bán). */
+export const NOTIFICATION_TYPES = ['PAYMENT', 'ORDER', 'DELIVERY', 'PROMOTION', 'GREEN_COINS', 'GREEN_DOSSIER'] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
 export class NotificationDto {
