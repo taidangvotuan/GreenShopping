@@ -7,6 +7,9 @@
     "frontend",
     "backend"
   ],
+  "engines": {
+    "node": ">=24.9"
+  },
   "scripts": {
     "dev": "concurrently -n FE,BE -c green,blue \"npm run dev -w frontend\" \"npm run start:dev -w backend\"",
     "tunnel:ahamove": "ngrok http http://127.0.0.1:3001 --url=https://almost-circle-speckled.ngrok-free.dev --traffic-policy-file=backend/scripts/ahamove-ngrok-policy.yml",

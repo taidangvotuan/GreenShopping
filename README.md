@@ -14,7 +14,7 @@ Sàn thương mại điện tử dành cho sản phẩm xanh — monorepo **npm 
 
 ## 1. Yêu cầu
 
-- Node.js **LTS** (22 hoặc 24), npm
+- Node.js **24.9** trở lên (dòng LTS 24; lý do xem [SETUP.md](SETUP.md#2-cài-công-cụ-trên-máy)), npm
 - Docker Desktop (đang ở trạng thái *Engine running*)
 
 ## 2. Cài đặt lần đầu
