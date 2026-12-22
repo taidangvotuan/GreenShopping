@@ -59,7 +59,7 @@ GreenShopping/
  
 > **Vì sao cần Node 24.9 trở lên:** NestJS 12 chỉ phát hành dạng ES Module (ESM). Jest 30 nạp các gói ESM này bằng `require()`, việc mà Jest chỉ làm được từ Node 24.9. Trên Node 22, hầu hết bộ test backend (cả unit lẫn E2E) dừng với lỗi `Must use import to load ES Module: …/@nestjs/testing/index.js`. Repo ghi yêu cầu này trong `.nvmrc` (24) và trường `engines` (`>=24.9`) của `package.json`; máy dùng nvm (macOS/Linux) hoặc fnm chỉ cần chạy `nvm use` / `fnm use` ở thư mục gốc.
  
-Extension VS Code nên cài: **ESLint**, **Prettier**, **Prisma**, **Tailwind CSS IntelliSense**, **PlantUML**.
+Extension VS Code nên cài: **Oxc** (oxlint, linter dùng cho cả frontend và backend), **Prettier**, **Prisma**, **Tailwind CSS IntelliSense**, **PlantUML**.
  
 **Kiểm tra:**
  
