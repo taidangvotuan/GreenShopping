@@ -202,6 +202,8 @@ Mặc định GreenShopping dùng trình mô phỏng nội bộ. Nếu đã có 
 
 1. Áp dụng migration và sinh lại Prisma Client bằng các lệnh ở [mục Prisma](#prisma). Đặt `AHAMOVE_STAGING_ENABLED=true` rồi khởi động lại backend.
 2. **Dùng GreenShopping không cần ngrok:** khi bật Ahamove Staging, backend tự hỏi Ahamove trạng thái các vận đơn chưa giao xong mỗi 30 giây. Vẫn phải đặt `AHAMOVE_STAGING_WEBHOOK_TOKEN` (chuỗi ngẫu nhiên từ 32 ký tự). Riêng bộ kiểm thử tích hợp trên trang Ahamove chỉ tính callback khi webhook trả 2xx, nên lúc làm bộ kiểm thử phải giữ cả backend và ngrok chạy (ngrok tắt → 404, backend tắt → 502). Để dùng webhook: trong [Quản lý tích hợp Ahamove](https://developers.ahamove.com/en/business/admin/integrations), đăng ký webhook `POST` tại `https://<backend-thu-nghiem>/api/shipments/webhooks/ahamove` với kiểu `API-KEY`. Đặt tên header là `X-Ahamove-Webhook-Token`, để trống Scheme và nhập cùng giá trị với `AHAMOVE_STAGING_WEBHOOK_TOKEN`.
+
+   Mở đường hầm ngrok trên máy (cần ngrok v3, đã chạy `ngrok config add-authtoken <token>` một lần): ghi domain cố định của bạn (ngrok Dashboard → Domains) vào `backend\.env`, ví dụ `NGROK_AHAMOVE_DOMAIN=ten-ban.ngrok-free.dev`, rồi chạy `npm run tunnel:ahamove` ở thư mục gốc. Script in ra địa chỉ webhook cần đăng ký (`https://<NGROK_AHAMOVE_DOMAIN>/api/shipments/webhooks/ahamove`) và chỉ cho `POST` tới đường dẫn này đi qua; thiếu biến thì script dừng và báo lỗi. Muốn đặt tạm cho một phiên PowerShell: `$env:NGROK_AHAMOVE_DOMAIN = 'ten-ban.ngrok-free.dev'; npm run tunnel:ahamove`.
 3. Tạo đơn mẫu có phương thức **Giao tiêu chuẩn**. Mở `/seller/shipments` trong tài khoản Seller, chọn **Sẵn sàng giao và tạo vận đơn** rồi kiểm tra mã vận đơn Ahamove. Dùng **Giả lập đơn hàng** trong Ahamove Staging để gửi các mốc lấy hàng, giao thành công hoặc giao thất bại. Người mua xem các mốc này trong chi tiết đơn hàng.
 
 Vận đơn Staging gửi các điểm mẫu đã cấu hình và COD bằng 0. Giao bằng xe điện tiếp tục dùng trình mô phỏng nội bộ. Khi kết quả tạo vận đơn chưa rõ, dùng **Tra cứu vận đơn Ahamove**. Nếu Ahamove hủy vận đơn trước khi tài xế lấy hàng, đơn con vẫn ở **Sẵn sàng giao**, không mất lượt giao; người bán hoặc Admin/Staff bấm **Tạo lại vận đơn Ahamove**, tối đa 3 lần cho mỗi đơn con (lần tạo bị lỗi không tính). Hết 3 lần mà Ahamove vẫn hủy thì Admin/Staff dùng **Chuyển sang giao mô phỏng**. Mốc trạng thái bị lỡ khi backend tắt sẽ được lấy bù trong khoảng 30 giây sau khi backend chạy lại; chỉ lấy trạng thái hiện tại, không dựng lại các mốc trung gian.
@@ -220,6 +222,7 @@ Tất cả chạy ở **thư mục gốc**.
 | `npm run db:up` | Bật MySQL + phpMyAdmin |
 | `npm run db:down` | Tắt container (giữ dữ liệu) |
 | `npm run db:test:up` / `npm run db:test:down` | Bật / tắt MySQL test riêng cho E2E (cổng `3308`) |
+| `npm run tunnel:ahamove` | Mở đường hầm ngrok cho webhook Ahamove Staging, cần `NGROK_AHAMOVE_DOMAIN` (xem [mục 6](#thử-luồng-vận-đơn-với-ahamove-staging)) |
 | `docker compose down -v` | Tắt **và xóa toàn bộ dữ liệu DB** — cẩn thận |
  
 ### Cài thêm thư viện

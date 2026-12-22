@@ -12,7 +12,7 @@
   },
   "scripts": {
     "dev": "concurrently -n FE,BE -c green,blue \"npm run dev -w frontend\" \"npm run start:dev -w backend\"",
-    "tunnel:ahamove": "ngrok http http://127.0.0.1:3001 --url=https://almost-circle-speckled.ngrok-free.dev --traffic-policy-file=backend/scripts/ahamove-ngrok-policy.yml",
+    "tunnel:ahamove": "node backend/scripts/ahamove-tunnel.mjs",
     "lint": "npm run lint --workspaces --if-present",
     "test": "npm run test:all",
     "test:unit": "npm run test:unit -w backend",
@@ -36,22 +36,6 @@
   "devDependencies": {
     "concurrently": "^10.0.7",
     "openapi-typescript": "^7.13.0",
-    "prettier": "^3.10.1",
-    "prisma": "^8.0.0-rc.41"
-  },
-  "dependencies": {
-    "@hookform/resolvers": "^7.0.7",
-    "@prisma/client": "^7.10.1",
-    "@tanstack/react-query": "^5.108.0",
-    "@tanstack/react-query-devtools": "^5.108.0",
-    "axios": "^1.21.1",
-    "clsx": "^2.1.1",
-    "jose": "^6.2.17",
-    "lucide-react": "^1.75.0",
-    "react-hook-form": "^7.92.0",
-    "recharts": "^3.11.0",
-    "sonner": "^2.0.8",
-    "tailwind-merge": "^3.7.0",
-    "zod": "^4.6.7"
+    "prettier": "^3.10.1"
   }
 }
