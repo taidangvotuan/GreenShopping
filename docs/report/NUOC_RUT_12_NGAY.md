@@ -4,7 +4,7 @@
 phần **mã nguồn** của Day 1–8 (cả việc của Tuấn Tài và Thái Bình) đã làm trên nhánh `chore/migrate-e2e-test-db`
 (chưa push); phần **báo cáo** có bản nháp Markdown trong thư mục này; phần còn lại là việc của nhóm (đánh dấu 👥).
 
-Kiểm thử ngày 08/12: `npm run test:unit` 35 suite / 344 ca đạt; `npm run test:e2e:db` 6 suite / 132 ca đạt;
+Kiểm thử ngày 08/12 (số liệu tại thời điểm đó; số hiện hành ở Bảng 4.3, Chương 4): `npm run test:unit` 35 suite / 344 ca đạt; `npm run test:e2e:db` 6 suite / 132 ca đạt;
 `next build` thành công toàn bộ route; oxlint không có cảnh báo mới.
 
 ## Theo ngày

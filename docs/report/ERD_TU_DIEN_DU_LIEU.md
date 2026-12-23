@@ -3,7 +3,7 @@
 > Chạy `node backend/scripts/generate-data-dictionary.mjs` để cập nhật từ `backend/prisma/schema/*.prisma`.
 > Mô tả lấy từ chú thích `///` và phần giải thích nghiệp vụ trong chương trình sinh tài liệu.
 
-Cơ sở dữ liệu MySQL có **40 bảng**, **344 cột** và **62 khóa ngoại** thuộc 7 miền nghiệp vụ.
+Cơ sở dữ liệu MySQL có **40 bảng**, **345 cột** và **62 khóa ngoại** thuộc 7 miền nghiệp vụ.
 Bảng quản lý migration của Prisma được loại khỏi thống kê. Khóa ngoại nối hai miền xuất hiện trên cả hai sơ đồ và chỉ được đếm một lần.
 
 Trong sơ đồ, PK là khóa chính, FK là khóa ngoại và UK là khóa duy nhất. Nhãn trên mỗi đường nối là tên cột khóa ngoại.
@@ -137,12 +137,12 @@ erDiagram
 
 ### Bảng `notification_state` (model NotificationState)
 
-Chuông thông báo: nội dung được dựng từ lịch sử thanh toán, giao hàng, hoàn tiền và khuyến mãi (không lưu bản sao); bảng này chỉ giữ mốc khách đã xem đến đâu. Chưa có dòng nào = chưa xem lần nào.
+Chuông thông báo: nội dung được dựng từ lịch sử thanh toán, giao hàng, hoàn tiền, khuyến mãi, Green Coins và kết quả duyệt hồ sơ xanh (không lưu bản sao); bảng này chỉ giữ mốc người dùng đã xem đến đâu. Chưa có dòng nào = chưa xem lần nào.
 
 | Cột | Kiểu dữ liệu | Ràng buộc | Mô tả |
 |---|---|---|---|
-| `user_id` | CHAR(36) | PK, FK → user(user_id) ON DELETE CASCADE ON UPDATE CASCADE, NOT NULL |  |
-| `seen_at` | TIMESTAMP(3) | NOT NULL |  |
+| `user_id` | CHAR(36) | PK, FK → user(user_id) ON DELETE CASCADE ON UPDATE CASCADE, NOT NULL | Tài khoản sở hữu mốc đã xem. Mỗi tài khoản có tối đa một dòng. |
+| `seen_at` | TIMESTAMP(3) | NOT NULL | Thời điểm của tin mới nhất người dùng đã xem. Tin có thời điểm sau mốc này là tin chưa đọc. |
 
 ### Bảng `revoked_token` (model RevokedToken)
 
@@ -1179,6 +1179,7 @@ erDiagram
     INT per_user_limit
     DECIMAL_5_2 min_green_score
     DATETIME_3 created_at
+    DATETIME_3 activated_at
   }
   referral {
     CHAR_36 referral_id PK
@@ -1222,7 +1223,8 @@ erDiagram
 | `min_referrals` | INT | NOT NULL, DEFAULT 1 | Số bạn tối thiểu đã đạt QUALIFIED, lớn hơn 0. Chỉ xét với REFERRER. |
 | `per_user_limit` | INT | NOT NULL, DEFAULT 1 | Số lượt APPLIED tối đa của một tài khoản đối với voucher này, lớn hơn 0. |
 | `min_green_score` | DECIMAL(5,2) | NULL | Ngưỡng từ 0 đến 100. Ít nhất một sản phẩm đã chọn phải có Green Score công khai đạt ngưỡng. NULL nếu bỏ điều kiện này. |
-| `created_at` | DATETIME(3) | NOT NULL, DEFAULT CURRENT_TIMESTAMP | Lúc Admin tạo voucher: khuyến mãi được báo từ mốc muộn hơn giữa created_at và starts_at. |
+| `created_at` | DATETIME(3) | NOT NULL, DEFAULT CURRENT_TIMESTAMP | Lúc Admin tạo voucher. Chuông báo khuyến mãi từ mốc muộn nhất trong created_at, starts_at, activated_at (voucher REFERRER: cả lúc lời mời thứ min_referrals đủ điều kiện). |
+| `activated_at` | DATETIME(3) | NULL | Lần gần nhất Admin bật lại voucher đang tắt. Chuông thông báo báo lại voucher từ mốc này. NULL nếu chưa từng bật lại. |
 
 - `INDEX(active, starts_at, ends_at)`
 

@@ -55,8 +55,8 @@ model User {
   @@map("user")
 }
 
-/// Chuông thông báo: nội dung được dựng từ lịch sử thanh toán, giao hàng, hoàn tiền và khuyến mãi (không lưu bản sao);
-/// bảng này chỉ giữ mốc khách đã xem đến đâu. Chưa có dòng nào = chưa xem lần nào.
+/// Chuông thông báo: nội dung được dựng từ lịch sử thanh toán, giao hàng, hoàn tiền, khuyến mãi, Green Coins và kết quả
+/// duyệt hồ sơ xanh (không lưu bản sao); bảng này chỉ giữ mốc người dùng đã xem đến đâu. Chưa có dòng nào = chưa xem lần nào.
 model NotificationState {
   userId String   @id @map("user_id") @db.Char(36)
   seenAt DateTime @map("seen_at") @db.Timestamp(3)

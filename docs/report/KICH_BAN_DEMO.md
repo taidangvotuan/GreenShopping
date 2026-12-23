@@ -29,7 +29,7 @@ trường của từng lựa chọn.**
 | 5:00–8:00 | Customer | Giỏ 2 shop (Mộc Living + EcoLife). Checkout: chọn "Giao hàng bằng xe máy điện" và "Túi giao hàng tái sử dụng" → thẻ CO2e đổi ngay, "giảm X g CO2e"; điểm dự kiến tăng; dùng 100 điểm; thanh toán MOCK → 1 đơn tổng, 2 đơn con (UC-05, UC-06, UC-16) | Mỗi lựa chọn xanh có con số cụ thể |
 | 8:00–10:30 | Seller A, Staff | Seller A xác nhận sẵn sàng giao (READY). Staff mô phỏng IN_TRANSIT → OUT_FOR_DELIVERY → DELIVERED → Customer thấy "+N Green Coins" ở đơn và trang Green Coins. Tab Swagger: gửi PROCESSING → DELIVERED → **400** (bước nhảy sai bị chặn). Đơn con Shop B: `seller2@` xác nhận READY; Staff báo **giao thất bại** → "Giao lại (lần 2/2)" → giao thành công (UC-12) | Trạng thái đơn được kiểm soát; điểm chỉ cộng khi giao thật, không cộng trùng |
 | 10:30–12:00 | Admin | `/admin/reports` 14 ngày: đơn, doanh thu đã giao, tổng CO2e, CO2e tiết kiệm (%), % giao xanh, điểm đã phát; biểu đồ + bảng (UC-14). Lướt `/admin/packaging` (công thức, hệ số, nguồn) | Nền tảng đo được tác động tổng thể, công thức công khai |
-| 12:00–13:00 | Trình bày | Chạy `npm run test:unit` (~30 giây): 344 ca đạt; nêu thêm 132 ca E2E trên DB test riêng | Kết quả được kiểm chứng bằng kiểm thử tự động |
+| 12:00–13:00 | Trình bày | Chạy `npm run test:unit` (khoảng 1 phút): 413 ca đạt; nêu thêm 195 ca E2E trên DB test riêng và 65 ca kiểm thử frontend (số đo ngày 23/12/2026, Bảng 4.3) | Kết quả được kiểm chứng bằng kiểm thử tự động |
 
 Lưu ý khác với bản kế hoạch: **việc báo giao thất bại do Staff (đóng vai đơn vị vận chuyển) thực hiện**, Seller chỉ xác
 nhận sẵn sàng giao (quyết định ngày 05/12, `shipments.service.ts:91`). Phần hủy đơn con (UC-07) và hoàn tiền (UC-19)
