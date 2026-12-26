@@ -52,17 +52,19 @@ GreenShopping/
  
 | Công cụ | Phiên bản | Tải về |
 |---|---|---|
-| Node.js | Bản **LTS** (22 hoặc 24) | https://nodejs.org |
+| Node.js | **24.9** trở lên (dòng LTS 24) | https://nodejs.org |
 | Git | Mới nhất | https://git-scm.com |
 | Docker Desktop | Mới nhất (cần WSL 2 trên Windows) | https://www.docker.com/products/docker-desktop |
 | VS Code | Mới nhất | https://code.visualstudio.com |
  
-Extension VS Code nên cài: **ESLint**, **Prettier**, **Prisma**, **Tailwind CSS IntelliSense**, **PlantUML**.
+> **Vì sao cần Node 24.9 trở lên:** NestJS 12 chỉ phát hành dạng ES Module (ESM). Jest 30 nạp các gói ESM này bằng `require()`, việc mà Jest chỉ làm được từ Node 24.9. Trên Node 22, hầu hết bộ test backend (cả unit lẫn E2E) dừng với lỗi `Must use import to load ES Module: …/@nestjs/testing/index.js`. Repo ghi yêu cầu này trong `.nvmrc` (24) và trường `engines` (`>=24.9`) của `package.json`; máy dùng nvm (macOS/Linux) hoặc fnm chỉ cần chạy `nvm use` / `fnm use` ở thư mục gốc.
+ 
+Extension VS Code nên cài: **Oxc** (oxlint, linter dùng cho cả frontend và backend), **Prettier**, **Prisma**, **Tailwind CSS IntelliSense**, **PlantUML**.
  
 **Kiểm tra:**
  
 ```powershell
-node -v      # v22.x.x hoặc v24.x.x
+node -v      # v24.9.0 trở lên, ví dụ v24.17.0
 npm -v
 git --version
 docker --version
@@ -194,12 +196,32 @@ Lệnh này chạy song song frontend (`[FE]`) và backend (`[BE]`) trong cùng 
  
 Log backend có dòng `Nest application successfully started`.
 
+### Gửi mã xác thực email khi đăng ký
+
+Đăng ký tài khoản gồm 2 bước: điền thông tin, rồi nhập mã 6 số gửi tới email. Tài khoản chỉ được tạo khi mã đúng. Mã có hiệu lực 10 phút, nhập sai tối đa 5 lần, gửi lại sau 60 giây, tối đa 5 email mỗi giờ cho một địa chỉ. Tài khoản mẫu và tài khoản đã có không phải xác thực lại.
+
+Để gửi email thật bằng Gmail:
+
+1. Bật **Xác minh 2 bước** cho tài khoản Google dùng để gửi, rồi tạo **App Password** tại https://myaccount.google.com/apppasswords: nhập tên bất kỳ (ví dụ `Green Shopping`), bấm **Tạo** và sao chép ngay 16 ký tự, vì đóng cửa sổ là không xem lại được.
+2. Điền vào `backend\.env` (App Password viết liền 16 ký tự, không phải mật khẩu Gmail) rồi khởi động lại backend:
+
+```
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USER=ten-ban@gmail.com
+SMTP_PASS=abcdefghijklmnop
+```
+
+Để trống `SMTP_*` khi phát triển thì **không có email nào được gửi**, mã được in ra log `[BE]`. Bộ kiểm thử không bao giờ gửi email thật.
+
 ### Thử luồng vận đơn với Ahamove Staging
 
 Mặc định GreenShopping dùng trình mô phỏng nội bộ. Nếu đã có quyền dùng tài khoản Ahamove Staging, cấu hình các biến `AHAMOVE_STAGING_*` theo [mẫu môi trường](backend/.env.example). Dùng cặp địa chỉ và số liên hệ thử nghiệm phù hợp với mã dịch vụ. Lưu khóa và token Staging trong `backend/.env` trên máy chạy backend.
 
 1. Áp dụng migration và sinh lại Prisma Client bằng các lệnh ở [mục Prisma](#prisma). Đặt `AHAMOVE_STAGING_ENABLED=true` rồi khởi động lại backend.
 2. **Dùng GreenShopping không cần ngrok:** khi bật Ahamove Staging, backend tự hỏi Ahamove trạng thái các vận đơn chưa giao xong mỗi 30 giây. Vẫn phải đặt `AHAMOVE_STAGING_WEBHOOK_TOKEN` (chuỗi ngẫu nhiên từ 32 ký tự). Riêng bộ kiểm thử tích hợp trên trang Ahamove chỉ tính callback khi webhook trả 2xx, nên lúc làm bộ kiểm thử phải giữ cả backend và ngrok chạy (ngrok tắt → 404, backend tắt → 502). Để dùng webhook: trong [Quản lý tích hợp Ahamove](https://developers.ahamove.com/en/business/admin/integrations), đăng ký webhook `POST` tại `https://<backend-thu-nghiem>/api/shipments/webhooks/ahamove` với kiểu `API-KEY`. Đặt tên header là `X-Ahamove-Webhook-Token`, để trống Scheme và nhập cùng giá trị với `AHAMOVE_STAGING_WEBHOOK_TOKEN`.
+
+   Mở đường hầm ngrok trên máy (cần ngrok v3, đã chạy `ngrok config add-authtoken <token>` một lần): ghi domain cố định của bạn (ngrok Dashboard → Domains) vào `backend\.env`, ví dụ `NGROK_AHAMOVE_DOMAIN=ten-ban.ngrok-free.dev`, rồi chạy `npm run tunnel:ahamove` ở thư mục gốc. Script in ra địa chỉ webhook cần đăng ký (`https://<NGROK_AHAMOVE_DOMAIN>/api/shipments/webhooks/ahamove`) và chỉ cho `POST` tới đường dẫn này đi qua; thiếu biến thì script dừng và báo lỗi. Muốn đặt tạm cho một phiên PowerShell: `$env:NGROK_AHAMOVE_DOMAIN = 'ten-ban.ngrok-free.dev'; npm run tunnel:ahamove`.
 3. Tạo đơn mẫu có phương thức **Giao tiêu chuẩn**. Mở `/seller/shipments` trong tài khoản Seller, chọn **Sẵn sàng giao và tạo vận đơn** rồi kiểm tra mã vận đơn Ahamove. Dùng **Giả lập đơn hàng** trong Ahamove Staging để gửi các mốc lấy hàng, giao thành công hoặc giao thất bại. Người mua xem các mốc này trong chi tiết đơn hàng.
 
 Vận đơn Staging gửi các điểm mẫu đã cấu hình và COD bằng 0. Giao bằng xe điện tiếp tục dùng trình mô phỏng nội bộ. Khi kết quả tạo vận đơn chưa rõ, dùng **Tra cứu vận đơn Ahamove**. Nếu Ahamove hủy vận đơn trước khi tài xế lấy hàng, đơn con vẫn ở **Sẵn sàng giao**, không mất lượt giao; người bán hoặc Admin/Staff bấm **Tạo lại vận đơn Ahamove**, tối đa 3 lần cho mỗi đơn con (lần tạo bị lỗi không tính). Hết 3 lần mà Ahamove vẫn hủy thì Admin/Staff dùng **Chuyển sang giao mô phỏng**. Mốc trạng thái bị lỡ khi backend tắt sẽ được lấy bù trong khoảng 30 giây sau khi backend chạy lại; chỉ lấy trạng thái hiện tại, không dựng lại các mốc trung gian.
@@ -218,6 +240,7 @@ Tất cả chạy ở **thư mục gốc**.
 | `npm run db:up` | Bật MySQL + phpMyAdmin |
 | `npm run db:down` | Tắt container (giữ dữ liệu) |
 | `npm run db:test:up` / `npm run db:test:down` | Bật / tắt MySQL test riêng cho E2E (cổng `3308`) |
+| `npm run tunnel:ahamove` | Mở đường hầm ngrok cho webhook Ahamove Staging, cần `NGROK_AHAMOVE_DOMAIN` (xem [mục 6](#thử-luồng-vận-đơn-với-ahamove-staging)) |
 | `docker compose down -v` | Tắt **và xóa toàn bộ dữ liệu DB** — cẩn thận |
  
 ### Cài thêm thư viện
@@ -385,6 +408,17 @@ imports: [ConfigModule.forRoot({ isGlobal: true }), PrismaModule],
  
 ---
  
+### `Không gửi được email xác thực` khi đăng ký
+
+Xem dòng lỗi cùng nội dung trong log `[BE]`:
+
+- `Invalid login` / `535`: sai `SMTP_USER` hoặc `SMTP_PASS`. Với Gmail phải dùng App Password viết liền, tạo từ đúng tài khoản ghi ở `SMTP_USER`.
+- `ETIMEDOUT` / `ECONNREFUSED`: mạng chặn cổng 587. Thử `SMTP_PORT=465` hoặc đổi mạng.
+
+Không thấy email nhưng trang không báo lỗi: xem mục Thư rác, và xem log `[BE]` có dòng `Chưa cấu hình SMTP_*` không (khi đó mã nằm ngay trong log). Sửa `.env` xong phải khởi động lại backend.
+
+---
+
 ### `Cannot find module '.../dist/main'`
  
 `prisma.config.ts` bị đưa vào bản build. Kiểm tra `backend/tsconfig.build.json`:

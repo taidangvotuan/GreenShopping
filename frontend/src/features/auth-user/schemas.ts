@@ -118,6 +118,11 @@ export const registerSchema = z
     message: 'Mật khẩu xác nhận không khớp',
   });
 
+/** Mã xác thực email — khớp backend/src/modules/auth-user/auth/registration-code.ts */
+export const verifyEmailSchema = z.object({
+  code: z.string().trim().regex(/^\d{6}$/, 'Mã xác thực gồm 6 chữ số'),
+});
+
 export const loginSchema = z.object({
   identifier: z
     .string()
@@ -138,5 +143,7 @@ export const loginSchema = z.object({
 
 export type RegisterFormInput = z.input<typeof registerSchema>;
 export type RegisterFormValues = z.output<typeof registerSchema>;
+export type VerifyEmailInput = z.input<typeof verifyEmailSchema>;
+export type VerifyEmailValues = z.output<typeof verifyEmailSchema>;
 export type LoginFormInput = z.input<typeof loginSchema>;
 export type LoginFormValues = z.output<typeof loginSchema>;

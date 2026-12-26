@@ -14,6 +14,9 @@ const baseEnv = (overrides: Record<string, unknown> = {}) => ({
   DATABASE_URL: 'mysql://green_app:pw@db.internal:3306/green_shopping',
   JWT_ACCESS_SECRET: STRONG_SECRET,
   PASSWORD_SALT: 'legacy_salt_for_unit_test_0001',
+  SMTP_HOST: 'smtp.example.com',
+  SMTP_USER: 'shop@example.com',
+  SMTP_PASS: 'app-password',
   ...overrides,
 });
 
@@ -50,6 +53,19 @@ describe('validateEnv — JWT_ACCESS_SECRET ở production (BM-01)', () => {
     expect(env.NODE_ENV).toBe('development');
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('JWT_ACCESS_SECRET'));
     warn.mockRestore();
+  });
+});
+
+describe('validateEnv — SMTP gửi mã xác thực đăng ký', () => {
+  const noSmtp = { SMTP_HOST: '', SMTP_USER: '', SMTP_PASS: '' };
+
+  it('production thiếu SMTP → từ chối khởi động; development để trống được', () => {
+    expect(() => validateEnv(baseEnv(noSmtp))).toThrow(/SMTP_HOST/);
+    expect(validateEnv(baseEnv({ ...noSmtp, NODE_ENV: 'development' })).SMTP_PORT).toBe(587);
+  });
+
+  it('điền dở dang → báo đúng biến còn thiếu, kể cả ở development', () => {
+    expect(() => validateEnv(baseEnv({ NODE_ENV: 'development', SMTP_PASS: '' }))).toThrow(/SMTP_PASS/);
   });
 });
 

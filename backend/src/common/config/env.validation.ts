@@ -100,6 +100,13 @@ const envSchema = z
       .optional()
       .transform((value) => value === 'true'),
 
+    // Email xác thực đăng ký. Để trống cả nhóm khi phát triển → mã in ra log backend; production bắt buộc có
+    SMTP_HOST: z.string().trim().optional(),
+    SMTP_PORT: z.coerce.number().int().positive().default(587),
+    SMTP_USER: z.string().trim().optional(),
+    SMTP_PASS: z.string().trim().optional(),
+    MAIL_FROM: z.string().trim().optional(),
+
     VNPAY_SANDBOX_ENABLED: z
       .enum(['true', 'false'], { message: 'VNPAY_SANDBOX_ENABLED chỉ nhận "true" hoặc "false"' })
       .optional()
@@ -134,6 +141,12 @@ const envSchema = z
     const check = (key: keyof typeof env, valid: boolean, message: string) => {
       if (!valid) ctx.addIssue({ code: 'custom', path: [key], message });
     };
+
+    if (env.NODE_ENV === 'production' || env.SMTP_HOST || env.SMTP_USER || env.SMTP_PASS) {
+      for (const key of ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS'] as const) {
+        check(key, !!env[key], 'cần điền đủ SMTP_HOST, SMTP_USER, SMTP_PASS để gửi email xác thực đăng ký');
+      }
+    }
 
     if (env.VNPAY_SANDBOX_ENABLED) {
       check('VNPAY_SANDBOX_ENABLED', env.NODE_ENV !== 'production', 'chỉ hỗ trợ development và test');

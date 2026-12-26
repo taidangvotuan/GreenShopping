@@ -1,6 +1,7 @@
 # Danh sách sửa báo cáo Chương 1–3 cho khớp mã nguồn
 
 Bản đối chiếu ngày 14/12/2026 trên nhánh `voyager`, bổ sung cho tài liệu `DoAn1_OFFCIAL_2_capnhat.docx`.
+Cập nhật ngày 26/12/2026: UC-01 có bước xác thực email (mục 7g, Hình 3.5 và 3.8), mô hình dữ liệu 41 bảng (mục 6, Hình 3.31).
 Các số trang cũ chỉ áp dụng cho bản PDF ban đầu. Khi cập nhật bản Word, tra theo tên mục và số bảng.
 Các đặc tả đã cập nhật nằm ở mục 3c (UC-12) và mục 7 (UC-01, UC-07, UC-13, UC-18, UC-21).
 Quy trình đặt hàng ở Bảng 3.4 được cập nhật tại mục 4d.
@@ -17,7 +18,7 @@ thực ở Chương 5 (`CHUONG_5_KET_LUAN.md`).
 | 3 | Shipment 4 trạng thái, `attempt_count` ≤ 2 | Đã thêm giới hạn 2 lần giao thất bại (`sub-order.fsm.ts:4`, `:22`) | §3 — vẽ lại State Diagram 8 trạng thái, sửa Bảng 3.5, UC-12, UC-17 |
 | 4 | Green Coins chỉ để đổi voucher | Đã có cộng điểm khi DELIVERED, sổ cái, quy tắc có phiên bản | §4 — sửa Bảng 3.6, UC-08, dòng UC-08 trong Bảng 3.11 |
 | 5 | Eco-Packaging có PackagingOption + OrderPackaging | Đã khôi phục bản tối giản: `packaging_option` + FK trên `sub_order` | §5 — bỏ OrderPackaging, sửa từ điển |
-| 6 | 40 bảng trong phân tích ban đầu | 39 bảng từ 7 miền dữ liệu, 21 migration | §6 — ERD và từ điển theo schema (`ERD_TU_DIEN_DU_LIEU.md`) |
+| 6 | 40 bảng trong phân tích ban đầu | 41 bảng từ 7 miền dữ liệu, 27 migration | §6 — ERD và từ điển theo schema (`ERD_TU_DIEN_DU_LIEU.md`) |
 | 7 | Không nhắc tới ORM | Prisma 7 | `CHUONG_4_XAY_DUNG_UNG_DUNG.md` mục 4.1 |
 | 8 | Đề mục trống, đánh số tay | — | §9 |
 
@@ -237,12 +238,13 @@ Bảng `packaging_option` lưu danh mục bao bì nạp sẵn gồm hộp carton
 Mỗi đơn con tham chiếu lựa chọn bao bì qua `sub_order.packaging_option_id`. Cột này cho phép giá trị `NULL`
 để đọc các đơn cũ. Admin có thể xem danh mục và hệ số CO2e tại `/admin/packaging`.
 
-## 6. Mô hình dữ liệu 39 bảng (điểm #6)
+## 6. Mô hình dữ liệu 41 bảng (điểm #6)
 
 **6a. Mục 3.4.2 – Sơ đồ thực thể và liên kết**
 
-> Sơ đồ thực thể – liên kết (ERD) mô tả 39 bảng thuộc 7 miền dữ liệu của Green Shopping. So với phiên bản 36 bảng,
-> ba bảng bổ sung quản lý tệp ảnh sản phẩm, quan hệ mời bạn và lượt dùng voucher. Schema Prisma và 21 migration
+> Sơ đồ thực thể – liên kết (ERD) mô tả 41 bảng thuộc 7 miền dữ liệu của Green Shopping. So với phiên bản 36 bảng,
+> năm bảng bổ sung quản lý tệp ảnh sản phẩm, quan hệ mời bạn, lượt dùng voucher, mốc đã xem thông báo và đăng ký chờ
+> xác thực email. Schema Prisma và 27 migration
 > xác định kiểu dữ liệu, ràng buộc và quan hệ giữa các bảng.
 
 Đối chiếu Hình 3.31 với các quan hệ và khóa ngoại trong [ERD và từ điển dữ liệu](ERD_TU_DIEN_DU_LIEU.md).
@@ -263,10 +265,12 @@ Mỗi đơn con tham chiếu lựa chọn bao bì qua `sub_order.packaging_optio
 | (mới) RevokedToken | Thêm khi cài đặt | Thu hồi JWT khi đăng xuất (BM-03) |
 | (mới) ProductFavorite | Thêm khi cài đặt | Lượt yêu thích sản phẩm |
 | (mới) OrderStatusEvent | Thêm khi cài đặt | Thay cho 2 bảng lịch sử ở trên |
+| (mới) NotificationState | Thêm khi cài đặt | Mốc đã xem chuông thông báo của mỗi tài khoản |
+| (mới) PendingRegistration | Thêm khi cài đặt | Thông tin đăng ký chờ xác thực email, xóa khi tạo tài khoản hoặc sau 1 giờ |
 
 **6c. Từ điển dữ liệu (3.4.3)**
 
-Đối chiếu 39 bảng với `ERD_TU_DIEN_DU_LIEU.md`, sinh lại bằng `node backend/scripts/generate-data-dictionary.mjs`.
+Đối chiếu 41 bảng với `ERD_TU_DIEN_DU_LIEU.md`, sinh lại bằng `node backend/scripts/generate-data-dictionary.mjs`.
 Mỗi tài khoản có mã mời duy nhất gồm 12 ký tự thập lục phân trong `user.referral_code`. Migration sinh mã
 cho cả tài khoản cũ và khôi phục lượt đã dùng của các đơn có mã voucher còn đối chiếu được.
 Bảng `promotion` có `eligibility`, `min_referrals`, `per_user_limit` và `min_green_score`. Mã cũ có ngưỡng điểm
@@ -292,7 +296,7 @@ voucher và đơn tổng. Tệp ảnh liên kết tới người tải qua `uplo
 
 | Mã | Ý nghĩa cập nhật ở Bảng 3.11 |
 |---|---|
-| UC-01 | Khách đăng ký với mã mời tùy chọn. Mỗi tài khoản có mã mời riêng để chia sẻ. |
+| UC-01 | Khách đăng ký với mã mời tùy chọn và xác thực email bằng mã 6 số. Mỗi tài khoản có mã mời riêng để chia sẻ. |
 | UC-07 | Khách theo dõi đơn và hủy một đơn con đang xử lý hoặc toàn bộ đơn nếu mọi đơn con còn đang xử lý. |
 | UC-12 | Seller chuẩn bị hoặc hủy đơn con của shop khi còn đang xử lý. Staff và Admin cập nhật vận chuyển và xử lý giao thất bại. |
 | UC-13 | Staff và Admin tra cứu tài khoản. Admin đổi vai trò, khóa và mở khóa. |
@@ -358,12 +362,14 @@ con). *Ngoại lệ*: "Refund đã COMPLETED → trả nguyên trạng (idempote
 
 | Trường | Nội dung |
 |---|---|
-| Mô tả | Khách tạo tài khoản và có thể nhập mã mời. Sau khi đăng ký, mỗi người có mã mời riêng. |
+| Mô tả | Khách điền thông tin, có thể nhập mã mời, rồi xác thực email bằng mã 6 số để tạo tài khoản. Sau khi đăng ký, mỗi người có mã mời riêng. |
 | Tác nhân | Guest. |
 | Kích hoạt | Khách mở trang đăng ký hoặc liên kết `/register?ref=MÃ`. Hệ thống điền sẵn mã từ liên kết và cho phép sửa hoặc bỏ mã. |
 | Điều kiện tiên quyết | Thông tin hợp lệ, email và số điện thoại chưa được sử dụng. Nếu nhập mã, người mời phải tồn tại và khác người đăng ký. |
-| Điều kiện sau cùng | Trong một giao dịch, hệ thống tạo tài khoản `ACTIVE` với mật khẩu đã băm, vai trò `CUSTOMER`, mã mời duy nhất, địa chỉ mặc định, ví điểm và nhật ký đăng ký. Nếu có mã hợp lệ, hệ thống ghi lời mời `PENDING`. |
-| Ngoại lệ | Mã sai, tự mời theo email hoặc số điện thoại, dữ liệu không hợp lệ (400). Email hoặc số điện thoại đã tồn tại (409). Giao dịch thất bại không để lại lời mời hay tài khoản dở dang. |
+| Luồng chính | (1) Khách gửi thông tin đăng ký. (2) Hệ thống kiểm tra, lưu đăng ký chờ và gửi mã tới email, chưa tạo tài khoản. (3) Khách nhập mã. (4) Mã đúng: hệ thống tạo tài khoản và chuyển tới trang đăng nhập. |
+| Luồng thay thế | Khách chọn gửi lại mã sau 60 giây, mã cũ hết hiệu lực. Khách chọn sửa thông tin và gửi lại form, nội dung đã điền được giữ. |
+| Điều kiện sau cùng | Trong một giao dịch, hệ thống xóa đăng ký chờ và tạo tài khoản `ACTIVE` với mật khẩu đã băm, vai trò `CUSTOMER`, mã mời duy nhất, địa chỉ mặc định, ví điểm và nhật ký đăng ký. Nếu có mã hợp lệ, hệ thống ghi lời mời `PENDING`. |
+| Ngoại lệ | Mã sai, tự mời theo email hoặc số điện thoại, dữ liệu không hợp lệ (400). Email hoặc số điện thoại đã tồn tại (409). Mã xác thực sai, quá 10 phút hoặc đã nhập quá 5 lần (400). Đăng ký chờ quá 1 giờ hoặc đã dùng (410). Gửi lại mã quá sớm hoặc quá 5 email trong 1 giờ (429). Không gửi được email (503). Giao dịch thất bại không để lại lời mời hay tài khoản dở dang. |
 | FR liên quan | FR-01. |
 
 Tại `/account/referrals`, người dùng xem mã, liên kết mời và danh sách bạn đã đăng ký.

@@ -5,7 +5,7 @@
  * Giảm thiểu: SameSite=Lax (chống CSRF điều hướng chéo), Secure khi chạy HTTPS, hạn = hạn JWT
  * (access token ngắn hạn, mặc định 30 phút), logout gọi API để backend THU HỒI token (revoked_token).
  * Quyền thật sự luôn được backend kiểm tra (JwtAuthGuard + RolesGuard); middleware chỉ để UX.
- * Chuyển sang cookie HttpOnly do backend phát hành là hạng mục riêng (xem FIX_P0_REPORT.md).
+ * Chuyển sang cookie HttpOnly do backend phát hành là hạng mục riêng.
  */
 export const ACCESS_TOKEN_COOKIE = 'gs_access_token';
 export const ROLES_COOKIE = 'gs_roles';

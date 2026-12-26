@@ -1,6 +1,6 @@
 # Chương 4. XÂY DỰNG ỨNG DỤNG
 
-> Bản đối chiếu ngày 14/12/2026 trên nhánh `voyager`. Phần cần nhóm tự làm đánh dấu **[Nhóm]**.
+> Bản đối chiếu ngày 26/12/2026 trên nhánh `fix/review-2026-12-21`. Phần cần nhóm tự làm đánh dấu **[Nhóm]**.
 
 ## 4.1. Môi trường và công cụ phát triển
 
@@ -8,16 +8,16 @@ Bảng 4.1. Công cụ và phiên bản sử dụng
 
 | Nhóm | Công cụ (phiên bản) | Vai trò trong đồ án |
 |---|---|---|
-| Ngôn ngữ, runtime | TypeScript 6.0 (backend), 5.9 (frontend); Node.js 24 | Một ngôn ngữ có kiểu tĩnh cho cả hai phía |
+| Ngôn ngữ, runtime | TypeScript 6.0 (backend), 5.9 (frontend); Node.js 24 (từ 24.9) | Một ngôn ngữ có kiểu tĩnh cho cả hai phía |
 | Frontend | Next.js 16.4 (App Router), React 19.3, Tailwind CSS 4.3 | Giao diện Storefront, kênh Người bán, khu Quản trị; middleware phân quyền theo vai trò |
 | Truy vấn dữ liệu FE | TanStack Query 5, Axios, Zod 4, React Hook Form | Bộ nhớ đệm phía client, kiểm tra biểu mẫu |
 | Biểu đồ | Recharts 3 | Biểu đồ CO2e theo ngày ở trang Báo cáo |
-| Backend | NestJS 12 (modular monolith), class-validator, Passport JWT, @nestjs/event-emitter, @nestjs/schedule, Swagger | REST API `/api`, kiểm tra dữ liệu vào, xác thực, sự kiện miền, tác vụ định kỳ, tài liệu API `/api/docs` |
-| ORM | **Prisma ORM 7.10** (schema chia 7 tệp theo miền, adapter MariaDB) | Ánh xạ 39 bảng, quản lý 21 migration, truy vấn có kiểu và giao dịch |
+| Backend | NestJS 12 (modular monolith), class-validator, Passport JWT, @nestjs/event-emitter, @nestjs/schedule, Nodemailer 10, Swagger | REST API `/api`, kiểm tra dữ liệu vào, xác thực, sự kiện miền, tác vụ định kỳ, gửi email qua SMTP, tài liệu API `/api/docs` |
+| ORM | **Prisma ORM 7.10** (schema chia 7 tệp theo miền, adapter MariaDB) | Ánh xạ 41 bảng, quản lý 27 migration, truy vấn có kiểu và giao dịch |
 | CSDL | MySQL 8.4 (InnoDB) | Lưu trữ quan hệ, khóa ngoại, CHECK constraint, transaction ACID |
 | Hạ tầng dev | Docker Compose | MySQL dev (cổng 3307) và MySQL test riêng (cổng 3308) |
-| Kiểm thử | Jest 30 + ts-jest, Supertest 7 | Unit test hàm/service, E2E gọi HTTP thật trên DB test |
-| Chất lượng mã | oxlint (type-aware), Prettier | Lint và định dạng |
+| Kiểm thử | Jest 30 + ts-jest, Supertest 7 | Unit test hàm/service backend và hàm xử lý frontend, E2E gọi HTTP thật trên DB test |
+| Chất lượng mã | oxlint (type-aware), Prettier | Lint backend và frontend, định dạng |
 | Quản lý mã nguồn | Git, GitHub (Pull Request) | Làm việc theo nhánh, review chéo |
 
 ## 4.2. Kiến trúc triển khai
@@ -30,14 +30,15 @@ flowchart LR
   FE -->|REST JSON + JWT| API["NestJS 12 – REST API /api"]
   subgraph API_MODULES[Module nghiệp vụ]
     AU[auth-user] --- SP[shop-product] --- CO[cart-order] --- PR[payment-refund]
-    SC[shipment-carbon] --- GC[green-coins] --- PM[promotion] --- RP[reports]
+    SC[shipment-carbon] --- GC[green-coins] --- PM[promotion] --- RP[reports] --- NT[notifications]
   end
   API --> API_MODULES
-  API_MODULES -->|Prisma ORM 7| DB[(MySQL 8.4 InnoDB\n39 bảng)]
+  API_MODULES -->|Prisma ORM 7| DB[(MySQL 8.4 InnoDB\n41 bảng)]
   CO -. "sự kiện miền order.delivered / sub-order.cancelled\n(trong cùng transaction)" .-> GC
   PR --> PAY{{"Payment Adapter\nMOCK · COD · VNPAY Sandbox"}}
   SC --> LOG{{"Logistics Adapter\nSIMULATION · Ahamove Staging"}}
-  API --> CRON["Tác vụ định kỳ\nhết hạn hồ sơ xanh · hết hạn thanh toán"]
+  AU --> MAIL{{"SMTP\nmã xác thực đăng ký"}}
+  API --> CRON["Tác vụ định kỳ\nhết hạn hồ sơ xanh · hết hạn thanh toán\nđồng bộ trạng thái Ahamove"]
 ```
 
 Hệ thống là **modular monolith**: một tiến trình NestJS, mỗi miền nghiệp vụ là một module có controller/service riêng,
@@ -51,17 +52,19 @@ Bảng 4.2. Module nghiệp vụ
 
 | Module | Use Case | Thành viên | API |
 |---|---|---|---|
-| auth-user | UC-01, UC-02, UC-03, UC-13 | Tuấn Tài | 16 |
+| auth-user | UC-01, UC-02, UC-03, UC-13 | Tuấn Tài | 18 |
 | shop-product | UC-04, UC-09, UC-10, UC-11, UC-15, UC-20, UC-22 | Tuấn Tài | 57 |
 | cart-order | UC-05, UC-06, UC-07, UC-16, UC-21 | Thái Bình | 14 |
-| payment-refund | UC-06 (thanh toán), UC-19 | Thái Bình | 8 |
+| payment-refund | UC-06 (thanh toán), UC-19 | Thái Bình | 9 |
 | shipment-carbon | UC-12, UC-17, Carbon Footprint | Thái Bình | 6 |
 | green-coins | UC-08 | Tuấn Tài | 5 |
 | promotion | UC-18 | Thái Bình | 5 |
 | reports | UC-14 | Tuấn Tài | 1 |
-| *Tổng* |  |  | **112** endpoint nghiệp vụ |
+| notifications | Chuông thông báo cho UC-06, UC-07, UC-08, UC-09, UC-11, UC-12, UC-18, UC-19 | **[Nhóm]** | 2 |
+| *Tổng* |  |  | **117** endpoint nghiệp vụ |
 
-Ngoài 112 endpoint nghiệp vụ, ứng dụng có một endpoint kiểm tra dịch vụ. Backend xác thực bằng JWT
+Ngoài 117 endpoint nghiệp vụ, ứng dụng có một endpoint kiểm tra dịch vụ. Module hạ tầng `mail` gửi email qua SMTP,
+không có API riêng. Backend xác thực bằng JWT
 (HS256, hạn mặc định 30 phút) và phân quyền theo bốn vai trò CUSTOMER, SELLER, STAFF, ADMIN.
 Mỗi yêu cầu cần xác thực đều kiểm tra trạng thái và vai trò hiện tại trong CSDL cùng danh sách token đã thu hồi
 (`revoked_token`). Vì thế, khóa tài khoản hoặc đổi vai trò có hiệu lực từ yêu cầu kế tiếp.
@@ -94,10 +97,15 @@ Các màn hình bổ sung để minh họa chức năng quản lý ưu đãi và
 
 | Màn hình | Thao tác và kết quả | UC |
 |---|---|---|
+| Đăng ký `/register`, bước nhập mã xác thực | Sau khi điền thông tin, khách nhập mã 6 số gửi tới email. Có nút "Gửi lại mã" (đếm ngược 60 giây) và "Sửa thông tin" (giữ nguyên nội dung đã điền). **[Nhóm]** chụp kèm email thật nhận được. | UC-01 |
 | Đăng ký `/register?ref=MÃ` và Mời bạn bè `/account/referrals` | Liên kết tự điền mã mời. Người mời xem mã cá nhân, sao chép liên kết và theo dõi từng lời mời. | UC-01, UC-18 |
 | Quản lý ưu đãi `/admin/promotions` | Admin cấu hình đối tượng, giới hạn lượt, số người cần mời và ngưỡng Green Score tùy chọn. | UC-18 |
 | Ưu đãi `/promotions` và giỏ hàng `/cart` | Khách xem điều kiện và số lượt đã dùng. Khi thay đổi sản phẩm đã chọn, giỏ hàng tính lại khoản giảm. | UC-18 |
 | Tra cứu đơn `/admin/orders` và chi tiết `/admin/orders/:id` | Staff và Admin tìm theo mã đơn hoặc số điện thoại người nhận, lọc theo shop, trạng thái đơn, trạng thái thanh toán và ngày đặt. Màn hình chỉ cho phép xem. | UC-21 |
+| Chuông thông báo trên thanh đầu trang (khu mua sắm, kênh Người bán, khu Quản trị) | Hiện số tin chưa đọc và tối đa 20 tin trong 30 ngày theo vai trò. Bấm vào tin để mở trang đơn hàng, Green Coins, ưu đãi hoặc sản phẩm liên quan. Khi mở danh sách, các tin đến tin mới nhất được đánh dấu đã xem. | UC-06, UC-07, UC-08, UC-09, UC-11, UC-12, UC-18, UC-19 |
+| Ô tìm kiếm ở các trang danh sách | Khách tìm trong Cửa hàng `/shops`, Ưu đãi `/promotions` và Đơn hàng `/orders`. Seller tìm trong Shop của tôi, Sản phẩm, Hồ sơ xanh và Tiến độ giao hàng. Staff và Admin tìm trong Duyệt hồ sơ shop, Kiểm duyệt xanh, Tiến độ giao hàng và Quản lý ưu đãi. | UC-04, UC-07, UC-09, UC-11, UC-12, UC-15, UC-18 |
+| Tiến độ giao hàng `/seller/shipments`, `/admin/shipments` khi bật Ahamove Staging | Mốc giao tự cập nhật theo Ahamove. Khi Ahamove hủy vận đơn trước lúc lấy hàng, màn hình hiện nút "Tạo lại vận đơn Ahamove (còn n/3 lần)". Hết lượt, Staff hoặc Admin chuyển đơn sang giao mô phỏng. | UC-12, UC-17 |
+| Kết quả thanh toán `/checkout/result?order=…` sau VNPAY Sandbox | Quay về từ VNPAY, khách thấy ngay kết quả của đúng đơn vừa trả: thành công, đã hủy, thất bại hoặc đang chờ xác nhận. | UC-06 |
 
 ## 4.4. Cài đặt các luồng nghiệp vụ trọng tâm
 
@@ -224,7 +232,7 @@ await tx.greenPointTransaction.create({ data: { type: entry.type, points: Number
 
 ### 4.4.5. Voucher theo tài khoản và Green Score
 
-Khi đăng ký bằng mã mời hợp lệ, hệ thống tạo lời mời ở trạng thái `PENDING`. Khi người được mời nhận thành công
+Khi đăng ký bằng mã mời hợp lệ và xác thực email xong, hệ thống tạo lời mời ở trạng thái `PENDING`. Khi người được mời nhận thành công
 đơn con đầu tiên, hệ thống đổi trạng thái thành `QUALIFIED` và lưu thời điểm. Các lần giao sau không làm tăng số
 bạn đã mời. Người mời có thể dùng voucher `REFERRER` sau khi đạt số bạn tối thiểu. Người được mời có thể dùng
 voucher `NEW_CUSTOMER` nếu chưa có đơn tổng nào còn hiệu lực. Đơn đang chờ thanh toán vẫn tính là đơn còn hiệu lực.
@@ -247,6 +255,88 @@ còn phải thu hoặc tạo `Refund` ở trạng thái `PENDING` cho phần đ�
 vẫn giữ lượt voucher. Khi hủy đơn con còn hiệu lực cuối cùng hoặc khi thanh toán trực tuyến thất bại, bị hủy hay hết hạn,
 hệ thống chuyển lượt sang `RELEASED`.
 
+### 4.4.7. Chuông thông báo
+
+Module `notifications` không lưu bản sao tin. Mỗi lần gọi `GET /api/notifications`, `NotificationsService` dựng danh
+sách từ các bảng lịch sử đã ghi cùng giao dịch với nghiệp vụ: `payment_event`, `order_status_event`, `refund`,
+`promotion`, `green_point_transaction` và kết quả duyệt hồ sơ xanh. Vì vậy tin không thể thiếu hay lệch so với dữ liệu
+đơn hàng. Danh sách gồm tối đa 20 tin trong 30 ngày gần nhất, theo vai trò của người đang đăng nhập:
+
+- Customer: kết quả thanh toán trực tuyến, hoàn tiền, tiến độ giao từng đơn con, voucher dùng được, Green Coins được
+  cộng khi đơn con giao thành công hoặc được hoàn.
+- Seller: đơn mới, đơn bị khách hủy, hãng vận chuyển hủy vận đơn; kết quả duyệt minh chứng và tuyên bố xanh kèm lý do
+  khi bị từ chối; chứng nhận hoặc minh chứng sắp hết hạn trong 30 ngày hoặc đã hết hạn.
+- Staff và Admin: giao thất bại, hãng hủy vận đơn. Riêng Admin thấy thêm yêu cầu hoàn tiền.
+
+Bảng `notification_state` chỉ giữ một mốc `seen_at` cho mỗi tài khoản. Tin có thời điểm sau mốc này là tin chưa đọc.
+Khi người dùng mở chuông, frontend gửi `POST /api/notifications/seen` với thời điểm của tin mới nhất. Mốc của tin voucher
+là thời điểm muộn nhất trong lúc tạo, lúc bắt đầu, lúc Admin bật lại voucher (`activated_at`) và, với voucher `REFERRER`,
+lúc lời mời thứ `min_referrals` đủ điều kiện. Nhờ vậy, voucher khách vừa đủ điều kiện hoặc vừa được bật lại vẫn hiện là
+tin chưa đọc.
+
+### 4.4.8. Tìm kiếm trên các màn hình danh sách
+
+Danh sách có phân trang được tìm ở backend qua tham số `search`: `GET /api/orders` (đơn của khách theo mã đơn `GS-…`,
+tên sản phẩm, tên shop, mã vận đơn), `GET /api/shipments` (Tiến độ giao hàng, thêm tên và số điện thoại người nhận;
+Seller chỉ thấy đơn của shop mình), `GET /api/shops` (tên hoặc phần giới thiệu cửa hàng) và
+`GET /api/green-moderation/queue`. Hàm `subOrderSearch` (`order-search.ts`) nhận diện mã đơn hiển thị, phần đầu mã đơn
+và số điện thoại, đồng thời thoát ký tự đại diện của `LIKE` để `%` không khớp mọi dòng. Các danh sách nhỏ đã tải sẵn
+(ưu đãi, hồ sơ shop chờ duyệt, Shop của tôi, cảnh báo hồ sơ xanh) được lọc ở frontend bằng `matchesSearch`, không phân
+biệt dấu, chữ đ và chữ hoa, chữ thường.
+
+### 4.4.9. Đồng bộ trạng thái và tạo lại vận đơn Ahamove Staging
+
+Tác vụ `AhamoveStatusScheduler` hỏi Ahamove 30 giây một lần cho các vận đơn chưa giao xong, nên đơn vẫn chuyển mốc khi
+máy demo không có ngrok để nhận webhook. Vận đơn chưa có mã thì được tra theo mã đối chiếu; trạng thái hỏi lại không ghi
+trùng lịch sử. Khi Ahamove hủy vận đơn trước lúc lấy hàng, đơn con giữ `READY` và không tính là một lần giao thất bại.
+Seller, Staff hoặc Admin tạo lại vận đơn bằng `POST /api/shipments/:subOrderId/dispatch`, tối đa 3 lần
+(`MAX_AHAMOVE_RECREATIONS`). Lần tạo bị lỗi không mất lượt, và tin đến muộn của vận đơn cũ bị bỏ qua. Khi hết lượt, khi
+Ahamove báo giao thất bại hoặc im lặng quá 1 giờ, Staff hoặc Admin chuyển đơn sang giao mô phỏng bằng
+`POST /api/shipments/:subOrderId/fallback-simulation`.
+
+### 4.4.10. Quay về từ VNPAY Sandbox
+
+`GET /api/payments/vnpay/return` kiểm tra chữ ký, ghi nhận kết quả nếu IPN chưa đến, rồi chuyển khách về
+`/checkout/result?order=<mã đơn>` với mọi kết quả: thành công, hủy, thất bại hoặc đang chờ. Trang kết quả đọc trạng thái
+thanh toán của đúng đơn đó, nên demo trên máy cá nhân không cần ngrok cho IPN. Chữ ký sai không làm thay đổi dữ liệu,
+và khách được chuyển về `/orders`.
+
+### 4.4.11. Xác thực email khi đăng ký
+
+Đăng ký gồm hai bước. `POST /api/auth/register` kiểm tra thông tin, lưu vào bảng chờ `pending_registration` và gửi mã 6 số
+tới email, trả 202 và **chưa tạo tài khoản**. `POST /api/auth/register/verify` nhận mã; đúng mã thì trong một giao dịch, hệ
+thống xóa dòng chờ rồi tạo tài khoản `ACTIVE`, vai trò, địa chỉ, ví điểm, lời mời và nhật ký.
+
+Nhóm chọn bảng chờ thay vì tạo sẵn tài khoản ở trạng thái `PENDING` vì hai lý do. Email và số điện thoại chưa xác thực
+không bị giữ chỗ, nên người gõ nhầm hoặc cố ý dùng email của người khác không cản được chủ thật đăng ký. Mã chỉ khớp đúng
+lần đăng ký đã sinh ra nó, nên mã gửi tới chủ email không thể kích hoạt một tài khoản mang mật khẩu do người khác đặt.
+
+Các giới hạn: mã có hiệu lực 10 phút, tối đa 5 lượt nhập cho mỗi mã, gửi lại sau 60 giây (`POST /api/auth/register/resend`,
+mã cũ hết hiệu lực), tối đa 5 email trong 1 giờ cho một địa chỉ, đăng ký chờ hết hiệu lực sau 1 giờ. CSDL chỉ lưu HMAC của
+mã. Lượt nhập được trừ bằng câu cập nhật có điều kiện **trước khi** so mã, nên gửi nhiều yêu cầu song song không vượt được
+giới hạn. Nếu gửi email lỗi, API trả 503 và không để lại đăng ký chờ.
+
+Đoạn mã 4.6. `backend/src/modules/auth-user/auth/auth.service.ts` (rút gọn)
+
+```ts
+const attempt = await this.prisma.pendingRegistration.updateMany({
+  where: { id, codeHash: pending.codeHash, failedAttempts: { lt: MAX_FAILED_ATTEMPTS } },
+  data: { failedAttempts: { increment: 1 } },                  // trừ lượt trước khi so mã
+});
+if (!attempt.count) throw new BadRequestException('Mã không còn dùng được do nhập sai quá nhiều lần...');
+if (!sameHash(hashVerificationCode(this.legacySalt, id, dto.code), pending.codeHash)) {
+  throw new BadRequestException('Mã xác thực không đúng');     // so sánh thời gian hằng
+}
+const user = await this.prisma.$transaction(async (tx) => {
+  const consumed = await tx.pendingRegistration.deleteMany({ where: { id } });
+  if (!consumed.count) throw new GoneException(/* ... */);     // mỗi lần đăng ký chỉ dùng một lần
+  return tx.user.create({ data: { /* thông tin đã lưu ở bước 1 */ status: USER_STATUS.ACTIVE } });
+});
+```
+
+Email gửi qua SMTP cấu hình trong `backend/.env` (`SMTP_*`), bắt buộc mã hóa TLS. Khi phát triển mà chưa cấu hình SMTP, mã
+được in ra log backend. Ở production, thiếu cấu hình này thì ứng dụng không khởi động.
+
 ## 4.5. Kiểm thử
 
 ### 4.5.1. Chiến lược
@@ -255,7 +345,11 @@ hệ thống chuyển lượt sang `RELEASED`.
   thái, chia giảm giá theo shop, sổ cái điểm, xác thực, phân quyền.
 - **E2E test** khởi động toàn bộ `AppModule`, gọi HTTP thật bằng Supertest trên **MySQL test riêng** (cổng 3308, tên DB
   bắt buộc kết thúc `_test`, có guard từ chối chạy nhầm vào DB dev), migrate bằng chính các migration của dự án.
-- Từ thư mục gốc, chạy `npm run test:unit -w backend` để kiểm thử đơn vị và `npm run test:e2e:db -w backend` để khởi động MySQL test, áp dụng migration và chạy E2E.
+- **Unit test frontend** (Jest) cho các hàm xử lý phía giao diện: phân quyền đường dẫn, chuyển hướng đăng nhập, số tiền
+  COD, nhãn thanh toán, tìm kiếm, nhãn vận đơn Ahamove, ngày hiệu lực hồ sơ xanh.
+- Kiểm thử tự động **không gửi email thật**: E2E thay hàm gửi bằng hộp thư trong bộ nhớ rồi đọc mã từ đó để đi hết hai
+  bước đăng ký.
+- Từ thư mục gốc (Node.js 24.9 trở lên), chạy `npm run test:unit -w backend` để kiểm thử đơn vị, `npm run test:e2e:db -w backend` để khởi động MySQL test, áp dụng migration và chạy E2E, và `npm test -w frontend` để kiểm thử frontend.
 
 ### 4.5.2. Số lượng test và độ bao phủ
 
@@ -263,31 +357,34 @@ Bảng 4.3. Số test theo nhóm (tất cả đạt)
 
 | Nhóm | Bộ test (suite) | Ca test |
 |---|---|---|
-| Unit — shop-product (tìm kiếm, sản phẩm Seller, Green Score, kiểm duyệt, tiêu chí, hết hạn, danh mục, DTO) | 10 | 86 |
-| Unit — cart-order (giỏ, đặt hàng, phân bổ giảm giá, trạng thái, hủy và tra cứu đơn) | 6 | 67 |
-| Unit — shipment-carbon (vận chuyển, Ahamove, webhook, carbon) | 4 | 53 |
-| Unit — auth-user, common (xác thực, JWT, guard, mật khẩu, địa chỉ, người dùng, cấu hình môi trường) | 8 | 80 |
-| Unit — payment-refund (thanh toán, VNPAY Sandbox) | 2 | 33 |
-| Unit — green-coins, reports | 4 | 29 |
-| Unit — promotion (điều kiện voucher theo tài khoản, lượt dùng và điểm xanh) | 1 | 9 |
+| Unit — shop-product (tìm kiếm, sản phẩm Seller, Green Score, kiểm duyệt, tiêu chí, hết hạn, ngày hiệu lực hồ sơ, danh mục, DTO) | 11 | 95 |
+| Unit — cart-order (giỏ, đặt hàng, phân bổ giảm giá, trạng thái, hủy, tìm và tra cứu đơn) | 7 | 71 |
+| Unit — shipment-carbon (vận chuyển, Ahamove, tự đồng bộ trạng thái, webhook, carbon) | 5 | 67 |
+| Unit — auth-user, common (xác thực, JWT, guard, mật khẩu, địa chỉ, người dùng, gửi email, cấu hình môi trường) | 9 | 88 |
+| Unit — payment-refund (thanh toán, VNPAY Sandbox) | 2 | 36 |
+| Unit — green-coins, reports | 4 | 32 |
+| Unit — promotion (điều kiện voucher theo tài khoản, lượt dùng, điểm xanh, mốc bật lại) | 1 | 11 |
+| Unit — notifications (chuông thông báo: mốc báo voucher, Green Coins, hồ sơ xanh) | 1 | 11 |
 | Unit — khác (guard chống chạy nhầm DB, health) | 2 | 9 |
-| **Unit tổng** | **37** | **366** |
-| E2E — xác thực, phân quyền và khóa tài khoản | 1 | 51 |
-| E2E — sản phẩm, lọc, yêu thích | 1 | 39 |
-| E2E — kiểm duyệt xanh, Green Score | 1 | 27 |
-| E2E — giỏ, voucher, lời mời, đặt hàng, thanh toán, vận chuyển, điểm, hủy, hoàn tiền và tra cứu đơn | 1 | 43 |
+| **Unit tổng** | **42** | **420** |
+| E2E — xác thực, mã xác thực email khi đăng ký, phân quyền và khóa tài khoản | 1 | 60 |
+| E2E — sản phẩm, lọc, yêu thích, tìm cửa hàng | 1 | 40 |
+| E2E — kiểm duyệt xanh, Green Score, thông báo hồ sơ xanh | 1 | 29 |
+| E2E — giỏ, voucher, lời mời, đặt hàng, thanh toán, vận chuyển, Ahamove Staging, điểm, hủy, hoàn tiền, tìm và tra cứu đơn, chuông thông báo | 1 | 65 |
 | E2E — địa chỉ, ưu đãi, quy tắc điểm, báo cáo, đổi mật khẩu | 1 | 5 |
 | E2E — health | 1 | 3 |
-| **E2E tổng** | **6** | **168** |
+| **E2E tổng** | **6** | **202** |
+| Frontend — phân quyền đường dẫn, chuyển hướng đăng nhập, số tiền COD, thanh toán, tìm kiếm, Ahamove, hồ sơ xanh, ảnh sản phẩm, bộ nhớ đệm đơn, yêu thích | 14 | 65 |
+| **Frontend tổng** | **14** | **65** |
 
-Bảng 4.4. Độ bao phủ mã nguồn backend (không tính client Prisma sinh tự động)
+Bảng 4.4. Độ bao phủ mã nguồn backend (không tính client Prisma sinh tự động), đo ngày 26/12/2026
 
 | Đo trên | Câu lệnh | Nhánh | Hàm | Dòng |
 |---|---|---|---|---|
-| Unit test | 47,75% | 42,00% | 43,09% | 47,79% |
-| E2E test | 88,38% | 71,68% | 90,66% | 90,09% |
+| Unit test | 49,69% | 43,93% | 46,76% | 49,92% |
+| E2E test | 89,21% | 72,43% | 91,44% | 90,93% |
 
-Hai lần đo dùng cùng phạm vi `src/**/*.ts`, loại trừ `src/generated/**` và `src/**/*.spec.ts`.
+Hai lần đo dùng Jest `--coverage` với cùng phạm vi `src/**/*.ts`, loại trừ `src/generated/**` và `src/**/*.spec.ts`.
 Kết quả E2E bao gồm các tình huống đặt đơn đồng thời, hủy đơn khi Seller xác nhận sẵn sàng giao
 và hai Admin đồng thời thay đổi quyền hoặc trạng thái của nhau.
 
@@ -314,8 +411,22 @@ Bảng 4.5. Ca kiểm thử tiêu biểu
 | TC-15 | UC-18 | Hai đơn đồng thời dùng mã khách mới | Chỉ một đơn dùng được mã. Hủy toàn bộ đơn đó trả lại lượt | E2E `checkout-flow.e2e-spec.ts` | Đạt |
 | TC-16 | UC-18 | Chỉ sản phẩm chưa chọn có Green Score đạt ngưỡng | Không giảm giá. Khi chọn thêm sản phẩm đạt ngưỡng, mã áp dụng được | E2E `checkout-flow.e2e-spec.ts` | Đạt |
 | TC-17 | UC-21 | Admin và Staff tìm theo mã đơn hoặc số điện thoại, kết hợp tên shop, ngày đặt và trạng thái | Kết quả đúng bộ lọc, tính đủ ngày Việt Nam. Customer và Seller bị từ chối truy cập | E2E `checkout-flow.e2e-spec.ts` | Đạt |
+| TC-18 | UC-07, UC-12 | Khách đặt đơn, Seller và Staff chuyển các mốc giao, khách mở chuông | Tin đặt hàng và từng mốc giao hiện là chưa đọc, mới nhất trước. Sau khi gửi mốc đã xem, các tin đó thành đã đọc. Khách khác không thấy | E2E `checkout-flow.e2e-spec.ts` (Chuông thông báo) | Đạt |
+| TC-19 | UC-12, UC-19 | Khách hủy đơn đã thanh toán trực tuyến; lịch sử đơn con ghi Ahamove hủy vận đơn rồi báo giao thất bại | Seller thấy đơn mới, khách hủy đơn và Ahamove hủy vận đơn. Admin thấy yêu cầu hoàn tiền. Staff chỉ thấy tin vận chuyển | E2E `checkout-flow.e2e-spec.ts` (Chuông thông báo) | Đạt |
+| TC-20 | UC-08 | Đơn con có điểm giao thành công | Khách thấy tin "Bạn được cộng Green Coins" đúng số điểm của bút toán `earn:{subOrderId}`. Khách khác không thấy | E2E `checkout-flow.e2e-spec.ts` | Đạt |
+| TC-21 | UC-09, UC-11 | Staff từ chối một minh chứng kèm lý do và duyệt tuyên bố xanh; chứng nhận còn 10 ngày hiệu lực | Chủ shop thấy tin minh chứng bị từ chối kèm lý do, tuyên bố được duyệt và chứng nhận sắp hết hạn. Seller khác và khách không thấy | E2E `green-moderation.e2e-spec.ts` | Đạt |
+| TC-22 | UC-18 | Khách vừa đủ số bạn mời của voucher `REFERRER` tạo từ trước; Admin bật lại voucher đã tắt | Tin voucher hiện là chưa đọc với mốc là lúc lời mời thứ `min_referrals` đủ điều kiện hoặc lúc bật lại, không bị 20 tin mới hơn đẩy ra | Unit `notifications.service.spec.ts`, `promotions.service.spec.ts` | Đạt |
+| TC-23 | UC-07, UC-12 | Tìm đơn theo mã đơn, sản phẩm, shop, mã vận đơn, người nhận | Khách chỉ thấy đơn của mình, Seller chỉ thấy đơn của shop mình. Ký tự `%` không khớp mọi dòng | E2E `checkout-flow.e2e-spec.ts`; unit `order-search.spec.ts` | Đạt |
+| TC-24 | UC-04, UC-18 | Khách tìm cửa hàng theo tên hoặc phần giới thiệu; gõ "do da" ở ô tìm của danh sách đã tải | Không trả cửa hàng chưa hoạt động. "do da" khớp "Đồ da thuộc" (không phân biệt dấu, chữ đ, hoa thường) | E2E `products.e2e-spec.ts`; frontend `search.util.spec.ts` | Đạt |
+| TC-25 | UC-17 | Ahamove đổi trạng thái vận đơn khi không có webhook | Tác vụ định kỳ cập nhật mốc giao. Hỏi lại không ghi trùng lịch sử | E2E `checkout-flow.e2e-spec.ts` (Ahamove Staging); unit `ahamove-status.scheduler.spec.ts` | Đạt |
+| TC-26 | UC-12, UC-17 | Ahamove liên tục hủy vận đơn trước khi lấy hàng, có một lần tạo vận đơn lỗi | Đơn giữ `READY`. Tạo lại được 3 lần, lần lỗi không mất lượt. Hết lượt chỉ còn chuyển sang giao mô phỏng | E2E `checkout-flow.e2e-spec.ts` (Ahamove Staging); frontend `ahamove-cancelled.spec.ts` | Đạt |
+| TC-27 | UC-06 | Return VNPAY hợp lệ đến trước IPN; Return sai chữ ký | Ghi nhận thanh toán thành công rồi chuyển về `/checkout/result?order=…`. Chữ ký sai không đổi đơn | E2E `checkout-flow.e2e-spec.ts` (VNPAY Sandbox); unit `vnpay-sandbox.adapter.spec.ts` | Đạt |
+| TC-28 | UC-01 | Đăng ký rồi đăng nhập khi chưa nhập mã; nhập sai mã; nhập đúng mã | Chưa có tài khoản nên đăng nhập 401. Mã sai 400. Mã đúng 201 và đăng nhập được. CSDL không lưu mã gốc, mã không dùng lại được (410) | E2E `auth.e2e-spec.ts` (Xác thực email khi đăng ký) | Đạt |
+| TC-29 | UC-01 | Gửi 8 lần mã sai song song, sau đó gửi mã đúng | Chỉ tính 5 lượt, mã đúng cũng bị từ chối. Gửi lại mã thì đăng ký được | E2E `auth.e2e-spec.ts` | Đạt |
+| TC-30 | UC-01 | Máy chủ email lỗi khi đăng ký và khi gửi lại mã; đăng ký 6 lần với cùng email | 503, không để lại đăng ký chờ, mã cũ vẫn dùng được. Lần thứ 6 bị từ chối 429 | E2E `auth.e2e-spec.ts` | Đạt |
 
-Ngày 14/12/2026, cả 366 ca kiểm thử đơn vị trong 37 bộ và 168 ca E2E trong 6 bộ đều đạt. Tổng cộng có 534 ca.
+Ngày 26/12/2026 (Node.js 24.17), cả 420 ca kiểm thử đơn vị backend trong 42 bộ, 202 ca E2E trong 6 bộ và 65 ca kiểm thử
+frontend trong 14 bộ đều đạt. Tổng cộng có 687 ca.
 
 ### 4.5.4. Ba kịch bản E2E tiêu biểu
 

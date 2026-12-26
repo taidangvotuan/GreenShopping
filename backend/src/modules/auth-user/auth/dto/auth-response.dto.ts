@@ -20,6 +20,14 @@ export class AuthUserDto {
   @ApiProperty() createdAt: Date;
 }
 
+/** Đăng ký đang chờ nhập mã xác thực email. */
+export class PendingRegistrationDto {
+  @ApiProperty({ format: 'uuid', description: 'Gửi kèm khi xác thực hoặc gửi lại mã' }) registrationId: string;
+  @ApiProperty() email: string;
+  @ApiProperty({ example: 600, description: 'Mã còn hiệu lực (giây)' }) expiresInSeconds: number;
+  @ApiProperty({ example: 60, description: 'Chờ bao lâu mới được gửi lại mã (giây)' }) resendAfterSeconds: number;
+}
+
 export class LoginResponseDto {
   @ApiProperty() access_token: string;
   @ApiProperty({ example: 'Bearer' }) token_type: string;

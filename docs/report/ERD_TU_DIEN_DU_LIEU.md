@@ -3,7 +3,7 @@
 > Chạy `node backend/scripts/generate-data-dictionary.mjs` để cập nhật từ `backend/prisma/schema/*.prisma`.
 > Mô tả lấy từ chú thích `///` và phần giải thích nghiệp vụ trong chương trình sinh tài liệu.
 
-Cơ sở dữ liệu MySQL có **40 bảng**, **344 cột** và **62 khóa ngoại** thuộc 7 miền nghiệp vụ.
+Cơ sở dữ liệu MySQL có **41 bảng**, **358 cột** và **63 khóa ngoại** thuộc 7 miền nghiệp vụ.
 Bảng quản lý migration của Prisma được loại khỏi thống kê. Khóa ngoại nối hai miền xuất hiện trên cả hai sơ đồ và chỉ được đếm một lần.
 
 Trong sơ đồ, PK là khóa chính, FK là khóa ngoại và UK là khóa duy nhất. Nhãn trên mỗi đường nối là tên cột khóa ngoại.
@@ -11,7 +11,7 @@ Các khóa ghép và chỉ mục được liệt kê dưới bảng tương ứn
 
 | Miền | Bảng |
 |---|---|
-| Tài khoản & phân quyền | `user`, `notification_state`, `revoked_token`, `role`, `user_role`, `permission`, `role_permission`, `address`, `audit_log` |
+| Tài khoản & phân quyền | `user`, `pending_registration`, `notification_state`, `revoked_token`, `role`, `user_role`, `permission`, `role_permission`, `address`, `audit_log` |
 | Shop, sản phẩm & kiểm duyệt xanh | `shop`, `category`, `product`, `product_image`, `product_image_file`, `certification`, `product_certification`, `product_favorite`, `green_criterion`, `product_green_evidence`, `green_claim`, `green_evaluation`, `green_evaluation_detail` |
 | Giỏ hàng, đơn hàng & bao bì | `cart`, `cart_item`, `master_order`, `sub_order`, `packaging_option`, `order_item` |
 | Thanh toán & hoàn tiền | `payment`, `refund`, `payment_event` |
@@ -34,6 +34,21 @@ erDiagram
     VARCHAR_30 status
     TIMESTAMP_0 created_at
     TIMESTAMP_0 updated_at
+  }
+  pending_registration {
+    CHAR_36 pending_registration_id PK
+    VARCHAR_255 email
+    VARCHAR_20 phone
+    VARCHAR_150 full_name
+    DATE date_of_birth
+    VARCHAR_255 address_line
+    VARCHAR_255 password_hash
+    CHAR_36 inviter_id FK
+    CHAR_64 code_hash
+    DATETIME_3 code_sent_at
+    INT send_count
+    INT failed_attempts
+    DATETIME_3 created_at
   }
   notification_state {
     CHAR_36 user_id PK, FK
@@ -90,6 +105,7 @@ erDiagram
     TEXT note
     TIMESTAMP_0 created_at
   }
+  user |o--o{ pending_registration : "inviter_id"
   user ||--o| notification_state : "user_id"
   user ||--o{ revoked_token : "user_id"
   user ||--o{ user_role : "user_id"
@@ -135,14 +151,38 @@ erDiagram
 | `created_at` | TIMESTAMP(0) | NOT NULL, DEFAULT CURRENT_TIMESTAMP |  |
 | `updated_at` | TIMESTAMP(0) | NULL, tự cập nhật khi sửa |  |
 
-### Bảng `notification_state` (model NotificationState)
+### Bảng `pending_registration` (model PendingRegistration)
 
-Chuông thông báo: nội dung được dựng từ lịch sử thanh toán, giao hàng, hoàn tiền và khuyến mãi (không lưu bản sao); bảng này chỉ giữ mốc khách đã xem đến đâu. Chưa có dòng nào = chưa xem lần nào.
+Đăng ký chờ xác thực email: chỉ khi nhập đúng mã gửi tới email mới tạo `user` rồi xóa dòng này, nên email / SĐT chưa xác thực không bị giữ chỗ. Mỗi lần gửi form là một dòng riêng (mã chỉ khớp đúng lần đăng ký đó); quá 1 giờ thì dọn.
 
 | Cột | Kiểu dữ liệu | Ràng buộc | Mô tả |
 |---|---|---|---|
-| `user_id` | CHAR(36) | PK, FK → user(user_id) ON DELETE CASCADE ON UPDATE CASCADE, NOT NULL |  |
-| `seen_at` | TIMESTAMP(3) | NOT NULL |  |
+| `pending_registration_id` | CHAR(36) | PK, NOT NULL, DEFAULT UUID (ứng dụng) | Mã lần đăng ký. Trình duyệt gửi kèm khi xác thực hoặc gửi lại mã. |
+| `email` | VARCHAR(255) | NOT NULL | Địa chỉ nhận mã. Không đặt UNIQUE vì đăng ký chưa xác thực không giữ chỗ email. |
+| `phone` | VARCHAR(20) | NOT NULL | Số điện thoại đã chuẩn hóa. Không đặt UNIQUE vì đăng ký chưa xác thực không giữ chỗ số điện thoại. |
+| `full_name` | VARCHAR(150) | NOT NULL |  |
+| `date_of_birth` | DATE | NOT NULL |  |
+| `address_line` | VARCHAR(255) | NOT NULL |  |
+| `password_hash` | VARCHAR(255) | NOT NULL | Hash bcrypt, chép sang `user` khi xác thực xong. |
+| `inviter_id` | CHAR(36) | FK → user(user_id) ON DELETE SET NULL ON UPDATE CASCADE, NULL | Chủ mã mời, nếu người đăng ký nhập mã hợp lệ. |
+| `code_hash` | CHAR(64) | NOT NULL | HMAC-SHA256 của mã 6 số gắn với lần đăng ký này. Không lưu mã gốc. |
+| `code_sent_at` | DATETIME(3) | NOT NULL | Lần gửi mã gần nhất. Mã có hiệu lực 10 phút, gửi lại sau 60 giây. |
+| `send_count` | INT | NOT NULL, DEFAULT 1 | Số email đã gửi cho lần đăng ký này. Tổng theo địa chỉ email không quá 5 trong 1 giờ. |
+| `failed_attempts` | INT | NOT NULL, DEFAULT 0 | Số lượt đã nhập với mã hiện tại, tối đa 5. Gửi mã mới thì tính lại từ 0. |
+| `created_at` | DATETIME(3) | NOT NULL, DEFAULT CURRENT_TIMESTAMP | Thời điểm gửi form. Sau 1 giờ, đăng ký chờ hết hiệu lực và được dọn. |
+
+- `INDEX(email)`
+- `INDEX(created_at)`
+- `INDEX(inviter_id)`
+
+### Bảng `notification_state` (model NotificationState)
+
+Chuông thông báo: nội dung được dựng từ lịch sử thanh toán, giao hàng, hoàn tiền, khuyến mãi, Green Coins và kết quả duyệt hồ sơ xanh (không lưu bản sao); bảng này chỉ giữ mốc người dùng đã xem đến đâu. Chưa có dòng nào = chưa xem lần nào.
+
+| Cột | Kiểu dữ liệu | Ràng buộc | Mô tả |
+|---|---|---|---|
+| `user_id` | CHAR(36) | PK, FK → user(user_id) ON DELETE CASCADE ON UPDATE CASCADE, NOT NULL | Tài khoản sở hữu mốc đã xem. Mỗi tài khoản có tối đa một dòng. |
+| `seen_at` | TIMESTAMP(3) | NOT NULL | Thời điểm của tin mới nhất người dùng đã xem. Tin có thời điểm sau mốc này là tin chưa đọc. |
 
 ### Bảng `revoked_token` (model RevokedToken)
 
@@ -1179,6 +1219,7 @@ erDiagram
     INT per_user_limit
     DECIMAL_5_2 min_green_score
     DATETIME_3 created_at
+    DATETIME_3 activated_at
   }
   referral {
     CHAR_36 referral_id PK
@@ -1222,7 +1263,8 @@ erDiagram
 | `min_referrals` | INT | NOT NULL, DEFAULT 1 | Số bạn tối thiểu đã đạt QUALIFIED, lớn hơn 0. Chỉ xét với REFERRER. |
 | `per_user_limit` | INT | NOT NULL, DEFAULT 1 | Số lượt APPLIED tối đa của một tài khoản đối với voucher này, lớn hơn 0. |
 | `min_green_score` | DECIMAL(5,2) | NULL | Ngưỡng từ 0 đến 100. Ít nhất một sản phẩm đã chọn phải có Green Score công khai đạt ngưỡng. NULL nếu bỏ điều kiện này. |
-| `created_at` | DATETIME(3) | NOT NULL, DEFAULT CURRENT_TIMESTAMP | Lúc Admin tạo voucher: khuyến mãi được báo từ mốc muộn hơn giữa created_at và starts_at. |
+| `created_at` | DATETIME(3) | NOT NULL, DEFAULT CURRENT_TIMESTAMP | Lúc Admin tạo voucher. Chuông báo khuyến mãi từ mốc muộn nhất trong created_at, starts_at, activated_at (voucher REFERRER: cả lúc lời mời thứ min_referrals đủ điều kiện). |
+| `activated_at` | DATETIME(3) | NULL | Lần gần nhất Admin bật lại voucher đang tắt. Chuông thông báo báo lại voucher từ mốc này. NULL nếu chưa từng bật lại. |
 
 - `INDEX(active, starts_at, ends_at)`
 

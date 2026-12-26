@@ -35,8 +35,11 @@ model Promotion {
   perUserLimit Int                   @default(1) @map("per_user_limit")
   /// NULL: không yêu cầu điểm. Nếu có, ít nhất một sản phẩm được chọn phải đạt ngưỡng công khai.
   minGreenScore Decimal?             @map("min_green_score") @db.Decimal(5, 2)
-  /// Lúc Admin tạo voucher: khuyến mãi được báo từ mốc muộn hơn giữa created_at và starts_at.
+  /// Lúc Admin tạo voucher. Chuông báo khuyến mãi từ mốc muộn nhất trong created_at, starts_at, activated_at
+  /// (voucher REFERRER: cả lúc lời mời thứ min_referrals đủ điều kiện).
   createdAt    DateTime              @default(now()) @map("created_at") @db.DateTime(3)
+  /// R-06: lần gần nhất Admin bật lại voucher đang tắt; NULL nếu chưa từng bật lại.
+  activatedAt  DateTime?             @map("activated_at") @db.DateTime(3)
   redemptions  PromotionRedemption[]
 
   @@index([active, startsAt, endsAt])

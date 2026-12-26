@@ -50,6 +50,19 @@ export interface RegisterPayload {
   confirmPassword: string;
 }
 
+/** Đăng ký đang chờ nhập mã xác thực email (chưa có tài khoản). */
+export interface PendingRegistration {
+  registrationId: string;
+  email: string;
+  expiresInSeconds: number;
+  resendAfterSeconds: number;
+}
+
+export interface VerifyRegistrationPayload {
+  registrationId: string;
+  code: string;
+}
+
 export interface ReferralOverview {
   referralCode: string;
   qualifiedCount: number;

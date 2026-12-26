@@ -24,6 +24,22 @@ const NOTES = {
   user: {
     referral_code: 'Mã mời riêng gồm 12 ký tự thập lục phân. Khi thêm cột, hệ thống sinh mã cả cho tài khoản cũ.',
   },
+  notification_state: {
+    user_id: 'Tài khoản sở hữu mốc đã xem. Mỗi tài khoản có tối đa một dòng.',
+    seen_at: 'Thời điểm của tin mới nhất người dùng đã xem. Tin có thời điểm sau mốc này là tin chưa đọc.',
+  },
+  pending_registration: {
+    pending_registration_id: 'Mã lần đăng ký. Trình duyệt gửi kèm khi xác thực hoặc gửi lại mã.',
+    email: 'Địa chỉ nhận mã. Không đặt UNIQUE vì đăng ký chưa xác thực không giữ chỗ email.',
+    phone: 'Số điện thoại đã chuẩn hóa. Không đặt UNIQUE vì đăng ký chưa xác thực không giữ chỗ số điện thoại.',
+    password_hash: 'Hash bcrypt, chép sang `user` khi xác thực xong.',
+    inviter_id: 'Chủ mã mời, nếu người đăng ký nhập mã hợp lệ.',
+    code_hash: 'HMAC-SHA256 của mã 6 số gắn với lần đăng ký này. Không lưu mã gốc.',
+    code_sent_at: 'Lần gửi mã gần nhất. Mã có hiệu lực 10 phút, gửi lại sau 60 giây.',
+    send_count: 'Số email đã gửi cho lần đăng ký này. Tổng theo địa chỉ email không quá 5 trong 1 giờ.',
+    failed_attempts: 'Số lượt đã nhập với mã hiện tại, tối đa 5. Gửi mã mới thì tính lại từ 0.',
+    created_at: 'Thời điểm gửi form. Sau 1 giờ, đăng ký chờ hết hiệu lực và được dọn.',
+  },
   product_image: {
     image_url: 'Với ảnh tải lên, cột này lưu đường dẫn `/api/product-images/{image_file_id}`. Liên kết dùng URL, không có khóa ngoại tới tệp.',
   },
@@ -53,6 +69,7 @@ const NOTES = {
     min_referrals: 'Số bạn tối thiểu đã đạt QUALIFIED, lớn hơn 0. Chỉ xét với REFERRER.',
     per_user_limit: 'Số lượt APPLIED tối đa của một tài khoản đối với voucher này, lớn hơn 0.',
     min_green_score: 'Ngưỡng từ 0 đến 100. Ít nhất một sản phẩm đã chọn phải có Green Score công khai đạt ngưỡng. NULL nếu bỏ điều kiện này.',
+    activated_at: 'Lần gần nhất Admin bật lại voucher đang tắt. Chuông thông báo báo lại voucher từ mốc này. NULL nếu chưa từng bật lại.',
   },
   referral: {
     referral_id: 'Mã định danh lời mời.',

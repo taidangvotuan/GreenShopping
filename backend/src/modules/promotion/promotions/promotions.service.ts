@@ -157,9 +157,15 @@ export class PromotionsService {
       throw new BadRequestException('Green Score chỉ được có tối đa 2 chữ số thập phân.');
     }
     try {
-      return await (id
-        ? this.db.promotion.update({ where: { id }, data })
-        : this.db.promotion.create({ data }));
+      if (!id) return await this.db.promotion.create({ data });
+      return await this.db.$transaction(async (tx) => {
+        // R-06: bật lại voucher đang tắt thì ghi activated_at để chuông báo như tin mới. Điều kiện active = false
+        // khóa dòng trong transaction, nên chỉ lần bật thật sự (false → true) mới ghi mốc.
+        if (data.active) {
+          await tx.promotion.updateMany({ where: { id, active: false }, data: { activatedAt: new Date() } });
+        }
+        return tx.promotion.update({ where: { id }, data });
+      });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         throw new ConflictException('Mã voucher đã tồn tại.');

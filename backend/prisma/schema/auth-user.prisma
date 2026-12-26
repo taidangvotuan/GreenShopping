@@ -51,12 +51,38 @@ model User {
   lateResolvedPayments   Payment[]              @relation("PaymentLateResolvedBy")
   uploadedProductImages  ProductImageFile[]     @relation("ProductImageFileUploadedBy")
   notificationState      NotificationState?
+  invitedRegistrations   PendingRegistration[]
 
   @@map("user")
 }
 
-/// Chuông thông báo: nội dung được dựng từ lịch sử thanh toán, giao hàng, hoàn tiền và khuyến mãi (không lưu bản sao);
-/// bảng này chỉ giữ mốc khách đã xem đến đâu. Chưa có dòng nào = chưa xem lần nào.
+/// Đăng ký chờ xác thực email: chỉ khi nhập đúng mã gửi tới email mới tạo `user` rồi xóa dòng này, nên email / SĐT chưa
+/// xác thực không bị giữ chỗ. Mỗi lần gửi form là một dòng riêng (mã chỉ khớp đúng lần đăng ký đó); quá 1 giờ thì dọn.
+model PendingRegistration {
+  id             String   @id @default(uuid()) @map("pending_registration_id") @db.Char(36)
+  email          String   @db.VarChar(255)
+  phone          String   @db.VarChar(20)
+  fullName       String   @map("full_name") @db.VarChar(150)
+  dateOfBirth    DateTime @map("date_of_birth") @db.Date
+  addressLine    String   @map("address_line") @db.VarChar(255)
+  passwordHash   String   @map("password_hash") @db.VarChar(255)
+  inviterId      String?  @map("inviter_id") @db.Char(36)
+  codeHash       String   @map("code_hash") @db.Char(64)
+  codeSentAt     DateTime @map("code_sent_at") @db.DateTime(3)
+  sendCount      Int      @default(1) @map("send_count")
+  failedAttempts Int      @default(0) @map("failed_attempts")
+  createdAt      DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  inviter User? @relation(fields: [inviterId], references: [id], onDelete: SetNull)
+
+  @@index([email])
+  @@index([createdAt])
+  @@index([inviterId])
+  @@map("pending_registration")
+}
+
+/// Chuông thông báo: nội dung được dựng từ lịch sử thanh toán, giao hàng, hoàn tiền, khuyến mãi, Green Coins và kết quả
+/// duyệt hồ sơ xanh (không lưu bản sao); bảng này chỉ giữ mốc người dùng đã xem đến đâu. Chưa có dòng nào = chưa xem lần nào.
 model NotificationState {
   userId String   @id @map("user_id") @db.Char(36)
   seenAt DateTime @map("seen_at") @db.Timestamp(3)

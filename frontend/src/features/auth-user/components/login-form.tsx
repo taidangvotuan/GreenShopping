@@ -39,7 +39,7 @@ export function LoginForm() {
       )}
       {registeredEmail && !login.isError && (
         <p role="status" className="rounded-lg bg-primary-100 px-3 py-2 text-sm text-primary-900">
-          Tạo tài khoản thành công. Hãy đăng nhập để bắt đầu mua sắm xanh!
+          Email đã được xác thực, tạo tài khoản thành công. Hãy đăng nhập để bắt đầu mua sắm xanh!
         </p>
       )}
       {login.isError && (

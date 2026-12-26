@@ -2,7 +2,7 @@
 
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Check } from 'lucide-react';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { Button } from '../../../shared/components/ui/button';
 import { DateInput } from '../../../shared/components/ui/date-input';
@@ -17,6 +17,8 @@ import {
   type RegisterFormInput,
   type RegisterFormValues,
 } from '../schemas';
+import type { PendingRegistration } from '../types';
+import { VerifyEmailForm } from './verify-email-form';
 
 /** 4 vạch độ mạnh theo Figma: độ dài · hoa & thường · số · ký tự đặc biệt. */
 function PasswordStrength({ password }: { password: string }) {
@@ -71,7 +73,8 @@ function PasswordStrength({ password }: { password: string }) {
 }
 
 export function RegisterForm({ referralCode = '', redirect }: { referralCode?: string; redirect?: string }) {
-  const registerMutation = useRegister(redirect);
+  const registerMutation = useRegister();
+  const [pending, setPending] = useState<PendingRegistration | null>(null);
 
   const {
     register,
@@ -104,7 +107,12 @@ export function RegisterForm({ referralCode = '', redirect }: { referralCode?: s
   // acceptTerms chỉ dùng ở giao diện; confirmPassword gửi lên để backend kiểm tra lại.
   // Không gửi vai trò: tài khoản đăng ký công khai luôn là Khách hàng (BM-06).
   const onSubmit = ({ acceptTerms: _terms, ...payload }: RegisterFormValues) =>
-    registerMutation.mutate(payload);
+    registerMutation.mutate(payload, { onSuccess: setPending });
+
+  // Form đã điền vẫn được giữ trong useForm → "Sửa thông tin" quay lại không phải nhập lại
+  if (pending) {
+    return <VerifyEmailForm pending={pending} redirect={redirect} onBack={() => setPending(null)} />;
+  }
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} noValidate className="flex flex-col gap-5">
@@ -171,7 +179,7 @@ export function RegisterForm({ referralCode = '', redirect }: { referralCode?: s
         placeholder="hoaian@example.com"
         maxLength={255}
         required
-        hint="Dùng để đăng nhập và nhận thông tin đơn hàng."
+        hint="Mã xác thực sẽ được gửi tới email này. Email cũng dùng để đăng nhập."
         error={errors.email?.message}
         {...register('email')}
       />
@@ -229,7 +237,7 @@ export function RegisterForm({ referralCode = '', redirect }: { referralCode?: s
         isLoading={registerMutation.isPending}
         disabled={!isValid || registerMutation.isPending}
       >
-        Tạo tài khoản xanh
+        Tiếp tục và nhận mã xác thực
       </Button>
 
       <p className="border-t border-gray-200 pt-4 text-xs text-gray-600">

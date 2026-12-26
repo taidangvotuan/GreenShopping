@@ -3,9 +3,13 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  GoneException,
+  HttpException,
+  HttpStatus,
   Injectable,
   InternalServerErrorException,
   Logger,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -21,6 +25,7 @@ import {
 } from '../../../common/utils/password.util';
 import { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { MailService } from '../../mail/mail.service';
 import {
   AUDIT_ACTION,
   INVALID_CREDENTIALS_MESSAGE,
@@ -28,9 +33,26 @@ import {
   PUBLIC_REGISTRATION_ROLE,
   USER_STATUS,
 } from './auth.constants';
-import type { AuthUserDto, LoginResponseDto, LogoutResponseDto } from './dto/auth-response.dto';
+import type {
+  AuthUserDto,
+  LoginResponseDto,
+  LogoutResponseDto,
+  PendingRegistrationDto,
+} from './dto/auth-response.dto';
 import type { LoginDto } from './dto/login.dto';
 import type { RegisterDto } from './dto/register.dto';
+import type { VerifyRegistrationDto } from './dto/verify-registration.dto';
+import {
+  CODE_TTL_MS,
+  generateVerificationCode,
+  hashVerificationCode,
+  MAX_FAILED_ATTEMPTS,
+  MAX_SENDS_PER_EMAIL,
+  PENDING_TTL_MS,
+  RESEND_COOLDOWN_MS,
+  sameHash,
+  verificationEmail,
+} from './registration-code';
 
 /** Thông tin ngữ cảnh request để ghi audit log. */
 export interface RequestMeta {
@@ -51,6 +73,9 @@ type UserWithAccess = Prisma.UserGetPayload<{ include: typeof userWithAccessIncl
 
 const EMAIL_TAKEN_MESSAGE = 'Email đã được sử dụng';
 const PHONE_TAKEN_MESSAGE = 'Số điện thoại đã được sử dụng';
+const REGISTRATION_GONE_MESSAGE = 'Phiên đăng ký không còn hiệu lực. Vui lòng đăng ký lại';
+
+const tooManyRequests = (message: string) => new HttpException(message, HttpStatus.TOO_MANY_REQUESTS);
 
 /** Phần `meta` của lỗi Prisma P2002 (unique constraint) mà ta cần đọc. */
 interface UniqueViolationMeta {
@@ -82,13 +107,14 @@ function uniqueViolationTarget(error: unknown): string | null {
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
-  /** Muối của định dạng SHA-256 cũ — chỉ dùng để xác minh rồi nâng cấp hash cũ sang bcrypt. */
+  /** Muối của định dạng SHA-256 cũ (xác minh rồi nâng cấp sang bcrypt); cũng là khóa HMAC của mã xác thực email. */
   private readonly legacySalt: string;
   private readonly expiresIn: string;
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwt: JwtService,
+    private readonly mail: MailService,
     config: ConfigService,
   ) {
     this.legacySalt = config.getOrThrow<string>('PASSWORD_SALT');
@@ -96,9 +122,9 @@ export class AuthService {
   }
 
   // ------------------------------------------------------------------
-  // POST /auth/register
+  // POST /auth/register — kiểm tra thông tin, gửi mã tới email; CHƯA tạo tài khoản
   // ------------------------------------------------------------------
-  async register(dto: RegisterDto, meta: RequestMeta): Promise<AuthUserDto> {
+  async register(dto: RegisterDto): Promise<PendingRegistrationDto> {
     const email = dto.email.toLowerCase();
     const phone = normalizeVnPhone(dto.phone);
     let inviterId: string | undefined;
@@ -125,6 +151,100 @@ export class AuthService {
       );
     }
 
+    // Dọn đăng ký quá hạn (chứa thông tin cá nhân) — bảng chỉ giữ dữ liệu trong PENDING_TTL_MS
+    await this.prisma.pendingRegistration.deleteMany({
+      where: { createdAt: { lt: new Date(Date.now() - PENDING_TTL_MS) } },
+    });
+    await this.assertCanSendCode(email);
+
+    const id = randomUUID();
+    const code = generateVerificationCode();
+    // BM-02: bcrypt (salt riêng từng hash, cost BCRYPT_COST)
+    const passwordHash = await hashPassword(dto.password);
+    const now = new Date();
+    await this.prisma.pendingRegistration.create({
+      data: {
+        id,
+        email,
+        phone,
+        fullName: dto.fullName,
+        // GS-14: DATE, đã kiểm YYYY-MM-DD có thật ở DTO
+        dateOfBirth: new Date(`${dto.dateOfBirth}T00:00:00.000Z`),
+        addressLine: dto.address,
+        passwordHash,
+        inviterId,
+        codeHash: hashVerificationCode(this.legacySalt, id, code),
+        codeSentAt: now,
+        createdAt: now,
+      },
+    });
+    try {
+      await this.mail.send(verificationEmail(email, dto.fullName, code));
+    } catch (error) {
+      await this.prisma.pendingRegistration.deleteMany({ where: { id } });
+      throw this.mailFailure(error);
+    }
+    return this.toPendingRegistration(id, email);
+  }
+
+  // ------------------------------------------------------------------
+  // POST /auth/register/resend — mã mới, mã cũ hết hiệu lực
+  // ------------------------------------------------------------------
+  async resendRegistrationCode(id: string): Promise<PendingRegistrationDto> {
+    const pending = await this.findPendingRegistration(id);
+    const waitMs = pending.codeSentAt.getTime() + RESEND_COOLDOWN_MS - Date.now();
+    if (waitMs > 0) {
+      throw tooManyRequests(`Vui lòng chờ ${Math.ceil(waitMs / 1000)} giây trước khi gửi lại mã`);
+    }
+    await this.assertCanSendCode(pending.email);
+
+    const code = generateVerificationCode();
+    const codeHash = hashVerificationCode(this.legacySalt, id, code);
+    // Điều kiện theo mã cũ: hai yêu cầu gửi lại đồng thời chỉ gửi một email
+    const claimed = await this.prisma.pendingRegistration.updateMany({
+      where: { id, codeHash: pending.codeHash },
+      data: { codeHash, codeSentAt: new Date(), failedAttempts: 0, sendCount: { increment: 1 } },
+    });
+    if (!claimed.count) throw tooManyRequests('Mã mới vừa được gửi. Vui lòng kiểm tra email');
+    try {
+      await this.mail.send(verificationEmail(pending.email, pending.fullName, code));
+    } catch (error) {
+      // Email không đi → trả lại mã cũ và lượt gửi để người dùng thử lại ngay
+      await this.prisma.pendingRegistration.updateMany({
+        where: { id, codeHash },
+        data: {
+          codeHash: pending.codeHash,
+          codeSentAt: pending.codeSentAt,
+          failedAttempts: pending.failedAttempts,
+          sendCount: { decrement: 1 },
+        },
+      });
+      throw this.mailFailure(error);
+    }
+    return this.toPendingRegistration(id, pending.email);
+  }
+
+  // ------------------------------------------------------------------
+  // POST /auth/register/verify — đúng mã thì tạo tài khoản ACTIVE
+  // ------------------------------------------------------------------
+  async verifyRegistration(dto: VerifyRegistrationDto, meta: RequestMeta): Promise<AuthUserDto> {
+    const { registrationId: id } = dto;
+    const pending = await this.findPendingRegistration(id);
+    if (pending.codeSentAt.getTime() + CODE_TTL_MS <= Date.now()) {
+      throw new BadRequestException('Mã xác thực đã hết hạn. Vui lòng gửi lại mã');
+    }
+    // SECURITY: trừ lượt TRƯỚC khi so mã, trong một câu UPDATE có điều kiện → gửi song song cũng không vượt giới hạn
+    const attempt = await this.prisma.pendingRegistration.updateMany({
+      where: { id, codeHash: pending.codeHash, failedAttempts: { lt: MAX_FAILED_ATTEMPTS } },
+      data: { failedAttempts: { increment: 1 } },
+    });
+    if (!attempt.count) {
+      throw new BadRequestException('Mã không còn dùng được do nhập sai quá nhiều lần. Vui lòng gửi lại mã');
+    }
+    if (!sameHash(hashVerificationCode(this.legacySalt, id, dto.code), pending.codeHash)) {
+      throw new BadRequestException('Mã xác thực không đúng');
+    }
+
     // SECURITY (BM-06): vai trò cố định phía server — payload không có (và không được có) trường role.
     const roleName = PUBLIC_REGISTRATION_ROLE;
     // SECURITY: Chống SQL Injection bằng parameterized query
@@ -134,22 +254,24 @@ export class AuthService {
       throw new InternalServerErrorException(`Hệ thống chưa khởi tạo vai trò ${roleName}`);
     }
 
-    // BM-02: bcrypt (salt riêng từng hash, cost BCRYPT_COST)
-    const passwordHash = await hashPassword(dto.password);
-
+    const { email, phone, fullName, inviterId } = pending;
     try {
       // Tạo tài khoản, vai trò, ví điểm, địa chỉ, lời mời và nhật ký trong cùng giao dịch:
       // bất kỳ bước nào lỗi thì rollback toàn bộ, không để lại tài khoản "nửa vời".
       const user = await this.prisma.$transaction(async (tx) => {
+        // Mỗi lần đăng ký chỉ dùng được một lần (bấm xác nhận hai lần → lần sau 410)
+        const consumed = await tx.pendingRegistration.deleteMany({ where: { id } });
+        if (!consumed.count) throw new GoneException(REGISTRATION_GONE_MESSAGE);
+
         // SECURITY: Chống SQL Injection bằng parameterized query
         const created = await tx.user.create({
           data: {
-            fullName: dto.fullName,
+            fullName,
             email,
             phone,
-            passwordHash,
-            // GS-14: ngày sinh lưu ở hồ sơ (DATE, đã kiểm YYYY-MM-DD có thật ở DTO), không còn ở nhật ký
-            dateOfBirth: new Date(`${dto.dateOfBirth}T00:00:00.000Z`),
+            passwordHash: pending.passwordHash,
+            // GS-14: ngày sinh lưu ở hồ sơ, không ghi vào nhật ký
+            dateOfBirth: pending.dateOfBirth,
             status: USER_STATUS.ACTIVE,
             roles: { create: { roleId: role.id } },
             greenPointAccount: { create: { balance: 0n } },
@@ -157,11 +279,11 @@ export class AuthService {
             // chỉ có 1 ô địa chỉ → lưu toàn bộ vào address_line; tỉnh/phường bổ sung khi thanh toán.
             addresses: {
               create: {
-                recipientName: dto.fullName,
+                recipientName: fullName,
                 phone,
                 province: '',
                 ward: '',
-                addressLine: dto.address,
+                addressLine: pending.addressLine,
                 isDefault: true,
               },
             },
@@ -178,28 +300,20 @@ export class AuthService {
             action: AUDIT_ACTION.REGISTER,
             entityType: 'User',
             entityId: created.id,
-            newValue: {
-              email,
-              phone,
-              fullName: dto.fullName,
-              roles: [roleName],
-            },
+            newValue: { email, phone, fullName, roles: [roleName] },
             note: this.formatMeta(meta),
           },
         });
         return created;
       });
 
-      // TODO: Email verification hook
-      // (Giai đoạn sau: tạo token xác thực + gửi email kích hoạt cho `user.email` tại đây.)
-
       return this.toAuthUser(user);
     } catch (e) {
-      // DL-01: hai request đăng ký song song cùng email/SĐT cùng qua bước kiểm tra phía trên
+      // DL-01: email/SĐT được tài khoản khác dùng trong lúc chờ mã, hoặc hai lần xác thực song song
       // → UNIQUE(email) / UNIQUE(phone) của MySQL chặn lại; báo 409 đúng trường bị trùng.
       const target = uniqueViolationTarget(e);
       if (target?.includes('referral_code') || target?.includes('referralcode')) {
-        throw new ConflictException('Chưa tạo được mã mời cho tài khoản. Vui lòng đăng ký lại.');
+        throw new ConflictException('Chưa tạo được mã mời cho tài khoản. Vui lòng xác nhận lại.');
       }
       if (target !== null) {
         throw new ConflictException(
@@ -212,6 +326,40 @@ export class AuthService {
       }
       throw e;
     }
+  }
+
+  private async findPendingRegistration(id: string) {
+    // SECURITY: Chống SQL Injection bằng parameterized query
+    const pending = await this.prisma.pendingRegistration.findUnique({ where: { id } });
+    if (!pending || pending.createdAt.getTime() + PENDING_TTL_MS <= Date.now()) {
+      throw new GoneException(REGISTRATION_GONE_MESSAGE);
+    }
+    return pending;
+  }
+
+  /** Giới hạn số email mã gửi tới một địa chỉ, tính trên mọi lần đăng ký còn hiệu lực của địa chỉ đó. */
+  private async assertCanSendCode(email: string): Promise<void> {
+    const { _sum } = await this.prisma.pendingRegistration.aggregate({
+      where: { email, createdAt: { gte: new Date(Date.now() - PENDING_TTL_MS) } },
+      _sum: { sendCount: true },
+    });
+    if ((_sum.sendCount ?? 0) >= MAX_SENDS_PER_EMAIL) {
+      throw tooManyRequests('Email này đã nhận quá nhiều mã xác thực. Vui lòng thử lại sau 1 giờ');
+    }
+  }
+
+  private mailFailure(error: unknown): ServiceUnavailableException {
+    this.logger.error(`Không gửi được email xác thực: ${String(error)}`);
+    return new ServiceUnavailableException('Không gửi được email xác thực. Vui lòng thử lại sau');
+  }
+
+  private toPendingRegistration(registrationId: string, email: string): PendingRegistrationDto {
+    return {
+      registrationId,
+      email,
+      expiresInSeconds: CODE_TTL_MS / 1000,
+      resendAfterSeconds: RESEND_COOLDOWN_MS / 1000,
+    };
   }
 
   // ------------------------------------------------------------------
@@ -246,9 +394,6 @@ export class AuthService {
     if (user.status !== USER_STATUS.ACTIVE) {
       throw new ForbiddenException(this.statusMessage(user.status));
     }
-
-    // TODO: Email verification check hook
-    // (Giai đoạn sau: chặn đăng nhập nếu email chưa được xác thực.)
 
     const authUser = this.toAuthUser(user);
     const payload: JwtPayload = {

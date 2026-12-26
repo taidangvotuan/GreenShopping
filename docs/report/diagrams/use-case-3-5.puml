@@ -14,6 +14,7 @@ Admin -up-|> U
 rectangle "Tài khoản" {
   usecase "UC-01\nĐăng ký tài khoản" as UC01 <<done>>
   usecase "Kiểm tra email, số điện thoại\nvà băm mật khẩu" as D1 <<done>>
+  usecase "Xác thực email\nbằng mã 6 số" as D11 <<done>>
   usecase "Tạo tài khoản CUSTOMER,\nđịa chỉ, tài khoản điểm và mã mời" as D2 <<done>>
   usecase "UC-02\nĐăng nhập/đăng xuất" as UC02 <<done>>
   usecase "Đăng nhập bằng email\nhoặc số điện thoại" as D3 <<done>>
@@ -38,6 +39,7 @@ Guest -[hidden]- Customer
 UC01 <. D10 : <<extend>>
 D10 <.. UC18 : <<trace>>
 UC01 ..> D1 : <<include>>
+UC01 ..> D11 : <<include>>
 UC01 ..> D2 : <<include>>
 UC02 ..> D3 : <<include>>
 D4 .> UC02 : <<extend>>

@@ -29,8 +29,42 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Đăng ký tài khoản khách hàng (server luôn gán CUSTOMER; gửi kèm "role" → 400) */
+        /** Đăng ký bước 1: kiểm tra thông tin và gửi mã xác thực tới email, chưa tạo tài khoản (gửi kèm "role" → 400) */
         post: operations["AuthController_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/register/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Đăng ký bước 2: nhập đúng mã trong email → tạo tài khoản (server luôn gán CUSTOMER) */
+        post: operations["AuthController_verifyRegistration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/register/resend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Gửi lại mã xác thực đăng ký; mã cũ hết hiệu lực */
+        post: operations["AuthController_resendRegistrationCode"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1617,6 +1651,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Thông báo 30 ngày gần nhất theo vai trò của người đang đăng nhập */
+        get: operations["NotificationsController_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notifications/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Đánh dấu đã xem các thông báo đến mốc `until` */
+        post: operations["NotificationsController_markSeen"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1654,6 +1722,36 @@ export interface components {
              */
             confirmPassword: string;
         };
+        PendingRegistrationDto: {
+            /**
+             * Format: uuid
+             * @description Gửi kèm khi xác thực hoặc gửi lại mã
+             */
+            registrationId: string;
+            email: string;
+            /**
+             * @description Mã còn hiệu lực (giây)
+             * @example 600
+             */
+            expiresInSeconds: number;
+            /**
+             * @description Chờ bao lâu mới được gửi lại mã (giây)
+             * @example 60
+             */
+            resendAfterSeconds: number;
+        };
+        VerifyRegistrationDto: {
+            /**
+             * Format: uuid
+             * @description registrationId nhận từ POST /auth/register
+             */
+            registrationId: string;
+            /**
+             * @description Mã 6 chữ số gửi tới email đăng ký
+             * @example 042917
+             */
+            code: string;
+        };
         AuthUserDto: {
             /** Format: uuid */
             userId: string;
@@ -1682,6 +1780,13 @@ export interface components {
             permissions: string[];
             /** Format: date-time */
             createdAt: string;
+        };
+        ResendRegistrationCodeDto: {
+            /**
+             * Format: uuid
+             * @description registrationId nhận từ POST /auth/register
+             */
+            registrationId: string;
         };
         LoginDto: {
             /**
@@ -2177,6 +2282,28 @@ export interface components {
             note?: string;
         };
         FallbackToSimulationDto: Record<string, never>;
+        NotificationDto: {
+            /** @description Khóa ổn định theo nguồn, ví dụ payment:12 */
+            id: string;
+            /** @enum {string} */
+            type: "PAYMENT" | "ORDER" | "DELIVERY" | "PROMOTION" | "GREEN_COINS" | "GREEN_DOSSIER";
+            title: string;
+            message: string;
+            /** @description Đường dẫn trang cần mở trên giao diện khi bấm vào */
+            href: string;
+            /** Format: date-time */
+            createdAt: string;
+            unread: boolean;
+        };
+        NotificationListDto: {
+            items: components["schemas"]["NotificationDto"][];
+            /** @description Số thông báo chưa đọc trong danh sách trả về */
+            unreadCount: number;
+        };
+        MarkNotificationsSeenDto: {
+            /** Format: date-time */
+            until: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -2216,13 +2343,13 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Tạo tài khoản thành công */
-            201: {
+            /** @description Đã gửi mã, chờ xác thực */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AuthUserDto"];
+                    "application/json": components["schemas"]["PendingRegistrationDto"];
                 };
             };
             /** @description Dữ liệu không hợp lệ hoặc có trường không được phép */
@@ -2241,6 +2368,109 @@ export interface operations {
             };
             /** @description Gửi quá nhiều yêu cầu */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Không gửi được email xác thực */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AuthController_verifyRegistration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VerifyRegistrationDto"];
+            };
+        };
+        responses: {
+            /** @description Tạo tài khoản thành công */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthUserDto"];
+                };
+            };
+            /** @description Mã sai, hết hạn hoặc đã nhập sai quá số lần cho phép */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Email hoặc số điện thoại vừa được tài khoản khác sử dụng */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Phiên đăng ký không còn hiệu lực, cần đăng ký lại */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Gửi quá nhiều yêu cầu */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AuthController_resendRegistrationCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResendRegistrationCodeDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PendingRegistrationDto"];
+                };
+            };
+            /** @description Phiên đăng ký không còn hiệu lực, cần đăng ký lại */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Chưa hết thời gian chờ hoặc đã gửi quá nhiều mã */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Không gửi được email xác thực */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2756,6 +2986,8 @@ export interface operations {
             query?: {
                 page?: number;
                 limit?: number;
+                /** @description Tìm theo tên hoặc phần giới thiệu cửa hàng */
+                search?: string;
             };
             header?: never;
             path?: never;
@@ -3180,6 +3412,8 @@ export interface operations {
             query?: {
                 page?: number;
                 limit?: number;
+                /** @description Tìm theo tên sản phẩm hoặc tên shop */
+                search?: string;
             };
             header?: never;
             path?: never;
@@ -4136,8 +4370,10 @@ export interface operations {
     };
     OrdersController_list: {
         parameters: {
-            query: {
-                page: number;
+            query?: {
+                page?: number;
+                /** @description Mã đơn GS-XXXXXXXX, tên sản phẩm, tên shop hoặc mã vận đơn */
+                search?: string;
             };
             header?: never;
             path?: never;
@@ -4649,9 +4885,11 @@ export interface operations {
     };
     ShipmentsController_list: {
         parameters: {
-            query: {
-                page: number;
-                status: string;
+            query?: {
+                page?: number;
+                status?: "AWAITING_PAYMENT" | "PROCESSING" | "READY" | "IN_TRANSIT" | "OUT_FOR_DELIVERY" | "DELIVERED" | "DELIVERY_FAILED" | "CANCELLED";
+                /** @description Mã đơn GS-XXXXXXXX, mã vận đơn, tên hoặc số điện thoại người nhận, tên sản phẩm, tên shop */
+                search?: string;
             };
             header?: never;
             path?: never;
@@ -4767,6 +5005,46 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    NotificationsController_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationListDto"];
+                };
+            };
+        };
+    };
+    NotificationsController_markSeen: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarkNotificationsSeenDto"];
+            };
+        };
         responses: {
             200: {
                 headers: {
