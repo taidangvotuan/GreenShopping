@@ -17,6 +17,7 @@ import {
 import { AuthService } from '../../src/modules/auth-user/auth/auth.service';
 import type { LoginDto } from '../../src/modules/auth-user/auth/dto/login.dto';
 import type { RegisterDto } from '../../src/modules/auth-user/auth/dto/register.dto';
+import type { MailMessage, MailService } from '../../src/modules/mail/mail.service';
 import type { PrismaService } from '../../src/prisma/prisma.service';
 
 jest.setTimeout(30_000);
@@ -58,8 +59,21 @@ function setup() {
   const tx = {
     user: { create: jest.fn() },
     auditLog: { create: jest.fn() },
+    pendingRegistration: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
   };
+  /** Bản ghi đăng ký chờ duy nhất, đủ để chạy bước 1 rồi bước 2. */
+  let pending: Record<string, unknown> | null = null;
   const prisma = {
+    pendingRegistration: {
+      deleteMany: jest.fn(),
+      aggregate: jest.fn().mockResolvedValue({ _sum: { sendCount: null } }),
+      create: jest.fn(({ data }: { data: Record<string, unknown> }) => {
+        pending = data;
+        return Promise.resolve(data);
+      }),
+      findUnique: jest.fn(() => Promise.resolve(pending)),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+    },
     user: { findFirst: jest.fn(), findUnique: jest.fn(), updateMany: jest.fn() },
     role: { findUnique: jest.fn() },
     auditLog: { create: jest.fn() },
@@ -79,8 +93,15 @@ function setup() {
     secret: 'unit-test-secret-0123456789-abcdefghijklmnopqrstuvwxyz',
     signOptions: { algorithm: 'HS256', expiresIn: '30m' },
   });
-  const service = new AuthService(prisma as unknown as PrismaService, jwt, config);
-  return { service, prisma, tx, jwt };
+  const mail = { send: jest.fn((_message: MailMessage) => Promise.resolve()) };
+  const service = new AuthService(prisma as unknown as PrismaService, jwt, mail as unknown as MailService, config);
+  /** Đăng ký rồi xác thực bằng đúng mã trong email đã gửi. */
+  const registerAndVerify = async (dto: RegisterDto) => {
+    const { registrationId } = await service.register(dto);
+    const code = /\b\d{6}\b/.exec(mail.send.mock.calls[0][0].text)![0];
+    return service.verifyRegistration({ registrationId, code }, {});
+  };
+  return { service, prisma, tx, jwt, mail, registerAndVerify };
 }
 
 /** Lỗi unique như Prisma 7 + adapter MariaDB ném ra (không có meta.target). */
@@ -93,9 +114,9 @@ function adapterUniqueError(index: string) {
   });
 }
 
-describe('AuthService.register', () => {
+describe('AuthService.register → verifyRegistration', () => {
   it('BM-06: luôn gán CUSTOMER kể cả khi payload lọt kèm role=ADMIN; mật khẩu băm bcrypt', async () => {
-    const { service, prisma, tx } = setup();
+    const { registerAndVerify, prisma, tx } = setup();
     prisma.user.findFirst.mockResolvedValue(null);
     prisma.role.findUnique.mockResolvedValue({ id: 'role-customer', name: 'CUSTOMER' });
     tx.user.create.mockImplementation(({ data }: { data: { passwordHash: string } }) =>
@@ -103,7 +124,7 @@ describe('AuthService.register', () => {
     );
 
     const tampered = { ...registerDto, role: 'ADMIN' } as unknown as RegisterDto;
-    const user = await service.register(tampered, {});
+    const user = await registerAndVerify(tampered);
 
     expect(prisma.role.findUnique).toHaveBeenCalledWith({ where: { name: 'CUSTOMER' } });
     const { data } = tx.user.create.mock.calls[0][0];
@@ -114,25 +135,25 @@ describe('AuthService.register', () => {
   });
 
   it('GS-14: ngày sinh lưu vào hồ sơ user, không ghi vào nhật ký REGISTER', async () => {
-    const { service, prisma, tx } = setup();
+    const { registerAndVerify, prisma, tx } = setup();
     prisma.user.findFirst.mockResolvedValue(null);
     prisma.role.findUnique.mockResolvedValue({ id: 'role-customer', name: 'CUSTOMER' });
     tx.user.create.mockImplementation(({ data }: { data: { passwordHash: string } }) =>
       Promise.resolve(userRow(data.passwordHash)),
     );
 
-    await service.register(registerDto, {});
+    await registerAndVerify(registerDto);
 
     expect(tx.user.create.mock.calls[0][0].data.dateOfBirth).toEqual(new Date('2000-01-31T00:00:00.000Z'));
     expect(tx.auditLog.create.mock.calls[0][0].data.newValue).not.toHaveProperty('dateOfBirth');
   });
 
   it('báo lỗi cấu hình (500) khi CSDL chưa có role CUSTOMER — không rơi về role khác', async () => {
-    const { service, prisma, tx } = setup();
+    const { registerAndVerify, prisma, tx } = setup();
     prisma.user.findFirst.mockResolvedValue(null);
     prisma.role.findUnique.mockResolvedValue(null);
 
-    await expect(service.register(registerDto, {})).rejects.toBeInstanceOf(
+    await expect(registerAndVerify(registerDto)).rejects.toBeInstanceOf(
       InternalServerErrorException,
     );
     expect(tx.user.create).not.toHaveBeenCalled();
@@ -146,24 +167,24 @@ describe('AuthService.register', () => {
     ['meta.target kiểu cũ: "user_email_key"', { code: 'P2002', meta: { target: 'user_email_key' } }, 'Email đã được sử dụng'],
     ['không có thông tin trường', { code: 'P2002', meta: {} }, 'Email hoặc số điện thoại đã được sử dụng'],
   ])('DL-01: P2002 (%s) → 409 đúng trường', async (_label, error, message) => {
-    const { service, prisma, tx } = setup();
+    const { registerAndVerify, prisma, tx } = setup();
     prisma.user.findFirst.mockResolvedValue(null);
     prisma.role.findUnique.mockResolvedValue({ id: 'role-customer', name: 'CUSTOMER' });
     tx.user.create.mockRejectedValue(error);
 
-    const result = service.register(registerDto, {});
+    const result = registerAndVerify(registerDto);
     await expect(result).rejects.toBeInstanceOf(ConflictException);
     await expect(result).rejects.toThrow(message);
   });
 
   it('lỗi khác P2002 được ném tiếp nguyên trạng', async () => {
-    const { service, prisma, tx } = setup();
+    const { registerAndVerify, prisma, tx } = setup();
     prisma.user.findFirst.mockResolvedValue(null);
     prisma.role.findUnique.mockResolvedValue({ id: 'role-customer', name: 'CUSTOMER' });
     const failure = Object.assign(new Error('deadlock'), { code: 'P2034' });
     tx.user.create.mockRejectedValue(failure);
 
-    await expect(service.register(registerDto, {})).rejects.toBe(failure);
+    await expect(registerAndVerify(registerDto)).rejects.toBe(failure);
   });
 });
 

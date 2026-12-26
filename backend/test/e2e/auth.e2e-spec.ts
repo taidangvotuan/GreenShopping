@@ -21,7 +21,9 @@ import {
   hashPassword,
   isBcryptHash,
 } from '../../src/common/utils/password.util';
+import { MailService } from '../../src/modules/mail/mail.service';
 import { PrismaService } from '../../src/prisma/prisma.service';
+import { captureCodes, registerVerified } from '../register-verified';
 
 process.env.NODE_ENV = 'test';
 
@@ -58,6 +60,7 @@ const nextEmail = (tag: string) => `e2e.${tag}.${RUN}.${emailSeq++}@test.greensh
 describe('Auth & RBAC (e2e)', () => {
   let app: INestApplication<App>;
   let prisma: PrismaService;
+  let codeOf: (email: string) => string;
   const createdUserIds: string[] = [];
 
   const customer = {
@@ -76,6 +79,7 @@ describe('Auth & RBAC (e2e)', () => {
     setupApp(app);
     await app.init();
     prisma = app.get(PrismaService);
+    codeOf = captureCodes(app);
 
     // Bảo đảm role tồn tại kể cả khi chưa chạy seed
     for (const name of ['CUSTOMER', 'SELLER', 'STAFF', 'ADMIN']) {
@@ -88,6 +92,7 @@ describe('Auth & RBAC (e2e)', () => {
       await prisma.auditLog.deleteMany({ where: { entityId: { in: createdUserIds } } });
       await prisma.user.deleteMany({ where: { id: { in: createdUserIds } } }); // cascade UserRole, GreenPointAccount
     }
+    await prisma?.pendingRegistration.deleteMany({ where: { email: { contains: `.${RUN}.` } } });
     await app?.close();
   });
 
@@ -115,10 +120,8 @@ describe('Auth & RBAC (e2e)', () => {
   // ------------------------------------------------------------------
   describe('POST /api/auth/register', () => {
     it('201 — tạo User + UserRole(CUSTOMER) + GreenPointAccount(0) + AuditLog, không lộ password_hash', async () => {
-      const res = await request(app.getHttpServer())
-        .post('/api/auth/register')
-        .send(customer)
-        .expect(201);
+      const res = await registerVerified(app, codeOf, customer);
+      expect(res.status).toBe(201);
 
       expect(res.body.success).toBe(true);
       const user = res.body.data;
@@ -171,13 +174,11 @@ describe('Auth & RBAC (e2e)', () => {
       expect(res.body.message).toBe('Số điện thoại đã được sử dụng');
     });
 
-    it('DL-01: 2 đăng ký đồng thời cùng SĐT → đúng một 201 và một 409 "Số điện thoại đã được sử dụng"', async () => {
+    it('DL-01: 2 lần xác thực đồng thời cùng SĐT → đúng một 201 và một 409 "Số điện thoại đã được sử dụng"', async () => {
       const phone = nextPhone();
       const responses = await Promise.all(
         ['race-a', 'race-b'].map((tag) =>
-          request(app.getHttpServer())
-            .post('/api/auth/register')
-            .send({ ...customer, email: nextEmail(tag), phone }),
+          registerVerified(app, codeOf, { ...customer, email: nextEmail(tag), phone }),
         ),
       );
       for (const res of responses) {
@@ -249,10 +250,8 @@ describe('Auth & RBAC (e2e)', () => {
     );
 
     it('BM-06: 201 — đăng ký công khai luôn chỉ cấp CUSTOMER (kiểm cả CSDL)', async () => {
-      const res = await request(app.getHttpServer())
-        .post('/api/auth/register')
-        .send({ ...customer, email: nextEmail('public'), phone: nextPhone() })
-        .expect(201);
+      const res = await registerVerified(app, codeOf, { ...customer, email: nextEmail('public'), phone: nextPhone() });
+      expect(res.status).toBe(201);
       createdUserIds.push(res.body.data.userId);
 
       expect(res.body.data.roles).toEqual(['CUSTOMER']);
@@ -261,6 +260,100 @@ describe('Auth & RBAC (e2e)', () => {
         include: { role: true },
       });
       expect(roles.map((row) => row.role.name)).toEqual(['CUSTOMER']);
+    });
+  });
+
+  // ------------------------------------------------------------------
+  describe('Xác thực email khi đăng ký', () => {
+    const post = (path: string, body: object) => request(app.getHttpServer()).post(`/api/auth/${path}`).send(body);
+    const verify = (registrationId: string, code: string) => post('register/verify', { registrationId, code });
+    const wrong = (code: string) => (code === '000000' ? '111111' : '000000');
+    const backdate = (id: string, field: 'codeSentAt' | 'createdAt', ms: number) =>
+      prisma.pendingRegistration.update({ where: { id }, data: { [field]: new Date(Date.now() - ms) } });
+
+    async function start(tag: string) {
+      const body = { ...customer, email: nextEmail(tag), phone: nextPhone() };
+      const res = await post('register', body).expect(202);
+      return { body, id: res.body.data.registrationId as string, res };
+    }
+
+    it('chưa nhập mã → chưa có tài khoản, không đăng nhập được, response và CSDL không chứa mã; nhập đúng → đăng nhập được', async () => {
+      const { body, id, res } = await start('pending');
+      const code = codeOf(body.email);
+      expect(res.body.data).toEqual({ registrationId: id, email: body.email, expiresInSeconds: 600, resendAfterSeconds: 60 });
+      expect(await prisma.user.findUnique({ where: { email: body.email } })).toBeNull();
+      const stored = await prisma.pendingRegistration.findUniqueOrThrow({ where: { id } });
+      expect(stored.codeHash).not.toContain(code);
+      expect(isBcryptHash(stored.passwordHash)).toBe(true);
+      await login(body.email, body.password).expect(401);
+
+      const wrongRes = await verify(id, wrong(code)).expect(400);
+      expect(wrongRes.body.message).toBe('Mã xác thực không đúng');
+      const created = await verify(id, code).expect(201);
+      createdUserIds.push(created.body.data.userId);
+      await login(body.email, body.password).expect(200);
+      expect(await prisma.pendingRegistration.findUnique({ where: { id } })).toBeNull();
+      await verify(id, code).expect(410);
+    });
+
+    it('mã chỉ dùng được cho đúng lần đăng ký đã sinh ra nó', async () => {
+      const first = await start('mine');
+      const firstCode = codeOf(first.body.email);
+      const second = await start('other');
+      // Hai mã ngẫu nhiên có thể trùng nhau (1/1.000.000) → khi đó không kiểm được gì
+      if (codeOf(second.body.email) !== firstCode) await verify(second.id, firstCode).expect(400);
+      await verify(randomUUID(), firstCode).expect(410);
+    });
+
+    it('nhập sai 5 lần (kể cả gửi song song) → mã đúng cũng bị từ chối, gửi lại mã thì dùng được', async () => {
+      const { body, id } = await start('brute');
+      const code = codeOf(body.email);
+      await Promise.all(Array.from({ length: 8 }, () => verify(id, wrong(code)).expect(400)));
+      expect((await prisma.pendingRegistration.findUniqueOrThrow({ where: { id } })).failedAttempts).toBe(5);
+      const locked = await verify(id, code).expect(400);
+      expect(locked.body.message).toMatch(/quá nhiều lần/);
+
+      await post('register/resend', { registrationId: id }).expect(429); // chưa đủ 60 giây
+      await backdate(id, 'codeSentAt', 61_000);
+      await post('register/resend', { registrationId: id }).expect(200);
+      const created = await verify(id, codeOf(body.email)).expect(201);
+      createdUserIds.push(created.body.data.userId);
+    });
+
+    it('mã quá 10 phút → 400; phiên đăng ký quá 1 giờ → 410', async () => {
+      const { body, id } = await start('expired');
+      await backdate(id, 'codeSentAt', 10 * 60_000);
+      expect((await verify(id, codeOf(body.email)).expect(400)).body.message).toMatch(/hết hạn/);
+      await backdate(id, 'createdAt', 60 * 60_000);
+      await verify(id, codeOf(body.email)).expect(410);
+      await post('register/resend', { registrationId: id }).expect(410);
+    });
+
+    it('tối đa 5 email mã cho một địa chỉ, dù đăng ký lại nhiều lần', async () => {
+      const body = { ...customer, email: nextEmail('spam'), phone: nextPhone() };
+      for (let i = 0; i < 5; i++) await post('register', body).expect(202);
+      await post('register', body).expect(429);
+    });
+
+    it('gửi email lỗi → 503, không để lại đăng ký chờ; gửi lại lỗi thì mã cũ vẫn dùng được', async () => {
+      const send = jest.spyOn(app.get(MailService), 'send');
+      const body = { ...customer, email: nextEmail('smtp'), phone: nextPhone() };
+      send.mockRejectedValueOnce(new Error('SMTP down'));
+      await post('register', body).expect(503);
+      expect(await prisma.pendingRegistration.count({ where: { email: body.email } })).toBe(0);
+
+      const { body: other, id } = await start('smtp-resend');
+      await backdate(id, 'codeSentAt', 61_000);
+      send.mockRejectedValueOnce(new Error('SMTP down'));
+      await post('register/resend', { registrationId: id }).expect(503);
+      const created = await verify(id, codeOf(other.email)).expect(201);
+      createdUserIds.push(created.body.data.userId);
+    });
+
+    it('400 — mã không đủ 6 chữ số, registrationId không phải UUID, trường lạ', async () => {
+      await verify(randomUUID(), '12345').expect(400);
+      await verify('khong-phai-uuid', '123456').expect(400);
+      await post('register/verify', { registrationId: randomUUID(), code: '123456', role: 'ADMIN' }).expect(400);
     });
   });
 

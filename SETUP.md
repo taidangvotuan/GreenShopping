@@ -196,6 +196,24 @@ Lệnh này chạy song song frontend (`[FE]`) và backend (`[BE]`) trong cùng 
  
 Log backend có dòng `Nest application successfully started`.
 
+### Gửi mã xác thực email khi đăng ký
+
+Đăng ký tài khoản gồm 2 bước: điền thông tin, rồi nhập mã 6 số gửi tới email. Tài khoản chỉ được tạo khi mã đúng. Mã có hiệu lực 10 phút, nhập sai tối đa 5 lần, gửi lại sau 60 giây, tối đa 5 email mỗi giờ cho một địa chỉ. Tài khoản mẫu và tài khoản đã có không phải xác thực lại.
+
+Để gửi email thật bằng Gmail:
+
+1. Bật **Xác minh 2 bước** cho tài khoản Google dùng để gửi, rồi tạo **App Password** tại https://myaccount.google.com/apppasswords: nhập tên bất kỳ (ví dụ `Green Shopping`), bấm **Tạo** và sao chép ngay 16 ký tự, vì đóng cửa sổ là không xem lại được.
+2. Điền vào `backend\.env` (App Password viết liền 16 ký tự, không phải mật khẩu Gmail) rồi khởi động lại backend:
+
+```
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USER=ten-ban@gmail.com
+SMTP_PASS=abcdefghijklmnop
+```
+
+Để trống `SMTP_*` khi phát triển thì **không có email nào được gửi**, mã được in ra log `[BE]`. Bộ kiểm thử không bao giờ gửi email thật.
+
 ### Thử luồng vận đơn với Ahamove Staging
 
 Mặc định GreenShopping dùng trình mô phỏng nội bộ. Nếu đã có quyền dùng tài khoản Ahamove Staging, cấu hình các biến `AHAMOVE_STAGING_*` theo [mẫu môi trường](backend/.env.example). Dùng cặp địa chỉ và số liên hệ thử nghiệm phù hợp với mã dịch vụ. Lưu khóa và token Staging trong `backend/.env` trên máy chạy backend.
@@ -390,6 +408,17 @@ imports: [ConfigModule.forRoot({ isGlobal: true }), PrismaModule],
  
 ---
  
+### `Không gửi được email xác thực` khi đăng ký
+
+Xem dòng lỗi cùng nội dung trong log `[BE]`:
+
+- `Invalid login` / `535`: sai `SMTP_USER` hoặc `SMTP_PASS`. Với Gmail phải dùng App Password viết liền, tạo từ đúng tài khoản ghi ở `SMTP_USER`.
+- `ETIMEDOUT` / `ECONNREFUSED`: mạng chặn cổng 587. Thử `SMTP_PORT=465` hoặc đổi mạng.
+
+Không thấy email nhưng trang không báo lỗi: xem mục Thư rác, và xem log `[BE]` có dòng `Chưa cấu hình SMTP_*` không (khi đó mã nằm ngay trong log). Sửa `.env` xong phải khởi động lại backend.
+
+---
+
 ### `Cannot find module '.../dist/main'`
  
 `prisma.config.ts` bị đưa vào bản build. Kiểm tra `backend/tsconfig.build.json`:

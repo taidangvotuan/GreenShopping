@@ -13,9 +13,15 @@ import { Public } from '../../../common/decorators/public.decorator';
 import { ResponseMessage } from '../../../common/decorators/response-message.decorator';
 import type { AuthenticatedUser } from '../../../common/interfaces/authenticated-request.interface';
 import { AuthService, type RequestMeta } from './auth.service';
-import { AuthUserDto, LoginResponseDto, LogoutResponseDto } from './dto/auth-response.dto';
+import {
+  AuthUserDto,
+  LoginResponseDto,
+  LogoutResponseDto,
+  PendingRegistrationDto,
+} from './dto/auth-response.dto';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
+import { ResendRegistrationCodeDto, VerifyRegistrationDto } from './dto/verify-registration.dto';
 
 @ApiTags('Auth')
 @Controller('auth')
@@ -25,18 +31,50 @@ export class AuthController {
   @Public()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post('register')
-  @HttpCode(HttpStatus.CREATED)
-  @ResponseMessage('Đăng ký tài khoản thành công')
+  @HttpCode(HttpStatus.ACCEPTED)
+  @ResponseMessage('Đã gửi mã xác thực tới email đăng ký')
   @ApiOperation({
-    summary: 'Đăng ký tài khoản khách hàng (server luôn gán CUSTOMER; gửi kèm "role" → 400)',
+    summary: 'Đăng ký bước 1: kiểm tra thông tin và gửi mã xác thực tới email, chưa tạo tài khoản (gửi kèm "role" → 400)',
   })
   @ApiBody({ type: RegisterDto })
-  @ApiResponse({ status: 201, description: 'Tạo tài khoản thành công', type: AuthUserDto })
+  @ApiResponse({ status: 202, description: 'Đã gửi mã, chờ xác thực', type: PendingRegistrationDto })
   @ApiResponse({ status: 400, description: 'Dữ liệu không hợp lệ hoặc có trường không được phép' })
   @ApiResponse({ status: 409, description: 'Email hoặc số điện thoại đã được sử dụng' })
   @ApiResponse({ status: 429, description: 'Gửi quá nhiều yêu cầu' })
-  register(@Body() dto: RegisterDto, @Req() req: Request): Promise<AuthUserDto> {
-    return this.authService.register(dto, this.meta(req));
+  @ApiResponse({ status: 503, description: 'Không gửi được email xác thực' })
+  register(@Body() dto: RegisterDto): Promise<PendingRegistrationDto> {
+    return this.authService.register(dto);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post('register/verify')
+  @HttpCode(HttpStatus.CREATED)
+  @ResponseMessage('Đăng ký tài khoản thành công')
+  @ApiOperation({ summary: 'Đăng ký bước 2: nhập đúng mã trong email → tạo tài khoản (server luôn gán CUSTOMER)' })
+  @ApiBody({ type: VerifyRegistrationDto })
+  @ApiResponse({ status: 201, description: 'Tạo tài khoản thành công', type: AuthUserDto })
+  @ApiResponse({ status: 400, description: 'Mã sai, hết hạn hoặc đã nhập sai quá số lần cho phép' })
+  @ApiResponse({ status: 409, description: 'Email hoặc số điện thoại vừa được tài khoản khác sử dụng' })
+  @ApiResponse({ status: 410, description: 'Phiên đăng ký không còn hiệu lực, cần đăng ký lại' })
+  @ApiResponse({ status: 429, description: 'Gửi quá nhiều yêu cầu' })
+  verifyRegistration(@Body() dto: VerifyRegistrationDto, @Req() req: Request): Promise<AuthUserDto> {
+    return this.authService.verifyRegistration(dto, this.meta(req));
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post('register/resend')
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage('Đã gửi lại mã xác thực')
+  @ApiOperation({ summary: 'Gửi lại mã xác thực đăng ký; mã cũ hết hiệu lực' })
+  @ApiBody({ type: ResendRegistrationCodeDto })
+  @ApiResponse({ status: 200, type: PendingRegistrationDto })
+  @ApiResponse({ status: 410, description: 'Phiên đăng ký không còn hiệu lực, cần đăng ký lại' })
+  @ApiResponse({ status: 429, description: 'Chưa hết thời gian chờ hoặc đã gửi quá nhiều mã' })
+  @ApiResponse({ status: 503, description: 'Không gửi được email xác thực' })
+  resendRegistrationCode(@Body() dto: ResendRegistrationCodeDto): Promise<PendingRegistrationDto> {
+    return this.authService.resendRegistrationCode(dto.registrationId);
   }
 
   @Public()

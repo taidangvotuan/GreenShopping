@@ -20,6 +20,7 @@ import {
   AhamoveStagingError,
 } from '../../src/modules/shipment-carbon/shipments/providers/ahamove-staging.adapter';
 import { PrismaService } from '../../src/prisma/prisma.service';
+import { captureCodes, registerVerified } from '../register-verified';
 
 process.env.NODE_ENV = 'test';
 
@@ -674,9 +675,11 @@ describe('Giỏ hàng, thanh toán và vận chuyển (e2e)', () => {
       await api('post', '/auth/register').send({ ...registration, email: inviter.email }).expect(400);
       await api('post', '/auth/register').send({ ...registration, referralCode: randomUUID().slice(-12) }).expect(400);
       expect(await db.user.findUnique({ where: { email: registration.email } })).toBeNull();
-      const registered = await api('post', '/auth/register')
-        .send({ ...registration, referralCode: ` ${referralCode.toLowerCase()} ` })
-        .expect(201);
+      const registered = await registerVerified(app, captureCodes(app), {
+        ...registration,
+        referralCode: ` ${referralCode.toLowerCase()} `,
+      });
+      expect(registered.status).toBe(201);
       const inviteeId = registered.body.data.userId as string;
       userIds.push(inviteeId);
       expect(await invitations()).toMatchObject({

@@ -1,15 +1,15 @@
 # Chương 5. KẾT LUẬN VÀ HƯỚNG PHÁT TRIỂN
 
-> Bản đối chiếu ngày 23/12/2026 trên nhánh `fix/review-2026-12-21`. Phạm vi từng chức năng theo Bảng 5.1.
+> Bản đối chiếu ngày 26/12/2026 trên nhánh `fix/review-2026-12-21`. Phạm vi từng chức năng theo Bảng 5.1.
 
 ## 5.1. Kết quả đạt được
 
 ### 5.1.1. Về tài liệu
 
 - Đồ án mô tả 22 use case cho 5 tác nhân gồm Guest, Customer, Seller, Staff và Admin. UC-01 và UC-18 bao gồm
-  chức năng nhập mã mời, mời bạn bè và kiểm tra điều kiện voucher theo tài khoản.
-- Mô hình dữ liệu gồm 40 bảng thuộc 7 miền. ERD và từ điển dữ liệu mô tả các bảng trong schema Prisma, gồm cả
-  `product_image_file`, `referral`, `promotion_redemption` và `notification_state`.
+  chức năng nhập mã mời, mời bạn bè và kiểm tra điều kiện voucher theo tài khoản. UC-01 yêu cầu xác thực email bằng mã.
+- Mô hình dữ liệu gồm 41 bảng thuộc 7 miền. ERD và từ điển dữ liệu mô tả các bảng trong schema Prisma, gồm cả
+  `product_image_file`, `referral`, `promotion_redemption`, `notification_state` và `pending_registration`.
 - Máy trạng thái đơn con 8 trạng thái và quy tắc tổng hợp trạng thái đơn tổng được mô tả và kiểm thử.
 
 ### 5.1.2. Về kỹ thuật
@@ -20,9 +20,9 @@ Mức “Tinh gọn” chỉ các chức năng đã hoạt động với phạm 
 
 | UC | Tên | Mức | Ghi chú |
 |---|---|---|---|
-| UC-01 | Đăng ký tài khoản | Hoàn thành | Cấp vai trò CUSTOMER và mã mời riêng. Khách có thể nhập mã mời hoặc mở liên kết mời. Lời mời được tính khi người được mời nhận đơn con đầu tiên. |
+| UC-01 | Đăng ký tài khoản | Hoàn thành | Xác thực email bằng mã 6 số trước khi tạo tài khoản. Cấp vai trò CUSTOMER và mã mời riêng. Khách có thể nhập mã mời hoặc mở liên kết mời. Lời mời được tính khi người được mời nhận đơn con đầu tiên. |
 | UC-02 | Đăng nhập, đăng xuất | Hoàn thành | JWT + thu hồi token khi đăng xuất, giới hạn tần suất |
-| UC-03 | Quản lý tài khoản cá nhân | Hoàn thành | Họ tên, đổi mật khẩu, sổ địa chỉ; không có quên mật khẩu (cần kênh khôi phục thật) |
+| UC-03 | Quản lý tài khoản cá nhân | Hoàn thành | Họ tên, đổi mật khẩu, sổ địa chỉ; chưa có quên mật khẩu |
 | UC-04 | Tìm kiếm, xem sản phẩm xanh | Hoàn thành | Lọc nhiều danh mục/shop/chứng nhận, Green Score theo tiêu chí |
 | UC-05 | Giỏ hàng và ưu đãi | Hoàn thành | Giỏ đa shop, voucher, dùng Green Coins |
 | UC-06 | Đặt hàng và thanh toán | Hoàn thành | COD, MOCK, VNPAY Sandbox; chọn giao xanh, bao bì; CO2e từng đơn con; quay về từ VNPAY hiện ngay trang kết quả của đơn |
@@ -54,11 +54,11 @@ Bảng 5.2. Số liệu đo được
 
 | Chỉ số | Giá trị |
 |---|---|
-| Bảng CSDL / migration | 40 bảng / 26 migration |
-| REST API | 115 endpoint nghiệp vụ và 1 endpoint kiểm tra dịch vụ. Swagger tại `/api/docs` |
+| Bảng CSDL / migration | 41 bảng / 27 migration |
+| REST API | 117 endpoint nghiệp vụ và 1 endpoint kiểm tra dịch vụ. Swagger tại `/api/docs` |
 | Màn hình frontend | 48 trang gồm 20 trang mua sắm, 2 trang xác thực, 9 trang người bán và 17 trang quản trị |
-| Kiểm thử tự động (ngày 23/12/2026) | 673 ca đều đạt, gồm 413 ca kiểm thử đơn vị backend (41 bộ), 195 ca E2E (6 bộ, trên MySQL test riêng) và 65 ca kiểm thử frontend (14 bộ) |
-| Độ bao phủ backend (không tính mã sinh tự động) | Kiểm thử đơn vị bao phủ 49,43% câu lệnh và 43,62% nhánh. E2E bao phủ 89,13% câu lệnh và 72,52% nhánh (Bảng 4.4). |
+| Kiểm thử tự động (ngày 26/12/2026) | 687 ca đều đạt, gồm 420 ca kiểm thử đơn vị backend (42 bộ), 202 ca E2E (6 bộ, trên MySQL test riêng) và 65 ca kiểm thử frontend (14 bộ) |
+| Độ bao phủ backend (không tính mã sinh tự động) | Kiểm thử đơn vị bao phủ 49,69% câu lệnh và 43,93% nhánh. E2E bao phủ 89,21% câu lệnh và 72,43% nhánh (Bảng 4.4). |
 
 Điểm nổi bật: (1) chống greenwashing bằng minh chứng được duyệt, Green Score có phiên bản, có hạn và tự hết hạn;
 (2) người mua thấy CO2e của từng lựa chọn giao hàng/bao bì với công thức và hệ số công khai; (3) Green Coins ghi qua sổ cái
@@ -76,6 +76,8 @@ thái tường minh.
   xử lý tiền thật. Hoàn tiền do Admin xác nhận thủ công.
 - **Green Coins** dùng trực tiếp khi thanh toán. Hệ thống chưa hỗ trợ đổi điểm lấy voucher.
 - **Voucher** chưa có trạng thái bản nháp.
+- **Email** chỉ dùng cho mã xác thực đăng ký, gửi trực tiếp trong lúc xử lý yêu cầu qua một tài khoản SMTP. Hệ thống chưa có
+  hàng đợi gửi lại khi máy chủ email lỗi (người dùng tự bấm gửi lại), và phụ thuộc hạn mức gửi của tài khoản đó.
 - **Chuông thông báo** chỉ hiển thị trong ứng dụng, chưa gửi email hay thông báo đẩy. Nội dung dựng từ dữ liệu lịch sử
   30 ngày gần nhất, tối đa 20 tin. Kết quả duyệt chỉ lưu trên chính dòng hồ sơ, nên khi người bán sửa tuyên bố đang được
   yêu cầu bổ sung hoặc xóa minh chứng, tin duyệt trước đó không còn.
@@ -94,4 +96,4 @@ thái tường minh.
   (CarbonRuleVersion), tính cả chặng trung chuyển.
 6. **Thu hồi bao bì rỗng (reverse logistics)** cho túi giao hàng tái sử dụng, thưởng Green Coins khi trả bao bì.
 7. **Bảo mật**: refresh token + HttpOnly cookie + CSRF, khóa tài khoản khi đăng nhập sai nhiều lần, quên mật khẩu qua
-  email.
+  email (dùng lại kênh gửi mã xác thực đăng ký).

@@ -7,6 +7,7 @@ import { AppModule } from '../../src/app.module';
 import { setupApp } from '../../src/common/config/app-setup';
 import { hashPassword } from '../../src/common/utils/password.util';
 import { PrismaService } from '../../src/prisma/prisma.service';
+import { captureCodes, registerVerified } from '../register-verified';
 
 process.env.NODE_ENV = 'test';
 
@@ -207,17 +208,16 @@ describe('Kiểm duyệt xanh & quản lý danh mục — luồng khép kín (e2
   describe('UC-15 — đăng ký và duyệt shop', () => {
     it('chỉ Seller được gửi hồ sơ mở shop và chỉ có một hồ sơ chờ duyệt', async () => {
       const email = `seller.${run}@test.greenshopping.vn`;
-      const registered = await api('post', '/auth/register')
-        .send({
-          fullName: 'Người bán E2E',
-          dateOfBirth: '1995-05-20',
-          phone: `09${randomInt(10_000_000, 99_999_999)}`,
-          address: '1 Đường Xanh, TP.HCM',
-          email,
-          password,
-          confirmPassword: password,
-        })
-        .expect(201);
+      const registered = await registerVerified(app, captureCodes(app), {
+        fullName: 'Người bán E2E',
+        dateOfBirth: '1995-05-20',
+        phone: `09${randomInt(10_000_000, 99_999_999)}`,
+        address: '1 Đường Xanh, TP.HCM',
+        email,
+        password,
+        confirmPassword: password,
+      });
+      expect(registered.status).toBe(201);
       sellerId = registered.body.data.userId;
       userIds.push(sellerId);
       seller = await login(email);

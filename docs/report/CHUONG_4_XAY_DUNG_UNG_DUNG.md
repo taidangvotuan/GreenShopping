@@ -1,6 +1,6 @@
 # Chương 4. XÂY DỰNG ỨNG DỤNG
 
-> Bản đối chiếu ngày 23/12/2026 trên nhánh `fix/review-2026-12-21`. Phần cần nhóm tự làm đánh dấu **[Nhóm]**.
+> Bản đối chiếu ngày 26/12/2026 trên nhánh `fix/review-2026-12-21`. Phần cần nhóm tự làm đánh dấu **[Nhóm]**.
 
 ## 4.1. Môi trường và công cụ phát triển
 
@@ -12,8 +12,8 @@ Bảng 4.1. Công cụ và phiên bản sử dụng
 | Frontend | Next.js 16.4 (App Router), React 19.3, Tailwind CSS 4.3 | Giao diện Storefront, kênh Người bán, khu Quản trị; middleware phân quyền theo vai trò |
 | Truy vấn dữ liệu FE | TanStack Query 5, Axios, Zod 4, React Hook Form | Bộ nhớ đệm phía client, kiểm tra biểu mẫu |
 | Biểu đồ | Recharts 3 | Biểu đồ CO2e theo ngày ở trang Báo cáo |
-| Backend | NestJS 12 (modular monolith), class-validator, Passport JWT, @nestjs/event-emitter, @nestjs/schedule, Swagger | REST API `/api`, kiểm tra dữ liệu vào, xác thực, sự kiện miền, tác vụ định kỳ, tài liệu API `/api/docs` |
-| ORM | **Prisma ORM 7.10** (schema chia 7 tệp theo miền, adapter MariaDB) | Ánh xạ 40 bảng, quản lý 26 migration, truy vấn có kiểu và giao dịch |
+| Backend | NestJS 12 (modular monolith), class-validator, Passport JWT, @nestjs/event-emitter, @nestjs/schedule, Nodemailer 10, Swagger | REST API `/api`, kiểm tra dữ liệu vào, xác thực, sự kiện miền, tác vụ định kỳ, gửi email qua SMTP, tài liệu API `/api/docs` |
+| ORM | **Prisma ORM 7.10** (schema chia 7 tệp theo miền, adapter MariaDB) | Ánh xạ 41 bảng, quản lý 27 migration, truy vấn có kiểu và giao dịch |
 | CSDL | MySQL 8.4 (InnoDB) | Lưu trữ quan hệ, khóa ngoại, CHECK constraint, transaction ACID |
 | Hạ tầng dev | Docker Compose | MySQL dev (cổng 3307) và MySQL test riêng (cổng 3308) |
 | Kiểm thử | Jest 30 + ts-jest, Supertest 7 | Unit test hàm/service backend và hàm xử lý frontend, E2E gọi HTTP thật trên DB test |
@@ -33,10 +33,11 @@ flowchart LR
     SC[shipment-carbon] --- GC[green-coins] --- PM[promotion] --- RP[reports] --- NT[notifications]
   end
   API --> API_MODULES
-  API_MODULES -->|Prisma ORM 7| DB[(MySQL 8.4 InnoDB\n40 bảng)]
+  API_MODULES -->|Prisma ORM 7| DB[(MySQL 8.4 InnoDB\n41 bảng)]
   CO -. "sự kiện miền order.delivered / sub-order.cancelled\n(trong cùng transaction)" .-> GC
   PR --> PAY{{"Payment Adapter\nMOCK · COD · VNPAY Sandbox"}}
   SC --> LOG{{"Logistics Adapter\nSIMULATION · Ahamove Staging"}}
+  AU --> MAIL{{"SMTP\nmã xác thực đăng ký"}}
   API --> CRON["Tác vụ định kỳ\nhết hạn hồ sơ xanh · hết hạn thanh toán\nđồng bộ trạng thái Ahamove"]
 ```
 
@@ -51,7 +52,7 @@ Bảng 4.2. Module nghiệp vụ
 
 | Module | Use Case | Thành viên | API |
 |---|---|---|---|
-| auth-user | UC-01, UC-02, UC-03, UC-13 | Tuấn Tài | 16 |
+| auth-user | UC-01, UC-02, UC-03, UC-13 | Tuấn Tài | 18 |
 | shop-product | UC-04, UC-09, UC-10, UC-11, UC-15, UC-20, UC-22 | Tuấn Tài | 57 |
 | cart-order | UC-05, UC-06, UC-07, UC-16, UC-21 | Thái Bình | 14 |
 | payment-refund | UC-06 (thanh toán), UC-19 | Thái Bình | 9 |
@@ -60,9 +61,10 @@ Bảng 4.2. Module nghiệp vụ
 | promotion | UC-18 | Thái Bình | 5 |
 | reports | UC-14 | Tuấn Tài | 1 |
 | notifications | Chuông thông báo cho UC-06, UC-07, UC-08, UC-09, UC-11, UC-12, UC-18, UC-19 | **[Nhóm]** | 2 |
-| *Tổng* |  |  | **115** endpoint nghiệp vụ |
+| *Tổng* |  |  | **117** endpoint nghiệp vụ |
 
-Ngoài 115 endpoint nghiệp vụ, ứng dụng có một endpoint kiểm tra dịch vụ. Backend xác thực bằng JWT
+Ngoài 117 endpoint nghiệp vụ, ứng dụng có một endpoint kiểm tra dịch vụ. Module hạ tầng `mail` gửi email qua SMTP,
+không có API riêng. Backend xác thực bằng JWT
 (HS256, hạn mặc định 30 phút) và phân quyền theo bốn vai trò CUSTOMER, SELLER, STAFF, ADMIN.
 Mỗi yêu cầu cần xác thực đều kiểm tra trạng thái và vai trò hiện tại trong CSDL cùng danh sách token đã thu hồi
 (`revoked_token`). Vì thế, khóa tài khoản hoặc đổi vai trò có hiệu lực từ yêu cầu kế tiếp.
@@ -95,6 +97,7 @@ Các màn hình bổ sung để minh họa chức năng quản lý ưu đãi và
 
 | Màn hình | Thao tác và kết quả | UC |
 |---|---|---|
+| Đăng ký `/register`, bước nhập mã xác thực | Sau khi điền thông tin, khách nhập mã 6 số gửi tới email. Có nút "Gửi lại mã" (đếm ngược 60 giây) và "Sửa thông tin" (giữ nguyên nội dung đã điền). **[Nhóm]** chụp kèm email thật nhận được. | UC-01 |
 | Đăng ký `/register?ref=MÃ` và Mời bạn bè `/account/referrals` | Liên kết tự điền mã mời. Người mời xem mã cá nhân, sao chép liên kết và theo dõi từng lời mời. | UC-01, UC-18 |
 | Quản lý ưu đãi `/admin/promotions` | Admin cấu hình đối tượng, giới hạn lượt, số người cần mời và ngưỡng Green Score tùy chọn. | UC-18 |
 | Ưu đãi `/promotions` và giỏ hàng `/cart` | Khách xem điều kiện và số lượt đã dùng. Khi thay đổi sản phẩm đã chọn, giỏ hàng tính lại khoản giảm. | UC-18 |
@@ -229,7 +232,7 @@ await tx.greenPointTransaction.create({ data: { type: entry.type, points: Number
 
 ### 4.4.5. Voucher theo tài khoản và Green Score
 
-Khi đăng ký bằng mã mời hợp lệ, hệ thống tạo lời mời ở trạng thái `PENDING`. Khi người được mời nhận thành công
+Khi đăng ký bằng mã mời hợp lệ và xác thực email xong, hệ thống tạo lời mời ở trạng thái `PENDING`. Khi người được mời nhận thành công
 đơn con đầu tiên, hệ thống đổi trạng thái thành `QUALIFIED` và lưu thời điểm. Các lần giao sau không làm tăng số
 bạn đã mời. Người mời có thể dùng voucher `REFERRER` sau khi đạt số bạn tối thiểu. Người được mời có thể dùng
 voucher `NEW_CUSTOMER` nếu chưa có đơn tổng nào còn hiệu lực. Đơn đang chờ thanh toán vẫn tính là đơn còn hiệu lực.
@@ -298,6 +301,42 @@ Ahamove báo giao thất bại hoặc im lặng quá 1 giờ, Staff hoặc Admin
 thanh toán của đúng đơn đó, nên demo trên máy cá nhân không cần ngrok cho IPN. Chữ ký sai không làm thay đổi dữ liệu,
 và khách được chuyển về `/orders`.
 
+### 4.4.11. Xác thực email khi đăng ký
+
+Đăng ký gồm hai bước. `POST /api/auth/register` kiểm tra thông tin, lưu vào bảng chờ `pending_registration` và gửi mã 6 số
+tới email, trả 202 và **chưa tạo tài khoản**. `POST /api/auth/register/verify` nhận mã; đúng mã thì trong một giao dịch, hệ
+thống xóa dòng chờ rồi tạo tài khoản `ACTIVE`, vai trò, địa chỉ, ví điểm, lời mời và nhật ký.
+
+Nhóm chọn bảng chờ thay vì tạo sẵn tài khoản ở trạng thái `PENDING` vì hai lý do. Email và số điện thoại chưa xác thực
+không bị giữ chỗ, nên người gõ nhầm hoặc cố ý dùng email của người khác không cản được chủ thật đăng ký. Mã chỉ khớp đúng
+lần đăng ký đã sinh ra nó, nên mã gửi tới chủ email không thể kích hoạt một tài khoản mang mật khẩu do người khác đặt.
+
+Các giới hạn: mã có hiệu lực 10 phút, tối đa 5 lượt nhập cho mỗi mã, gửi lại sau 60 giây (`POST /api/auth/register/resend`,
+mã cũ hết hiệu lực), tối đa 5 email trong 1 giờ cho một địa chỉ, đăng ký chờ hết hiệu lực sau 1 giờ. CSDL chỉ lưu HMAC của
+mã. Lượt nhập được trừ bằng câu cập nhật có điều kiện **trước khi** so mã, nên gửi nhiều yêu cầu song song không vượt được
+giới hạn. Nếu gửi email lỗi, API trả 503 và không để lại đăng ký chờ.
+
+Đoạn mã 4.6. `backend/src/modules/auth-user/auth/auth.service.ts` (rút gọn)
+
+```ts
+const attempt = await this.prisma.pendingRegistration.updateMany({
+  where: { id, codeHash: pending.codeHash, failedAttempts: { lt: MAX_FAILED_ATTEMPTS } },
+  data: { failedAttempts: { increment: 1 } },                  // trừ lượt trước khi so mã
+});
+if (!attempt.count) throw new BadRequestException('Mã không còn dùng được do nhập sai quá nhiều lần...');
+if (!sameHash(hashVerificationCode(this.legacySalt, id, dto.code), pending.codeHash)) {
+  throw new BadRequestException('Mã xác thực không đúng');     // so sánh thời gian hằng
+}
+const user = await this.prisma.$transaction(async (tx) => {
+  const consumed = await tx.pendingRegistration.deleteMany({ where: { id } });
+  if (!consumed.count) throw new GoneException(/* ... */);     // mỗi lần đăng ký chỉ dùng một lần
+  return tx.user.create({ data: { /* thông tin đã lưu ở bước 1 */ status: USER_STATUS.ACTIVE } });
+});
+```
+
+Email gửi qua SMTP cấu hình trong `backend/.env` (`SMTP_*`), bắt buộc mã hóa TLS. Khi phát triển mà chưa cấu hình SMTP, mã
+được in ra log backend. Ở production, thiếu cấu hình này thì ứng dụng không khởi động.
+
 ## 4.5. Kiểm thử
 
 ### 4.5.1. Chiến lược
@@ -308,6 +347,8 @@ và khách được chuyển về `/orders`.
   bắt buộc kết thúc `_test`, có guard từ chối chạy nhầm vào DB dev), migrate bằng chính các migration của dự án.
 - **Unit test frontend** (Jest) cho các hàm xử lý phía giao diện: phân quyền đường dẫn, chuyển hướng đăng nhập, số tiền
   COD, nhãn thanh toán, tìm kiếm, nhãn vận đơn Ahamove, ngày hiệu lực hồ sơ xanh.
+- Kiểm thử tự động **không gửi email thật**: E2E thay hàm gửi bằng hộp thư trong bộ nhớ rồi đọc mã từ đó để đi hết hai
+  bước đăng ký.
 - Từ thư mục gốc (Node.js 24.9 trở lên), chạy `npm run test:unit -w backend` để kiểm thử đơn vị, `npm run test:e2e:db -w backend` để khởi động MySQL test, áp dụng migration và chạy E2E, và `npm test -w frontend` để kiểm thử frontend.
 
 ### 4.5.2. Số lượng test và độ bao phủ
@@ -319,29 +360,29 @@ Bảng 4.3. Số test theo nhóm (tất cả đạt)
 | Unit — shop-product (tìm kiếm, sản phẩm Seller, Green Score, kiểm duyệt, tiêu chí, hết hạn, ngày hiệu lực hồ sơ, danh mục, DTO) | 11 | 95 |
 | Unit — cart-order (giỏ, đặt hàng, phân bổ giảm giá, trạng thái, hủy, tìm và tra cứu đơn) | 7 | 71 |
 | Unit — shipment-carbon (vận chuyển, Ahamove, tự đồng bộ trạng thái, webhook, carbon) | 5 | 67 |
-| Unit — auth-user, common (xác thực, JWT, guard, mật khẩu, địa chỉ, người dùng, cấu hình môi trường) | 8 | 81 |
+| Unit — auth-user, common (xác thực, JWT, guard, mật khẩu, địa chỉ, người dùng, gửi email, cấu hình môi trường) | 9 | 88 |
 | Unit — payment-refund (thanh toán, VNPAY Sandbox) | 2 | 36 |
 | Unit — green-coins, reports | 4 | 32 |
 | Unit — promotion (điều kiện voucher theo tài khoản, lượt dùng, điểm xanh, mốc bật lại) | 1 | 11 |
 | Unit — notifications (chuông thông báo: mốc báo voucher, Green Coins, hồ sơ xanh) | 1 | 11 |
 | Unit — khác (guard chống chạy nhầm DB, health) | 2 | 9 |
-| **Unit tổng** | **41** | **413** |
-| E2E — xác thực, phân quyền và khóa tài khoản | 1 | 53 |
+| **Unit tổng** | **42** | **420** |
+| E2E — xác thực, mã xác thực email khi đăng ký, phân quyền và khóa tài khoản | 1 | 60 |
 | E2E — sản phẩm, lọc, yêu thích, tìm cửa hàng | 1 | 40 |
 | E2E — kiểm duyệt xanh, Green Score, thông báo hồ sơ xanh | 1 | 29 |
 | E2E — giỏ, voucher, lời mời, đặt hàng, thanh toán, vận chuyển, Ahamove Staging, điểm, hủy, hoàn tiền, tìm và tra cứu đơn, chuông thông báo | 1 | 65 |
 | E2E — địa chỉ, ưu đãi, quy tắc điểm, báo cáo, đổi mật khẩu | 1 | 5 |
 | E2E — health | 1 | 3 |
-| **E2E tổng** | **6** | **195** |
+| **E2E tổng** | **6** | **202** |
 | Frontend — phân quyền đường dẫn, chuyển hướng đăng nhập, số tiền COD, thanh toán, tìm kiếm, Ahamove, hồ sơ xanh, ảnh sản phẩm, bộ nhớ đệm đơn, yêu thích | 14 | 65 |
 | **Frontend tổng** | **14** | **65** |
 
-Bảng 4.4. Độ bao phủ mã nguồn backend (không tính client Prisma sinh tự động), đo ngày 23/12/2026
+Bảng 4.4. Độ bao phủ mã nguồn backend (không tính client Prisma sinh tự động), đo ngày 26/12/2026
 
 | Đo trên | Câu lệnh | Nhánh | Hàm | Dòng |
 |---|---|---|---|---|
-| Unit test | 49,43% | 43,62% | 46,28% | 49,62% |
-| E2E test | 89,13% | 72,52% | 91,50% | 90,82% |
+| Unit test | 49,69% | 43,93% | 46,76% | 49,92% |
+| E2E test | 89,21% | 72,43% | 91,44% | 90,93% |
 
 Hai lần đo dùng Jest `--coverage` với cùng phạm vi `src/**/*.ts`, loại trừ `src/generated/**` và `src/**/*.spec.ts`.
 Kết quả E2E bao gồm các tình huống đặt đơn đồng thời, hủy đơn khi Seller xác nhận sẵn sàng giao
@@ -380,9 +421,12 @@ Bảng 4.5. Ca kiểm thử tiêu biểu
 | TC-25 | UC-17 | Ahamove đổi trạng thái vận đơn khi không có webhook | Tác vụ định kỳ cập nhật mốc giao. Hỏi lại không ghi trùng lịch sử | E2E `checkout-flow.e2e-spec.ts` (Ahamove Staging); unit `ahamove-status.scheduler.spec.ts` | Đạt |
 | TC-26 | UC-12, UC-17 | Ahamove liên tục hủy vận đơn trước khi lấy hàng, có một lần tạo vận đơn lỗi | Đơn giữ `READY`. Tạo lại được 3 lần, lần lỗi không mất lượt. Hết lượt chỉ còn chuyển sang giao mô phỏng | E2E `checkout-flow.e2e-spec.ts` (Ahamove Staging); frontend `ahamove-cancelled.spec.ts` | Đạt |
 | TC-27 | UC-06 | Return VNPAY hợp lệ đến trước IPN; Return sai chữ ký | Ghi nhận thanh toán thành công rồi chuyển về `/checkout/result?order=…`. Chữ ký sai không đổi đơn | E2E `checkout-flow.e2e-spec.ts` (VNPAY Sandbox); unit `vnpay-sandbox.adapter.spec.ts` | Đạt |
+| TC-28 | UC-01 | Đăng ký rồi đăng nhập khi chưa nhập mã; nhập sai mã; nhập đúng mã | Chưa có tài khoản nên đăng nhập 401. Mã sai 400. Mã đúng 201 và đăng nhập được. CSDL không lưu mã gốc, mã không dùng lại được (410) | E2E `auth.e2e-spec.ts` (Xác thực email khi đăng ký) | Đạt |
+| TC-29 | UC-01 | Gửi 8 lần mã sai song song, sau đó gửi mã đúng | Chỉ tính 5 lượt, mã đúng cũng bị từ chối. Gửi lại mã thì đăng ký được | E2E `auth.e2e-spec.ts` | Đạt |
+| TC-30 | UC-01 | Máy chủ email lỗi khi đăng ký và khi gửi lại mã; đăng ký 6 lần với cùng email | 503, không để lại đăng ký chờ, mã cũ vẫn dùng được. Lần thứ 6 bị từ chối 429 | E2E `auth.e2e-spec.ts` | Đạt |
 
-Ngày 23/12/2026 (Node.js 24.17), cả 413 ca kiểm thử đơn vị backend trong 41 bộ, 195 ca E2E trong 6 bộ và 65 ca kiểm thử
-frontend trong 14 bộ đều đạt. Tổng cộng có 673 ca.
+Ngày 26/12/2026 (Node.js 24.17), cả 420 ca kiểm thử đơn vị backend trong 42 bộ, 202 ca E2E trong 6 bộ và 65 ca kiểm thử
+frontend trong 14 bộ đều đạt. Tổng cộng có 687 ca.
 
 ### 4.5.4. Ba kịch bản E2E tiêu biểu
 

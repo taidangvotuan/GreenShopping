@@ -62,6 +62,15 @@ npm run dev -w frontend
 
 > Chạy backend trước: frontend cần API ở cổng `3001` để đăng nhập, xem giỏ hàng, thanh toán.
 
+### Xác thực email khi đăng ký
+
+Đăng ký tài khoản mới phải nhập **mã 6 số gửi tới email**, đúng mã thì tài khoản mới được tạo. Tài khoản mẫu và tài khoản đã có đăng nhập bình thường.
+
+- **Gửi email thật:** điền `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` trong `backend/.env` (với Gmail, `SMTP_PASS` là App Password) rồi khởi động lại backend. Cách lấy App Password: [SETUP.md](SETUP.md#gửi-mã-xác-thực-email-khi-đăng-ký).
+- **Chưa có SMTP:** để trống các biến này, không có email nào được gửi, mã hiện trong log `[BE]`. `NODE_ENV=production` bắt buộc có SMTP.
+
+Sau khi kéo code có phần này, chạy `npm install`, `npx -w backend prisma migrate deploy` và `npx -w backend prisma generate`.
+
 ### Thử thanh toán VNPAY Sandbox
 
 1. [Đăng ký Merchant test](https://sandbox.vnpayment.vn/devreg) để lấy `TmnCode` và `HashSecret`.
@@ -123,7 +132,7 @@ npm run start -w frontend            # phục vụ bản build ở cổng 3000
 > [docker-compose.test.yml](docker-compose.test.yml)) và đọc cấu hình từ `backend/.env.test`.
 > [backend/test/test-database-guard.ts](backend/test/test-database-guard.ts) **từ chối chạy** nếu `DATABASE_URL`
 > hoặc `MIGRATION_DATABASE_URL` không trỏ tới database có tên kết thúc bằng `_test`, nên test không bao giờ
-> ghi vào DB dev `green_shopping`. Chi tiết dựng DB test: [MIGRATE_E2E_LOG.md](MIGRATE_E2E_LOG.md).
+> ghi vào DB dev `green_shopping`. Chi tiết dựng DB test: [MIGRATE_E2E_LOG.md](docs/report/MIGRATE_E2E_LOG.md).
 
 ## 6. Tài khoản mẫu (sau khi seed với `SEED_DEMO=true`, chỉ dùng trên máy phát triển)
 
@@ -146,6 +155,7 @@ Chủ shop Shop B/C chỉ được gán khi seed tạo mới shop (DB trống). 
 2. Làm sạch DB dev rồi seed lại: `npx -w backend prisma migrate reset` → `npx -w backend prisma db seed`
    (lệnh reset xóa toàn bộ dữ liệu dev). Seed tạo 36 đơn lịch sử trong 14 ngày gần nhất cho biểu đồ CO2e.
 3. Mở sẵn 3 cửa sổ ẩn danh: Customer, Seller, Staff/Admin.
+4. Nếu demo cả bước đăng ký: cấu hình `SMTP_*` và thử nhận mã trước, hoặc để trống để đọc mã trong log `[BE]`.
 
 ## 7. Lệnh Docker / Database thường dùng
 

@@ -29,8 +29,42 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Đăng ký tài khoản khách hàng (server luôn gán CUSTOMER; gửi kèm "role" → 400) */
+        /** Đăng ký bước 1: kiểm tra thông tin và gửi mã xác thực tới email, chưa tạo tài khoản (gửi kèm "role" → 400) */
         post: operations["AuthController_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/register/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Đăng ký bước 2: nhập đúng mã trong email → tạo tài khoản (server luôn gán CUSTOMER) */
+        post: operations["AuthController_verifyRegistration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/register/resend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Gửi lại mã xác thực đăng ký; mã cũ hết hiệu lực */
+        post: operations["AuthController_resendRegistrationCode"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1688,6 +1722,36 @@ export interface components {
              */
             confirmPassword: string;
         };
+        PendingRegistrationDto: {
+            /**
+             * Format: uuid
+             * @description Gửi kèm khi xác thực hoặc gửi lại mã
+             */
+            registrationId: string;
+            email: string;
+            /**
+             * @description Mã còn hiệu lực (giây)
+             * @example 600
+             */
+            expiresInSeconds: number;
+            /**
+             * @description Chờ bao lâu mới được gửi lại mã (giây)
+             * @example 60
+             */
+            resendAfterSeconds: number;
+        };
+        VerifyRegistrationDto: {
+            /**
+             * Format: uuid
+             * @description registrationId nhận từ POST /auth/register
+             */
+            registrationId: string;
+            /**
+             * @description Mã 6 chữ số gửi tới email đăng ký
+             * @example 042917
+             */
+            code: string;
+        };
         AuthUserDto: {
             /** Format: uuid */
             userId: string;
@@ -1716,6 +1780,13 @@ export interface components {
             permissions: string[];
             /** Format: date-time */
             createdAt: string;
+        };
+        ResendRegistrationCodeDto: {
+            /**
+             * Format: uuid
+             * @description registrationId nhận từ POST /auth/register
+             */
+            registrationId: string;
         };
         LoginDto: {
             /**
@@ -2272,13 +2343,13 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Tạo tài khoản thành công */
-            201: {
+            /** @description Đã gửi mã, chờ xác thực */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AuthUserDto"];
+                    "application/json": components["schemas"]["PendingRegistrationDto"];
                 };
             };
             /** @description Dữ liệu không hợp lệ hoặc có trường không được phép */
@@ -2297,6 +2368,109 @@ export interface operations {
             };
             /** @description Gửi quá nhiều yêu cầu */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Không gửi được email xác thực */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AuthController_verifyRegistration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VerifyRegistrationDto"];
+            };
+        };
+        responses: {
+            /** @description Tạo tài khoản thành công */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthUserDto"];
+                };
+            };
+            /** @description Mã sai, hết hạn hoặc đã nhập sai quá số lần cho phép */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Email hoặc số điện thoại vừa được tài khoản khác sử dụng */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Phiên đăng ký không còn hiệu lực, cần đăng ký lại */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Gửi quá nhiều yêu cầu */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AuthController_resendRegistrationCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResendRegistrationCodeDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PendingRegistrationDto"];
+                };
+            };
+            /** @description Phiên đăng ký không còn hiệu lực, cần đăng ký lại */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Chưa hết thời gian chờ hoặc đã gửi quá nhiều mã */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Không gửi được email xác thực */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

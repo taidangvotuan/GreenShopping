@@ -58,6 +58,13 @@ package "1. Tài khoản và phân quyền" {
     jti   [PK]
     user_id   [FK]
   }
+  class "notification_state" as NotificationState {
+    user_id   [PK, FK]
+  }
+  class "pending_registration" as PendingRegistration {
+    pending_registration_id   [PK]
+    inviter_id   [FK]
+  }
 }
 package "2. Cửa hàng và sản phẩm" {
   class "shop" as Shop {
@@ -238,6 +245,8 @@ package "7. Green Coins và khuyến mãi" {
   }
 }
 User ||--o{ RevokedToken
+User ||--o| NotificationState
+User |o--o{ PendingRegistration : inviter_id
 User ||--o{ UserRole
 Role ||--o{ UserRole
 Role ||--o{ RolePermission
